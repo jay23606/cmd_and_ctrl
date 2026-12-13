@@ -43,6 +43,18 @@ export interface PlanPerson {
   held_until?: number;
   /** The host's only: Remove takes it. */
   discord_id?: string;
+  /** "discord" when the latest action was Interested on the Discord event. */
+  source?: "discord";
+}
+
+/** personName is a row's name; a member with no account has none on the site. */
+export function personName(r: Pick<PlanPerson, "display_name">): string {
+  return r.display_name.trim() || "A Discord member";
+}
+
+/** discordSignInURL starts a Discord sign-in from a plan's page (ADR 0215 Q5). */
+export function discordSignInURL(id: string): string {
+  return "/auth/discord/start?scheduled=" + encodeURIComponent(id);
 }
 
 /** The caller's own row; `position` counts within the seats or the waitlist. */
@@ -51,6 +63,9 @@ export interface PlanYou {
   position?: number;
   held_until?: number;
 }
+
+/** A plan's Discord Scheduled Event, as its host sees it. */
+export type DiscordEventStatus = "pending" | "posted" | "unavailable";
 
 export interface Plan {
   id: string;
@@ -69,8 +84,11 @@ export interface Plan {
   options: PlanOptions;
   is_host?: boolean;
   moves_left?: number;
+  /** The host's only, where the Discord event mirror is on (ADR 0215 §4). */
+  discord_event?: DiscordEventStatus;
   game_id?: string;
   you?: PlanYou;
+  series?: PlanSeries;
   list?: PlanPerson[];
 }
 
@@ -91,6 +109,22 @@ export interface NewPlan {
   planechase?: boolean;
   setup?: "last";
   fill_bots?: boolean;
+  /** 1 weekly, 2 every other week; absent for a one-off (slice 8). */
+  every_weeks?: 1 | 2;
+}
+
+/** A plan's series (ADR 0215 §10). */
+export interface PlanSeries {
+  every_weeks: number;
+  /** The caller has a standing reservation. */
+  regular?: boolean;
+  /** The host's only. */
+  regulars?: number;
+}
+
+/** repeatText names a series' cadence. */
+export function repeatText(everyWeeks: number): string {
+  return everyWeeks === 2 ? "Every other week" : "Every week";
 }
 
 /** The lengths the server takes (§1), in minutes. */
@@ -116,6 +150,18 @@ export async function fetchPlan(id: string): Promise<Plan> {
 
 export async function createPlan(body: NewPlan): Promise<Plan> {
   const res = await authFetch("/scheduled", { method: "POST", body: JSON.stringify(body) });
+  return (await res.json()) as Plan;
+}
+
+/** setRegular is Every week on a series (on also reserves this one), or its withdrawal. */
+export async function setRegular(id: string, on: boolean): Promise<Plan> {
+  const res = await authFetch(`/scheduled/${enc(id)}/regular`, { method: on ? "PUT" : "DELETE" });
+  return (await res.json()) as Plan;
+}
+
+/** endSeries ends the series, cancelling its upcoming occurrence. */
+export async function endSeries(id: string): Promise<Plan> {
+  const res = await authFetch(`/scheduled/${enc(id)}/series`, { method: "DELETE" });
   return (await res.json()) as Plan;
 }
 
@@ -325,6 +371,22 @@ export function seatsLine(p: Pick<Plan, "open_seats" | "players" | "waitlist">):
       ? `All ${p.players} seats taken`
       : `${p.open_seats} of ${p.players} seats open`;
   return p.waitlist > 0 ? `${open} · ${p.waitlist} on the waitlist` : open;
+}
+
+/**
+ * discordEventLine tells the host where the plan's Discord event stands
+ * (ADR 0215 §4), "" when there is none to tell.
+ */
+export function discordEventLine(s: DiscordEventStatus | undefined): string {
+  switch (s) {
+    case "posted":
+      return "It’s in the Discord server’s events, and it follows your changes here.";
+    case "pending":
+      return "It’s being added to the Discord server’s events.";
+    case "unavailable":
+      return "It couldn’t be added to the Discord server’s events. Reserving here still works.";
+  }
+  return "";
 }
 
 /** statusText is a plan's status as a tag. */

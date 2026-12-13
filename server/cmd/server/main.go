@@ -849,7 +849,10 @@ func main() {
 		log.Warn("discord DM invites cannot send — set CMDCTRL_PUBLIC_BASE_URL (or CMDCTRL_CLIENT_BASE_URL) " +
 			"so the invite link has an origin; POST /games/{id}/invites/dm returns 503 until then")
 	}
-	notifications := startNotifier(ctx, log, discordBot, publicBase, database, l, hub, userStore)
+	// ADR 0213 §6: presence's heartbeats and, from slice 5, its in-app
+	// invites. Made here so the notifier can ask who is on the site.
+	sitePresence := lobby.NewPresence()
+	notifications, notifier := startNotifier(ctx, log, discordBot, publicBase, database, l, hub, userStore, sitePresence)
 	bugStore := bugstore.New(bugDir, publicBase)
 	if bugStore.Enabled() {
 		if bugStore.AttachmentsEnabled() {
@@ -951,6 +954,7 @@ func main() {
 		cubeStore = cubes.NewSQLStore(database)
 	}
 	lobbyCfg := lobby.Config{
+		Presence:     sitePresence,
 		Lobby:        l,
 		DraftSets:    draftSets,
 		DraftHub:     hub,
@@ -1021,11 +1025,48 @@ func main() {
 		// Scheduled tables (ADR 0215 slice 2), nil with no database.
 		Schedule: newScheduleStore(database),
 	}
+	// ADR 0213 slice 5: the "Friend requests and invites" DMs ride the
+	// notifier, when there is one (never a typed nil in the interface).
+	if notifier != nil {
+		lobbyCfg.FriendDMs = notifier
+	}
+	// ADR 0213 slice 6: friends see the Discord status of a member who
+	// turned it on, forwarded by the bot. Off unless set to 1; the bot
+	// reads the same variable and asks Discord for the Presence intent.
+	lobbyCfg.DiscordPresence = strings.TrimSpace(os.Getenv(lobby.DiscordPresenceEnv)) == "1"
+	if lobbyCfg.DiscordPresence {
+		if database == nil {
+			log.Warn("discord status off: " + lobby.DiscordPresenceEnv + " is set, but there is no database to keep the switch in")
+		} else {
+			log.Info("discord status on: members who turn it on have their Discord status shown to their friends")
+		}
+	}
 	// ADR 0215: the scheduler opens each plan's doors 15 minutes before
 	// its start and runs its held seats. After the restore, so its first
 	// tick puts the holds back on the restored tables; it needs the
 	// Config for the bots and the last setup.
 	go l.RunSchedule(ctx, lobbyCfg)
+	// ADR 0215 §4: each scheduled table mirrored as a Discord Scheduled
+	// Event. It needs the plans (a database), the bot token and the
+	// public origin the event links to; its boot pass lists the guild's
+	// events and ends the bot's orphans.
+	switch {
+	case cfg.Events.Enabled() && lobbyCfg.Schedule != nil && publicBaseURL() != "":
+		evm := lobby.NewScheduledEventManager(cfg.Events, lobbyCfg.Schedule, publicBaseURL(), modLog, log)
+		if lobbyCfg.Social != nil {
+			evm.SetBlocks(lobbyCfg.Social)
+		}
+		l.SetScheduledEventManager(evm)
+		evm.Start(ctx)
+		log.Info("scheduled events on: scheduled tables are mirrored as Discord events", "var", discord.ScheduledEventsEnv)
+	case cfg.Events.Enabled():
+		log.Info("scheduled events off: they need a database and CMDCTRL_PUBLIC_BASE_URL for the event's link", "var", discord.ScheduledEventsEnv)
+	case cfg.Events.MissingToken():
+		log.Info("scheduled events off: "+discord.ScheduledEventsEnv+" is set but "+discord.BotTokenEnv+
+			" is not (it is provisioned on production only)", "var", discord.BotTokenEnv)
+	default:
+		log.Info("scheduled events off; set "+discord.ScheduledEventsEnv+"=1 to enable", "var", discord.ScheduledEventsEnv)
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
@@ -1279,6 +1320,11 @@ type config struct {
 	// guild, or the role without the channel fails the boot; no bot
 	// token leaves it off.
 	LFG discord.LFG
+	// Events is ADR 0215 §4's Discord Scheduled Events:
+	// CMDCTRL_DISCORD_SCHEDULED_EVENTS=1 in the community guild, with the
+	// bot token. The switch without the guild, or anything but 1/0, fails
+	// the boot; no bot token leaves it off.
+	Events discord.Events
 	// Results is ADR 0174 §6's results feed:
 	// CMDCTRL_DISCORD_RESULTS_CHANNEL_ID in the community guild, with the
 	// bot token. A malformed id, or the channel without the guild, fails
@@ -1590,6 +1636,12 @@ func loadConfig(log *slog.Logger) config {
 		os.Exit(1)
 	}
 	c.LFG = lfgBoard
+	events, everr := discord.EventsFromEnv(os.Getenv)
+	if everr != nil {
+		log.Error("scheduled events config invalid", "err", everr)
+		os.Exit(1)
+	}
+	c.Events = events
 	resultsFeed, rerr := discord.ResultsFromEnv(os.Getenv)
 	if rerr != nil {
 		log.Error("results feed config invalid", "err", rerr)
@@ -1764,17 +1816,17 @@ func newDeckLibraryStore(database *db.DB) decklibrary.Store {
 // which the routes answer with 503 and "available": false. Off is said
 // once here, at boot, like the DM invites.
 func startNotifier(ctx context.Context, log *slog.Logger, bot discord.Bot, publicBase string, database *db.DB,
-	l *lobby.Lobby, hub *ws.Hub, recipients notify.Recipients) notify.Store {
+	l *lobby.Lobby, hub *ws.Hub, recipients notify.Recipients, people notify.People) (notify.Store, *notify.Notifier) {
 	switch {
 	case !bot.Enabled():
 		log.Info("discord DM notifications off: "+discord.BotTokenEnv+" is not set", "env", discord.BotTokenEnv)
-		return nil
+		return nil, nil
 	case publicBase == "":
 		log.Warn("discord DM notifications off: set CMDCTRL_PUBLIC_BASE_URL (or CMDCTRL_CLIENT_BASE_URL) so the link has an origin")
-		return nil
+		return nil, nil
 	case database == nil:
 		log.Info("discord DM notifications off: there is no database to keep the switches in")
-		return nil
+		return nil, nil
 	}
 	store := notify.NewSQLStore(database)
 	n := notify.New(notify.Config{
@@ -1785,11 +1837,12 @@ func startNotifier(ctx context.Context, log *slog.Logger, bot discord.Bot, publi
 		Sender:     notify.BotSender{Bot: bot},
 		BaseURL:    publicBase,
 		Log:        log,
+		People:     people,
 	})
 	l.SetTableEvents(n)
 	go n.Run(ctx)
 	log.Info("discord DM notifications on: players may opt in under Settings, Notifications")
-	return store
+	return store, n
 }
 
 // newUserSettingsStore builds the account settings store (ADR 0110

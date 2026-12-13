@@ -1841,6 +1841,9 @@ jobs:
       # reports and admin actions to; it needs no guild, and is off without
       # the bot token. "Sync bot env" writes the same variable for the
       # gateway bot's approve/decline lines.
+      # CMDCTRL_DISCORD_SCHEDULED_EVENTS (ADR 0215 §4, #3321) is 1 to mirror
+      # scheduled tables as Discord Scheduled Events; it needs the guild, is
+      # empty, 0 or 1, and is off without the bot token.
       #
       # BOTH hosts, and ALWAYS written, empty included, exactly like the
       # admin allowlist above: clearing a variable must turn the gate off
@@ -1862,6 +1865,10 @@ jobs:
       # refuses to boot on
       # any of those, so a deploy that fails in this step leaves the running
       # server and its env file as they were.
+      # CMDCTRL_DISCORD_PRESENCE (ADR 0213 §7, slice 6) is "1" to show a
+      # person's Discord status to their friends, as the bot forwards it;
+      # empty or 0 is off. Read by the server and the bot alike ("Sync bot
+      # env" writes it for the bot), always written, empty included.
       - name: Sync server env (community)
         env:
           CMDCTRL_DISCORD_COMMUNITY_GUILD_ID: ${{ vars.CMDCTRL_DISCORD_COMMUNITY_GUILD_ID }}
@@ -1874,8 +1881,18 @@ jobs:
           CMDCTRL_DISCORD_BUG_FORUM_ID: ${{ vars.CMDCTRL_DISCORD_BUG_FORUM_ID }}
           CMDCTRL_DISCORD_MOD_LOG_CHANNEL_ID: ${{ vars.CMDCTRL_DISCORD_MOD_LOG_CHANNEL_ID }}
           CMDCTRL_DISCORD_GATE_EXEMPT_USER_IDS: ${{ vars.CMDCTRL_DISCORD_GATE_EXEMPT_USER_IDS }}
+          CMDCTRL_DISCORD_SCHEDULED_EVENTS: ${{ vars.CMDCTRL_DISCORD_SCHEDULED_EVENTS }}
+          CMDCTRL_DISCORD_PRESENCE: ${{ vars.CMDCTRL_DISCORD_PRESENCE }}
         run: |
           trim() { local v="${1#"${1%%[![:space:]]*}"}"; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
+          discord_presence="${CMDCTRL_DISCORD_PRESENCE//[[:space:]]/}"
+          case "${discord_presence}" in
+            ""|0|1) ;;
+            *)
+              echo "::error::CMDCTRL_DISCORD_PRESENCE must be 1 (on), 0 or empty (off). Fix the variable in the '${APP_ENV}' environment (or the repo) and rerun."
+              exit 1
+              ;;
+          esac
           exempt="${CMDCTRL_DISCORD_GATE_EXEMPT_USER_IDS//[[:space:]]/}"
           IFS=',' read -ra exempt_ids <<< "${exempt}"
           for id in "${exempt_ids[@]}"; do
@@ -1897,6 +1914,18 @@ jobs:
           results_channel="$(trim "${CMDCTRL_DISCORD_RESULTS_CHANNEL_ID}")"
           bug_forum="$(trim "${CMDCTRL_DISCORD_BUG_FORUM_ID}")"
           mod_log="$(trim "${CMDCTRL_DISCORD_MOD_LOG_CHANNEL_ID}")"
+          sched_events="${CMDCTRL_DISCORD_SCHEDULED_EVENTS//[[:space:]]/}"
+          case "${sched_events}" in
+            ""|0|1) ;;
+            *)
+              echo "::error::CMDCTRL_DISCORD_SCHEDULED_EVENTS must be 1 (on), 0 or empty (off); the server would refuse to boot. Fix the variable in the '${APP_ENV}' environment (or the repo) and rerun."
+              exit 1
+              ;;
+          esac
+          if [ "${sched_events}" = "1" ] && [ -z "${guild}" ]; then
+            echo "::error::CMDCTRL_DISCORD_SCHEDULED_EVENTS is 1 but CMDCTRL_DISCORD_COMMUNITY_GUILD_ID is not set; the server would refuse to boot. Set the guild too, or clear the flag, in the '${APP_ENV}' environment (or the repo) and rerun."
+            exit 1
+          fi
           if [ -n "${results_channel}" ] && [ -z "${guild}" ]; then
             echo "::error::CMDCTRL_DISCORD_RESULTS_CHANNEL_ID is set but CMDCTRL_DISCORD_COMMUNITY_GUILD_ID is not; the server would refuse to boot. Set the guild too, or clear the channel, in the '${APP_ENV}' environment (or the repo) and rerun."
             exit 1
@@ -1928,7 +1957,7 @@ jobs:
             echo "::error::CMDCTRL_DISCORD_INVITE_URL must be an https URL such as https://discord.gg/<code>; the server would refuse to boot. Fix the variable in the '${APP_ENV}' environment (or the repo) and rerun."
             exit 1
           fi
-          for pair in "CMDCTRL_DISCORD_COMMUNITY_GUILD_ID=${guild}" "CMDCTRL_DISCORD_PLAYER_ROLE_ID=${role}" "CMDCTRL_DISCORD_INVITE_URL=${invite}" "CMDCTRL_DISCORD_VOICE_CATEGORY_ID=${voice}" "CMDCTRL_DISCORD_LFG_CHANNEL_ID=${lfg_channel}" "CMDCTRL_DISCORD_LFG_ROLE_ID=${lfg_role}" "CMDCTRL_DISCORD_RESULTS_CHANNEL_ID=${results_channel}" "CMDCTRL_DISCORD_BUG_FORUM_ID=${bug_forum}" "CMDCTRL_DISCORD_MOD_LOG_CHANNEL_ID=${mod_log}" "CMDCTRL_DISCORD_GATE_EXEMPT_USER_IDS=${exempt}"; do
+          for pair in "CMDCTRL_DISCORD_COMMUNITY_GUILD_ID=${guild}" "CMDCTRL_DISCORD_PLAYER_ROLE_ID=${role}" "CMDCTRL_DISCORD_INVITE_URL=${invite}" "CMDCTRL_DISCORD_VOICE_CATEGORY_ID=${voice}" "CMDCTRL_DISCORD_LFG_CHANNEL_ID=${lfg_channel}" "CMDCTRL_DISCORD_LFG_ROLE_ID=${lfg_role}" "CMDCTRL_DISCORD_RESULTS_CHANNEL_ID=${results_channel}" "CMDCTRL_DISCORD_BUG_FORUM_ID=${bug_forum}" "CMDCTRL_DISCORD_MOD_LOG_CHANNEL_ID=${mod_log}" "CMDCTRL_DISCORD_GATE_EXEMPT_USER_IDS=${exempt}" "CMDCTRL_DISCORD_SCHEDULED_EVENTS=${sched_events}" "CMDCTRL_DISCORD_PRESENCE=${discord_presence}"; do
             name="${pair%%=*}"; value="${pair#*=}"
             printf '%s' "${value}" | ssh ${SSH_OPTS} krkn@${CMDCTRL_HOST} \
               "sudo ${DEPLOY_ROOT}/scripts/set-server-env.sh ${name} ${ENV_FILE}"
@@ -1941,7 +1970,9 @@ jobs:
           if [ -n "${results_channel}" ]; then feed=set; else feed=unset; fi
           if [ -n "${bug_forum}" ]; then mirror=set; else mirror=unset; fi
           if [ -n "${mod_log}" ]; then modlog=set; else modlog=unset; fi
-          echo "set the community variables (sign-up gate ${gate}, invite ${shown}, voice category ${rooms}, lfg channel ${board}, lfg role ${ping}, results channel ${feed}, bug forum ${mirror}, mod log ${modlog}, ${#exempt_ids[@]} exempt id(s))"
+          if [ "${sched_events}" = "1" ]; then events=on; else events=off; fi
+          if [ "${discord_presence}" = "1" ]; then dstatus=on; else dstatus=off; fi
+          echo "set the community variables (sign-up gate ${gate}, invite ${shown}, voice category ${rooms}, lfg channel ${board}, lfg role ${ping}, results channel ${feed}, bug forum ${mirror}, mod log ${modlog}, scheduled events ${events}, discord status ${dstatus}, ${#exempt_ids[@]} exempt id(s))"
 
       # ADR 0211 §7: the idle cleanup's thresholds. An unstarted table with
       # no activity for CMDCTRL_IDLE_LOBBY_TABLE_AFTER (default 24h), a
@@ -2168,6 +2199,17 @@ jobs:
       # Checked before anything is written: the flag is empty, 0 or 1, the
       # guild a Discord id, and "1" needs the guild and the player role
       # (bot.Config.Validate refuses to start otherwise).
+      # CMDCTRL_DISCORD_SCHEDULED_EVENTS (ADR 0215 §5, #3321) is the
+      # server's variable of the same name, written the same way: "1" makes
+      # the bot ask for the unprivileged Guild Scheduled Events intent and
+      # forward Interested; it needs the guild.
+      #
+      # CMDCTRL_DISCORD_PRESENCE (ADR 0213 §7, slice 6) is optional and
+      # always written too: "1" makes the bot ask for the privileged
+      # Presence intent and forward the Discord status of members who turned
+      # it on. The owner switches Presence Intent on in the Developer Portal
+      # first. Checked like the ban sync flag: empty, 0 or 1, and "1" needs
+      # the guild (without it the bot leaves the feature off).
       - name: Sync bot env
         if: env.IS_DEV != 'true'
         env:
@@ -2182,6 +2224,8 @@ jobs:
           CMDCTRL_DISCORD_MOD_LOG_CHANNEL_ID: ${{ vars.CMDCTRL_DISCORD_MOD_LOG_CHANNEL_ID }}
           CMDCTRL_DISCORD_BAN_SYNC: ${{ vars.CMDCTRL_DISCORD_BAN_SYNC }}
           CMDCTRL_DISCORD_COMMUNITY_GUILD_ID: ${{ vars.CMDCTRL_DISCORD_COMMUNITY_GUILD_ID }}
+          CMDCTRL_DISCORD_SCHEDULED_EVENTS: ${{ vars.CMDCTRL_DISCORD_SCHEDULED_EVENTS }}
+          CMDCTRL_DISCORD_PRESENCE: ${{ vars.CMDCTRL_DISCORD_PRESENCE }}
         run: |
           if [ "${BOT_TOKEN_SET}" != "true" ]; then
             echo "::notice::CMDCTRL_DISCORD_BOT_TOKEN secret not set; skipping bot env sync (the bot stays unconfigured)."
@@ -2213,8 +2257,32 @@ jobs:
               exit 1
               ;;
           esac
+          CMDCTRL_DISCORD_PRESENCE="${CMDCTRL_DISCORD_PRESENCE//[[:space:]]/}"
+          case "${CMDCTRL_DISCORD_PRESENCE}" in
+            ""|0|1) ;;
+            *)
+              echo "::error::CMDCTRL_DISCORD_PRESENCE must be 1 (on), 0 or empty (off). Fix the variable in the '${APP_ENV}' environment (or the repo) and rerun."
+              exit 1
+              ;;
+          esac
+          if [ "${CMDCTRL_DISCORD_PRESENCE}" = "1" ] && [ -z "${CMDCTRL_DISCORD_COMMUNITY_GUILD_ID}" ]; then
+            echo "::error::CMDCTRL_DISCORD_PRESENCE is 1 but CMDCTRL_DISCORD_COMMUNITY_GUILD_ID is not set; the bot has no server to read presences from. Set the guild, or clear the flag, in the '${APP_ENV}' environment (or the repo) and rerun."
+            exit 1
+          fi
           if [ "${CMDCTRL_DISCORD_BAN_SYNC}" = "1" ] && { [ -z "${CMDCTRL_DISCORD_COMMUNITY_GUILD_ID}" ] || [ -z "${CMDCTRL_DISCORD_PLAYER_ROLE_ID}" ]; }; then
             echo "::error::CMDCTRL_DISCORD_BAN_SYNC is 1 but CMDCTRL_DISCORD_COMMUNITY_GUILD_ID or CMDCTRL_DISCORD_PLAYER_ROLE_ID is not set; the bot would refuse to start. Set both, or clear the flag, in the '${APP_ENV}' environment (or the repo) and rerun."
+            exit 1
+          fi
+          CMDCTRL_DISCORD_SCHEDULED_EVENTS="${CMDCTRL_DISCORD_SCHEDULED_EVENTS//[[:space:]]/}"
+          case "${CMDCTRL_DISCORD_SCHEDULED_EVENTS}" in
+            ""|0|1) ;;
+            *)
+              echo "::error::CMDCTRL_DISCORD_SCHEDULED_EVENTS must be 1 (on), 0 or empty (off). Fix the variable in the '${APP_ENV}' environment (or the repo) and rerun."
+              exit 1
+              ;;
+          esac
+          if [ "${CMDCTRL_DISCORD_SCHEDULED_EVENTS}" = "1" ] && [ -z "${CMDCTRL_DISCORD_COMMUNITY_GUILD_ID}" ]; then
+            echo "::error::CMDCTRL_DISCORD_SCHEDULED_EVENTS is 1 but CMDCTRL_DISCORD_COMMUNITY_GUILD_ID is not set; the bot would refuse to start. Set the guild too, or clear the flag, in the '${APP_ENV}' environment (or the repo) and rerun."
             exit 1
           fi
 
@@ -2274,7 +2342,8 @@ jobs:
           # no configured admins.
           for KEY in CMDCTRL_DISCORD_ADMIN_USER_IDS CMDCTRL_DISCORD_ADMIN_ROLE_IDS CMDCTRL_DISCORD_CARD_CHANNEL_IDS \
                      CMDCTRL_DISCORD_ACCESS_REQUEST_CHANNEL_ID CMDCTRL_DISCORD_PLAYER_ROLE_ID \
-                     CMDCTRL_DISCORD_MOD_LOG_CHANNEL_ID CMDCTRL_DISCORD_BAN_SYNC CMDCTRL_DISCORD_COMMUNITY_GUILD_ID; do
+                     CMDCTRL_DISCORD_MOD_LOG_CHANNEL_ID CMDCTRL_DISCORD_BAN_SYNC CMDCTRL_DISCORD_COMMUNITY_GUILD_ID \
+                     CMDCTRL_DISCORD_SCHEDULED_EVENTS CMDCTRL_DISCORD_PRESENCE; do
             VALUE="${!KEY}"
             printf '%s' "${VALUE}" | ssh ${SSH_OPTS} krkn@${CMDCTRL_HOST} \
               "sudo ${DEPLOY_ROOT}/scripts/set-server-env.sh ${KEY} ${BOT_ENV_FILE}"

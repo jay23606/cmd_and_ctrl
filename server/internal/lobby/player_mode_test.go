@@ -609,6 +609,9 @@ var keptServerCredentialSites = map[string]int{
 	"practiceOwner":      1, // the token's practice table
 	"inviteDM":           1, // naming a raw Discord snowflake
 	"AuthorizeUpgrade":   1, // the token never has an own binding
+	"scheduleCaller":     1, // /c2-schedule: the token acts as a named member (ADR 0215 slice 7)
+	"listScheduled":      1, // /c2-games: the token reads the scheduled tables, counts only
+	"deleteScheduled":    1, // /c2-schedule cancel: the token acts as the member, never as an admin
 }
 
 // TestServerCredentialSitesAreAllKept: every isServerCredential site is
@@ -1059,8 +1062,26 @@ func sameAnswerProbes() []sameAnswerProbe {
 		}},
 		// Ban sync (ADR 0156, amendment 2026-10-29): an unknown member, so
 		// admin mode answers "gate_off" or "no_account" and nothing is revoked.
+		{"POST /admin/discord-friend-requests", []string{"route:POST /admin/discord-friend-requests"}, false, func(t *testing.T, fx *probeFixture) answer {
+			return fx.call(t, "POST", "/admin/discord-friend-requests", map[string]string{"from_discord_id": "111111111111111111", "to_discord_id": "222222222222222222"})
+		}},
+		{"GET /admin/discord-presence/subjects", []string{"route:GET /admin/discord-presence/subjects"}, false, func(t *testing.T, fx *probeFixture) answer {
+			return fx.call(t, "GET", "/admin/discord-presence/subjects", nil)
+		}},
+		{"POST /admin/discord-presence", []string{"route:POST /admin/discord-presence"}, false, func(t *testing.T, fx *probeFixture) answer {
+			return fx.call(t, "POST", "/admin/discord-presence", map[string]any{"full": false})
+		}},
 		{"POST /admin/discord-members/{discord_id}/revoke-sessions", []string{"route:POST /admin/discord-members/{discord_id}/revoke-sessions"}, true, func(t *testing.T, fx *probeFixture) answer {
 			return fx.call(t, "POST", "/admin/discord-members/123456789012345678/revoke-sessions", map[string]string{"reason": "left"})
+		}},
+		// Interested on a scheduled table's event (ADR 0215 §5): an event
+		// no plan owns, so admin mode answers 404 and nothing changes.
+		{"POST /admin/scheduled-events/{event_id}/rsvps", []string{"route:POST /admin/scheduled-events/{event_id}/rsvps"}, true, func(t *testing.T, fx *probeFixture) answer {
+			return fx.call(t, "POST", "/admin/scheduled-events/123456789012345678/rsvps",
+				map[string]any{"discord_id": "123456789012345678", "interested": true})
+		}},
+		{"POST /admin/scheduled-events/{event_id}/discord-change", []string{"route:POST /admin/scheduled-events/{event_id}/discord-change"}, true, func(t *testing.T, fx *probeFixture) answer {
+			return fx.call(t, "POST", "/admin/scheduled-events/123456789012345678/discord-change", map[string]any{"deleted": true})
 		}},
 		// Playmat moderation (ADR 0128 section 9).
 		{"DELETE /admin/users/{id}/playmat", []string{"route:DELETE /admin/users/{id}/playmat"}, true, func(t *testing.T, fx *probeFixture) answer {
@@ -1145,6 +1166,9 @@ func sameAnswerProbes() []sameAnswerProbe {
 		})},
 		{"PUT /games/{id}/results", []string{"putResults"}, true, httpProbe("PUT", "/games/{id}/results", func(*probeFixture) any {
 			return map[string]any{"enabled": false}
+		})},
+		{"PUT /games/{id}/friends", []string{"putFriendsAccess"}, true, httpProbe("PUT", "/games/{id}/friends", func(*probeFixture) any {
+			return map[string]any{"join": false}
 		})},
 		{"GET /games", []string{"listGames"}, false, httpProbe("GET", "/games", nil)},
 		{"GET /games?archived=1", []string{"listGames"}, false, httpProbe("GET", "/games?archived=1", nil)},

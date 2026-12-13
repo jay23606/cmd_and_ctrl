@@ -41,6 +41,7 @@ import (
 
 	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/auth"
 	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/capacity"
+	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/discord"
 	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/game"
 	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/moderation"
 	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/schedule"
@@ -84,6 +85,9 @@ type scheduledPerson struct {
 	HeldUntil   int64  `json:"held_until,omitempty"`
 	// DiscordID is the host's only: Remove takes it.
 	DiscordID string `json:"discord_id,omitempty"`
+	// Source is "discord" for a reservation whose latest action was
+	// Interested on the Discord event (ADR 0215 §5), empty otherwise.
+	Source string `json:"source,omitempty"`
 }
 
 // scheduledYou is the caller's own place on the list. Position counts
@@ -115,17 +119,25 @@ type scheduledView struct {
 	IsHost        bool             `json:"is_host,omitempty"`
 	// MovesLeft is the host's only.
 	MovesLeft *int `json:"moves_left,omitempty"`
+	// DiscordEvent is the host's only, and only where the Discord event
+	// mirror is on (ADR 0215 §4): "pending" until the event is made,
+	// "posted" once it is, "unavailable" when Discord refused it.
+	DiscordEvent string `json:"discord_event,omitempty"`
 	// GameID is the table the plan became, for the host and the people
 	// on the list.
 	GameID string            `json:"game_id,omitempty"`
 	You    *scheduledYou     `json:"you,omitempty"`
 	List   []scheduledPerson `json:"list,omitempty"`
+	// Series is the plan's series, absent for a one-off (slice 8).
+	Series *scheduledSeries `json:"series,omitempty"`
 }
 
 // scheduledListResponse is GET /scheduled.
 type scheduledListResponse struct {
 	Plans              []scheduledView `json:"plans"`
 	MaxUpcomingPerHost int             `json:"max_upcoming_per_host"`
+	// LastZone is the zone of the caller's most recent plan, "" for none.
+	LastZone string `json:"last_zone,omitempty"`
 }
 
 // scheduleBody is POST /scheduled.
@@ -141,6 +153,9 @@ type scheduleBody struct {
 	Planechase    bool   `json:"planechase,omitempty"`
 	Setup         string `json:"setup,omitempty"`
 	FillBots      bool   `json:"fill_bots,omitempty"`
+	// EveryWeeks repeats the table (slice 8): 1 weekly, 2 every other
+	// week, 0 or absent for a one-off.
+	EveryWeeks int `json:"every_weeks,omitempty"`
 }
 
 // schedulePatchBody is PATCH /scheduled/{id}: each field present is
@@ -173,10 +188,46 @@ func scheduleCaller(c Config, r *http.Request) (auth.Principal, error) {
 	if c.Schedule == nil {
 		return auth.Principal{}, httpError(http.StatusServiceUnavailable, errScheduleOff)
 	}
+	if d := strings.TrimSpace(r.URL.Query().Get("as_discord_id")); d != "" && isServerCredential(p) {
+		return actingFor(c, r, d)
+	}
 	if !isSignedInPerson(p) {
 		return auth.Principal{}, httpError(http.StatusForbidden, errScheduleNeedAccount)
 	}
 	return p, nil
+}
+
+// errScheduleBotNoAccount is /c2-schedule's refusal of a member with no
+// account, or one the sign-up gate does not admit (ADR 0215 §2, gap 4).
+const errScheduleBotNoAccount = "Scheduling needs a CMD & CTRL account: sign in on the site with Discord once."
+
+// actingFor is /c2-schedule (slice 7): the bot's admin session acts as
+// the Discord member discordID, who must have an account that passes the
+// sign-up gate. Everything after is exactly as if that person had used
+// the site: their caps, their rate bucket, their plans.
+func actingFor(c Config, r *http.Request, discordID string) (auth.Principal, error) {
+	if !isSnowflake(discordID) {
+		return auth.Principal{}, httpError(http.StatusBadRequest, "as_discord_id is not a Discord id")
+	}
+	ctx := r.Context()
+	userID, err := c.userStore().UserIDForDiscord(ctx, discordID)
+	if err != nil {
+		return auth.Principal{}, httpError(http.StatusForbidden, errScheduleBotNoAccount)
+	}
+	if c.gateApplies(discordID) {
+		store, ok := c.userStore().(accessReader)
+		if !ok {
+			return auth.Principal{}, httpError(http.StatusForbidden, errScheduleBotNoAccount)
+		}
+		if _, last, aerr := store.AccessCheck(ctx, userID); aerr != nil || last != discord.AccessAdmitted {
+			return auth.Principal{}, httpError(http.StatusForbidden, errScheduleBotNoAccount)
+		}
+	}
+	name := ""
+	if u, uerr := c.userStore().Get(ctx, userID); uerr == nil {
+		name = u.DisplayName
+	}
+	return auth.Principal{Role: auth.RoleIdentified, UserID: userID, DiscordID: discordID, Name: name}, nil
 }
 
 // scheduleError maps a schedule error onto the route's answer.
@@ -224,6 +275,10 @@ func scheduleError(c Config, w http.ResponseWriter, err error, what string) erro
 		return httpError(http.StatusNotFound, errNotOnPlanList)
 	case errors.Is(err, schedule.ErrNoDiscord):
 		return httpError(http.StatusForbidden, errPlanNoDiscord)
+	case errors.Is(err, schedule.ErrBadRepeat):
+		return httpError(http.StatusBadRequest, errPlanRepeat)
+	case errors.Is(err, schedule.ErrNotSeries):
+		return httpError(http.StatusConflict, "this table does not repeat")
 	}
 	c.logger().Error(what+" failed", "err", err)
 	return httpError(http.StatusInternalServerError, "something went wrong; try again")
@@ -294,24 +349,13 @@ func viewOf(c Config, p schedule.Plan, rs []schedule.RSVP, viewer auth.Principal
 			v.You = you
 		}
 	}
-	switch p.Status {
-	case schedule.StatusScheduled:
-		v.OpenSeats = p.Players - seats
-	case schedule.StatusOpen:
-		taken := seated
-		if id, err := uuid.Parse(p.GameID); err == nil {
-			if t := c.Lobby.scheduleTable(id); t.Live {
-				taken = t.Taken
-			}
-		}
-		v.OpenSeats = p.Players - taken - held
-	}
-	v.OpenSeats = max(0, v.OpenSeats)
+	v.OpenSeats = c.Lobby.planOpenSeats(p, seats, held, seated)
 	onList := mine != nil && mine.OnList()
 	if isHost {
 		v.IsHost = true
 		left := max(0, schedule.MaxMoves-p.Moves)
 		v.MovesLeft = &left
+		v.DiscordEvent = c.Lobby.ScheduledEventStatus(p)
 	}
 	if names && (isHost || onList) {
 		v.GameID = p.GameID
@@ -327,35 +371,93 @@ func viewOf(c Config, p schedule.Plan, rs []schedule.RSVP, viewer auth.Principal
 			if isHost {
 				row.DiscordID = r.DiscordID
 			}
+			if r.Source == schedule.SourceDiscord {
+				row.Source = string(schedule.SourceDiscord)
+			}
 			v.List = append(v.List, row)
 		}
 	}
 	return v
 }
 
+// planOpenSeats is how many of plan p's seats nobody has: none of the
+// seats on its list before the doors open (seats counts the host's), and
+// neither taken at its table nor held after.
+func (l *Lobby) planOpenSeats(p schedule.Plan, seats, held, seated int) int {
+	open := 0
+	switch p.Status {
+	case schedule.StatusScheduled:
+		open = p.Players - seats
+	case schedule.StatusOpen:
+		taken := seated
+		if id, err := uuid.Parse(p.GameID); err == nil {
+			if t := l.scheduleTable(id); t.Live {
+				taken = t.Taken
+			}
+		}
+		open = p.Players - taken - held
+	}
+	return max(0, open)
+}
+
+// planCounts is plan p's open seats and its waitlist, as its view and
+// its Discord event say them.
+func (l *Lobby) planCounts(p schedule.Plan, rs []schedule.RSVP) (open, waiting int) {
+	seats, held, seated := 0, 0, 0
+	for _, r := range rs {
+		switch r.State {
+		case schedule.StateSeat:
+			seats++
+		case schedule.StateHeld:
+			held++
+		case schedule.StateSeated:
+			seated++
+		case schedule.StateWaiting:
+			waiting++
+		}
+	}
+	return l.planOpenSeats(p, seats, held, seated), waiting
+}
+
 // answerPlan reads plan id again and answers it for p.
 func answerPlan(c Config, w http.ResponseWriter, r *http.Request, p auth.Principal, id string, status int) error {
+	// Every write answers through here: the Discord event follows it.
+	c.Lobby.scheduleChanged()
 	plan, rs, err := c.Schedule.Get(r.Context(), id)
 	if err != nil {
 		return scheduleError(c, w, err, "reading a scheduled table")
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	return writeJSON(w, status, viewOf(c, plan, rs, p, true, true))
+	v := viewOf(c, plan, rs, p, true, true)
+	v.Series = seriesOf(r.Context(), c, plan, p, true)
+	return writeJSON(w, status, v)
 }
 
 // listScheduled is GET /scheduled.
 func listScheduled(c Config, w http.ResponseWriter, r *http.Request) error {
-	p, err := scheduleCaller(c, r)
-	if err != nil {
-		return err
+	var p auth.Principal
+	if cred, ok := auth.PrincipalFromContext(r.Context()); ok && isServerCredential(cred) &&
+		r.URL.Query().Get("as_discord_id") == "" && c.Schedule != nil {
+		// /c2-games: the bot lists the upcoming tables, counts only.
+		p = auth.Principal{}
+	} else {
+		var err error
+		if p, err = scheduleCaller(c, r); err != nil {
+			return err
+		}
 	}
 	all, err := c.Schedule.List(r.Context())
 	if err != nil {
 		return scheduleError(c, w, err, "listing scheduled tables")
 	}
 	out := scheduledListResponse{Plans: make([]scheduledView, 0, len(all)), MaxUpcomingPerHost: schedule.MaxUpcomingPerHost}
+	var lastMade time.Time
 	for _, it := range all {
-		out.Plans = append(out.Plans, viewOf(c, it.Plan, it.RSVPs, p, true, false))
+		out.Plans = append(out.Plans, viewOf(c, it.Plan, it.RSVPs, p, p.UserID != uuid.Nil, false))
+		// §2: /c2-schedule's zone defaults to the person's last plan's.
+		if p.UserID != uuid.Nil && it.Plan.HostUserID == p.UserID.String() && it.Plan.CreatedAt.After(lastMade) {
+			lastMade, out.LastZone = it.Plan.CreatedAt, it.Plan.Zone
+		}
 	}
 	// Your own plans and reservations first (§11), each part by start.
 	sort.SliceStable(out.Plans, func(i, j int) bool {
@@ -392,7 +494,7 @@ func postScheduled(limit *ratelimit.Limiter) lobbyHandler {
 			// A blank name is a surprise, as on POST /games (#2630).
 			body.Name = SuggestTableName(p.Name)
 		}
-		key := callerKey(r)
+		key := "user:" + p.UserID.String()
 		plan, err := c.Schedule.Create(r.Context(), c.Lobby.scheduleNow(), p.UserID.String(), schedule.Draft{
 			Name: body.Name, StartsAt: time.UnixMilli(body.StartsAt), LengthMinutes: body.LengthMinutes,
 			Zone: body.Zone, Players: body.Players,
@@ -400,6 +502,7 @@ func postScheduled(limit *ratelimit.Limiter) lobbyHandler {
 				VoiceRoom: body.VoiceRoom, LFG: body.LFG, Results: body.Results, Planechase: body.Planechase,
 				Setup: strings.TrimSpace(body.Setup), FillBots: body.FillBots,
 			},
+			EveryWeeks: body.EveryWeeks,
 		}, func() bool { return limit.Allow(key) })
 		if err != nil {
 			return scheduleError(c, w, err, "scheduling a table")
@@ -424,7 +527,9 @@ func getScheduled(c Config, w http.ResponseWriter, r *http.Request) error {
 	p, ok := optionalSession(c, r)
 	signedIn := ok && isSignedInPerson(p)
 	w.Header().Set("Cache-Control", "no-store")
-	return writeJSON(w, http.StatusOK, viewOf(c, plan, rs, p, signedIn, true))
+	v := viewOf(c, plan, rs, p, signedIn, true)
+	v.Series = seriesOf(r.Context(), c, plan, p, signedIn)
+	return writeJSON(w, http.StatusOK, v)
 }
 
 // patchScheduled is PATCH /scheduled/{id}: the host's change before the
@@ -496,6 +601,15 @@ func deleteScheduled(c Config, w http.ResponseWriter, r *http.Request) error {
 		return httpError(http.StatusServiceUnavailable, errScheduleOff)
 	}
 	admin := c.isAdmin(p)
+	if d := strings.TrimSpace(r.URL.Query().Get("as_discord_id")); d != "" && isServerCredential(p) {
+		// /c2-schedule cancel: the bot acts as the member, who cancels
+		// only their own plans.
+		acting, aerr := actingFor(c, r, d)
+		if aerr != nil {
+			return aerr
+		}
+		p, admin = acting, false
+	}
 	if !admin && !isSignedInPerson(p) {
 		return httpError(http.StatusForbidden, errScheduleNeedAccount)
 	}
@@ -507,6 +621,8 @@ func deleteScheduled(c Config, w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return scheduleError(c, w, err, "cancelling a scheduled table")
 	}
+	// One occurrence of a series is cancelled; the series goes on.
+	c.Lobby.nextOccurrence(r.Context(), c, plan)
 	if plan.HostUserID != actor {
 		logAdminAction(c.Log, "DELETE /scheduled/{id}", p, "plan_id", plan.ID)
 		if c.ModLog != nil {
@@ -544,6 +660,7 @@ func putScheduledRSVP(c Config, w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return scheduleError(c, w, err, "reserving a seat")
 	}
+	c.Lobby.clearSiteLeave(plan.ID, p.DiscordID)
 	if plan.Status == schedule.StatusOpen {
 		// A free seat at the open table can be held for them at once.
 		c.Lobby.advancePlanNow(r.Context(), c, plan.ID)
@@ -558,10 +675,12 @@ func deleteScheduledRSVP(c Config, w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	plan, _, _, err := c.Schedule.Leave(r.Context(), c.Lobby.scheduleNow(), r.PathValue("id"), p.UserID.String())
+	plan, _, gone, err := c.Schedule.Leave(r.Context(), c.Lobby.scheduleNow(), r.PathValue("id"), p.UserID.String())
 	if err != nil {
 		return scheduleError(c, w, err, "leaving a scheduled table")
 	}
+	// The Interested reconcile must not put them back (scheduled_discord.go).
+	c.Lobby.noteSiteLeave(plan.ID, gone.DiscordID)
 	if plan.Status == schedule.StatusOpen {
 		c.Lobby.advancePlanNow(r.Context(), c, plan.ID)
 	}

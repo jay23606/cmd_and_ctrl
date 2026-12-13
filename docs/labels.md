@@ -288,6 +288,10 @@ registered, or when this file is stale.
 | `scheduleZone` | `Time zone` | combobox | text | `routes/ScheduleTable.svelte` | the form's zone picker: an IANA zone, the browser's own by default (ADR 0215 §2, §8) |
 | `schedulePlayers` | `Players` | radiogroup | text | `routes/ScheduleTable.svelte` | the form's 2, 3 or 4 players, the host included (ADR 0215 §1) |
 | `scheduleLength` | `Length` | radiogroup | text | `routes/ScheduleTable.svelte` | the form's expected length: 2, 3 or 4 hours (ADR 0215 §1) |
+| `scheduleRepeat` | `Repeat` | radiogroup | text | `routes/ScheduleTable.svelte` | the form's repeat: not at all, every week or every other week (ADR 0215 §10) |
+| `everyWeek` | `Every week` | button | text | `routes/Scheduled.svelte` | a standing reservation on a series, put in first on each new occurrence (ADR 0215 §10, Q11) |
+| `stopEveryWeek` | `Stop every week` | button | text | `routes/Scheduled.svelte` | withdraws the standing reservation; this occurrence's place is kept (ADR 0215 §10) |
+| `endSeries` | `End series` | button | text | `routes/Scheduled.svelte` | the host ends a series after a confirm, cancelling its upcoming occurrence (ADR 0215 §10) |
 | `scheduleFillBots` | `Fill empty seats with bots when the holds end` | checkbox | text | `routes/ScheduleTable.svelte` | the plan's fill_bots: seats still empty after the grace get bots from your last setup (ADR 0215 §3) |
 | `scheduleSubmit` | `Schedule table` | button | text | `routes/ScheduleTable.svelte` | the form's one primary: POST /scheduled, then the plan's page (ADR 0215 §2) |
 | `scheduledHeading` | `Scheduled` | heading | text | `lib/components/ScheduledSection.svelte` | Tables' Scheduled section, above Now, when there is a plan to list (ADR 0215 §2) |
@@ -301,6 +305,9 @@ registered, or when this file is stale.
 | `copyScheduledLink` | `Copy page link` | button | text | `routes/Scheduled.svelte` | copies the plan's page, the link to post for the pod (ADR 0215 §4) |
 | `cancelScheduled` | `Cancel table` | button | text | `routes/Scheduled.svelte` | the host's cancel before the doors open, after a confirm (DELETE /scheduled/{id}, ADR 0215 §10) |
 | `scheduledPeople` | `who's coming` | list | aria | `routes/Scheduled.svelte` | the names on a plan, seats then the waitlist; the host and the people on the list only (ADR 0215 §11) |
+| `reservedInDiscord` | `Reserved in Discord` | status | text | `routes/Scheduled.svelte` | a row on a plan's list whose latest action was Interested on the Discord event (ADR 0215 §5) |
+| `takeSeatWithDiscord` | `Take your seat with Discord` | link | text | `routes/Scheduled.svelte` | a signed-out visitor's way to a seat held through Interested; a member without an account sits as a guest (ADR 0215 Q5) |
+| `scheduledDMOn` | `Turn on Scheduled games` | button | text | `routes/Scheduled.svelte` | the one-line offer after a reservation: turns on the Scheduled games DM switch (ADR 0215 §9) |
 | `removeReservation` | `Remove reservation` | button | text | `routes/Scheduled.svelte` | the host removes a reservation after a confirm; that person can't reserve this one again (ADR 0215 §3) |
 | `navPods` | `Pods` | link | text | `lib/components/SiteHeader.svelte`<br>`routes/Stats.svelte` | the signed-in nav's link to #/pods, after Stats, and the Pods link on #/stats (ADR 0220 §11) |
 | `newPod` | `New pod` | button | text | `routes/Pods.svelte` | #/pods' one primary: asks for a name and makes a pod with you as its owner (ADR 0220 §5) |
@@ -323,7 +330,20 @@ registered, or when this file is stale.
 | `addFriend` | `Add friend` | button | text | `lib/friends.ts`<br>`lib/components/SeatTile.svelte` | sends a friend request (POST /me/friends/requests): a Played with row by account, another signed-in person's seat at your own table by seat (ADR 0213 §2) |
 | `acceptFriend` | `Accept` | button | text | `lib/friends.ts`<br>`lib/components/PlayedWithDrawer.svelte` | answers yes to a friend request: a Requests row in the drawer, or a Played with row of someone who asked you (ADR 0213 §2) |
 | `ignoreFriend` | `Ignore` | button | text | `lib/components/PlayedWithDrawer.svelte` | takes a friend request off your list, silently: the sender still sees it pending until it expires (ADR 0213 §2) |
-| `joinFriendsTable` | `Join their table` | button | text | `lib/components/PlayedWithDrawer.svelte` | joins the lobby table a friend is at, from their presence in the friends drawer; offered only for a table posted to #lfg with an empty seat (ADR 0213 §8, slice 4) |
+| `joinFriendsTable` | `Join their table` | button | text | `lib/components/PlayedWithDrawer.svelte` | joins the lobby table a friend is at, from their presence in the friends drawer: one posted to #lfg with an empty seat (slice 4), or one whose host lets friends of the players join (ADR 0213 §8, slice 5) |
+| `inviteAFriend` | `Invite a friend…` | menuitem | text | `routes/Lobby.svelte` | a lobby table's Invite menu item, and the right-click menu's, opening the Now card's friend picker: friends online first, then Played with (ADR 0213 §8; it read Invite by DM… until slice 5) |
+| `inviteInApp` | `Invite in the app` | button | text | `lib/components/TablematePicker.svelte` | the friend picker's in-app invite (POST /games/{id}/invites/friend): the person sees it in their friends drawer and joins with one click; needs no bot (ADR 0213 §8) |
+| `takeFriendInvite` | `Take the seat` | button | text | `lib/components/PlayedWithDrawer.svelte` | takes the seat an in-app invite offers, from the drawer's Invites (POST /games/{id}/join with via friend, ADR 0213 §8) |
+| `declineFriendInvite` | `Dismiss` | button | text | `lib/components/PlayedWithDrawer.svelte` | drops an in-app invite from the drawer's Invites, silently (ADR 0213 §8) |
+| `watchFriendsTable` | `Watch their table` | button | text | `lib/components/PlayedWithDrawer.svelte` | watches a friend's table: from their presence where the host lets friends of the players watch, or from an in-app invite to watch (ADR 0213 §8) |
+| `askToJoin` | `Ask to join` | button | text | `lib/components/PlayedWithDrawer.svelte` | asks a friend at a lobby table with an empty seat to let you in; they answer from their drawer (ADR 0213 §8) |
+| `askToWatch` | `Ask to watch` | button | text | `lib/components/PlayedWithDrawer.svelte` | asks a friend at a table to let you watch; they answer from their drawer (ADR 0213 §8) |
+| `acceptAsk` | `Send an invite` | button | text | `lib/components/PlayedWithDrawer.svelte` | answers a friend's ask to join or watch with an in-app invite to your table, from the drawer's Asking you (ADR 0213 §8) |
+| `friendsCanJoin` | `Friends of the players can join` | checkbox | text | `lib/components/FriendsAccess.svelte` | the host's table setting: a friend of a seated player may take an empty seat from their presence, while the table is in the lobby; off by default (ADR 0213 §8) |
+| `friendsCanWatch` | `Friends of the players can watch` | checkbox | text | `lib/components/FriendsAccess.svelte` | the host's table setting: a friend of a seated player may watch from their presence; off by default (ADR 0213 §8) |
+| `showDiscordStatus` | `Show my Discord status` | checkbox | text | `routes/Friends.svelte` | the #/friends switch: the people who may see your presence also see your Discord status and a game you are Playing; off by default, offered only where the server reads Discord presence (ADR 0213 §7, slice 6) |
+| `copyFriendLink` | `Copy my friend link` | button | text | `lib/components/FriendLinkCard.svelte` | copies your friend link on #/friends, making one the first time: anyone with it can send you a friend request without having shared a table (ADR 0213 slice 7) |
+| `addByFriendLink` | `Send a friend request` | button | text | `routes/FriendAdd.svelte` | the friend link page's yes (#/friends/add/<token>): a friend request to the link's owner, who chooses whether to accept (ADR 0213 slice 7) |
 | `manageFriends` | `Requests sent, blocks and settings` | link | text | `lib/components/PlayedWithDrawer.svelte` | the friends drawer's link to #/friends (ADR 0213 §9) |
 | `cancelFriendRequest` | `Cancel request` | button | text | `routes/Friends.svelte` | withdraws a friend request you sent, on #/friends |
 | `removeFriend` | `Remove friend` | button | text | `routes/Friends.svelte` | ends a friendship from your side, silently (ADR 0213 §2), on #/friends after a confirm |

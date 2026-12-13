@@ -119,6 +119,13 @@ func signInGate(c Config, w http.ResponseWriter, r *http.Request, entry discord.
 	}
 	inviteFlow := !entry.Unbound() && !entry.Link()
 	c.logger().Info("sign-in refused by the sign-up gate", "result", access, "invite_flow", inviteFlow)
+	if entry.SchedulePlanID != "" && entry.Unbound() {
+		// ADR 0215 Q5: a seat held through Interested is taken as a guest,
+		// as the host's invite link seats one.
+		if done, serr := seatRefusedHolder(c, w, r, entry.SchedulePlanID, user); done || serr != nil {
+			return false, true, serr
+		}
+	}
 	if inviteFlow {
 		// The host's link vouches for this one table (owner answer 2).
 		return false, true, seatRefusedAsGuest(c, w, r, entry, user.DisplayName())
@@ -263,10 +270,18 @@ type communityResponse struct {
 	// but production) the Played with list offers Copy invite instead
 	// (ADR 0213 §1).
 	DMInvites bool `json:"dm_invites"`
+	// ScheduledEvents is whether scheduled tables are mirrored as
+	// Discord Scheduled Events in the community server (ADR 0215 §4).
+	ScheduledEvents bool `json:"scheduled_events"`
 	// LinkedRoles is whether a person can link CMD & CTRL to their
 	// Discord profile (ADR 0163): the Linked Roles verification URL,
 	// GET /auth/discord/linked-role, works on this server.
 	LinkedRoles bool `json:"linked_roles"`
+	// DiscordPresence is whether this server shows a person's Discord
+	// status to their friends (ADR 0213 §7, slice 6):
+	// CMDCTRL_DISCORD_PRESENCE=1. Where it is false the client hides
+	// "Show my Discord status".
+	DiscordPresence bool `json:"discord_presence"`
 }
 
 // community is GET /community: public, no session, cacheable for five
@@ -274,12 +289,15 @@ type communityResponse struct {
 func community(c Config, w http.ResponseWriter, _ *http.Request) error {
 	w.Header().Set("Cache-Control", "public, max-age=300")
 	return writeJSON(w, http.StatusOK, communityResponse{
-		InviteURL:   c.CommunityInviteURL,
-		Gate:        c.Discord.Gate.Enabled(),
-		Voice:       c.DiscordVoice.Enabled(),
-		LFG:         c.Lobby.LFGEnabled(),
-		Results:     c.Lobby.ResultsEnabled(),
-		DMInvites:   c.DiscordBot.Enabled() && c.InviteBaseURL != "",
-		LinkedRoles: c.LinkedRoles != nil && c.Discord.Enabled(),
+		InviteURL:       c.CommunityInviteURL,
+		Gate:            c.Discord.Gate.Enabled(),
+		Voice:           c.DiscordVoice.Enabled(),
+		LFG:             c.Lobby.LFGEnabled(),
+		Results:         c.Lobby.ResultsEnabled(),
+		DMInvites:       c.DiscordBot.Enabled() && c.InviteBaseURL != "",
+		LinkedRoles:     c.LinkedRoles != nil && c.Discord.Enabled(),
+		ScheduledEvents: c.Lobby.ScheduledEventsEnabled(),
+		// Friends need the database too.
+		DiscordPresence: c.DiscordPresence && c.Social != nil,
 	})
 }

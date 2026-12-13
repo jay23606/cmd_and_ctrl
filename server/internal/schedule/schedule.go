@@ -189,6 +189,11 @@ var (
 	ErrRemoved = errors.New("schedule: this table can't take your reservation")
 	// ErrNotOnList is a leave or removal of someone not on the list.
 	ErrNotOnList = errors.New("schedule: not on this table's list")
+	// ErrBadRepeat is a repeat other than none, weekly or every other
+	// week.
+	ErrBadRepeat = errors.New("schedule: a table repeats every week, every other week, or not at all")
+	// ErrNotSeries is a series action on a one-off plan.
+	ErrNotSeries = errors.New("schedule: this table does not repeat")
 	// ErrNoDiscord is an account with no Discord identity: every RSVP is
 	// keyed by one.
 	ErrNoDiscord = errors.New("schedule: this account has no Discord identity")
@@ -221,7 +226,13 @@ type Plan struct {
 	Moves         int
 	// GameID is the table the plan became at doors-open, "" before then
 	// and if that table was deleted.
-	GameID    string
+	GameID string
+	// DiscordEventID is the plan's Discord Scheduled Event (ADR 0215 §4,
+	// slice 4), "" for none. Only SetEventID writes it.
+	DiscordEventID string
+	// SeriesID is the series the plan is an occurrence of, "" for a
+	// one-off (slice 8).
+	SeriesID  string
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -263,6 +274,9 @@ type Draft struct {
 	Zone          string
 	Players       int
 	Options       Options
+	// EveryWeeks makes the plan the first occurrence of a series (slice
+	// 8): 1 for weekly, 2 for every other week, 0 for a one-off.
+	EveryWeeks int
 }
 
 // Patch is the host's change to a plan. A nil field is left alone.
@@ -313,6 +327,9 @@ type AccountCounts struct {
 	PlansDeleted int
 	// RSVPs are the person's rows on other people's plans.
 	RSVPs int
+	// Series and Regulars are the series the person hosted and the
+	// standing RSVPs that went with them or were theirs (slice 8).
+	Series, Regulars int
 	// Games are the tables of the deleted plans that had opened: the
 	// lobby lets go of their holds.
 	Games []string
@@ -324,6 +341,30 @@ type Store struct {
 	// mu serialises every change, so a read-modify-write of a plan and
 	// its list never interleaves with another.
 	mu sync.Mutex
+	// onChange is told every change a transaction committed (slice 6's
+	// reminders). Under hookMu; called under mu, so it must not call the
+	// store.
+	hookMu   sync.Mutex
+	onChange func(before, after Plan, was, now []RSVP)
+}
+
+// SetOnChange registers fn to be told, after each committed change to a
+// plan or its list, the plan and its list before and after. fn runs with
+// the store's lock held: it must not call the store, and should hand any
+// slow work to a goroutine. nil stops it.
+func (s *Store) SetOnChange(fn func(before, after Plan, was, now []RSVP)) {
+	s.hookMu.Lock()
+	defer s.hookMu.Unlock()
+	s.onChange = fn
+}
+
+func (s *Store) changed(before, after Plan, was, now []RSVP) {
+	s.hookMu.Lock()
+	fn := s.onChange
+	s.hookMu.Unlock()
+	if fn != nil {
+		fn(before, after, was, now)
+	}
 }
 
 // NewStore wraps an opened, migrated database.
@@ -401,7 +442,7 @@ func checkShape(p Plan) error {
 
 const planCols = `p.id, p.host_user_id, COALESCE(u.display_name, ''), COALESCE(i.subject, ''),
 	p.name, p.starts_at, p.length_minutes, p.zone, p.players, p.options, p.status, p.moves,
-	COALESCE(p.game_id, ''), p.created_at, p.updated_at`
+	COALESCE(p.game_id, ''), COALESCE(p.discord_event_id, ''), COALESCE(p.series_id, ''), p.created_at, p.updated_at`
 
 const planFrom = ` FROM scheduled_tables p
 	JOIN users u ON u.id = p.host_user_id
@@ -416,7 +457,7 @@ func scanPlan(sc scanner) (Plan, error) {
 		opts, status          string
 	)
 	if err := sc.Scan(&p.ID, &p.HostUserID, &p.HostName, &p.HostDiscordID, &p.Name, &starts,
-		&p.LengthMinutes, &p.Zone, &p.Players, &opts, &status, &p.Moves, &p.GameID, &made, &changed); err != nil {
+		&p.LengthMinutes, &p.Zone, &p.Players, &opts, &status, &p.Moves, &p.GameID, &p.DiscordEventID, &p.SeriesID, &made, &changed); err != nil {
 		return Plan{}, err
 	}
 	p.StartsAt, p.CreatedAt, p.UpdatedAt = fromMS(starts), fromMS(made), fromMS(changed)
@@ -574,6 +615,52 @@ func (s *Store) listWhere(ctx context.Context, where string, args ...any) ([]Lis
 		out[i] = Listing{Plan: p, RSVPs: lists[p.ID]}
 	}
 	return out, nil
+}
+
+// ForEvents reads the plans the Discord event mirror acts on (ADR 0215
+// §4): every plan still waiting for its doors, and every plan that has
+// an event, whatever its status.
+func (s *Store) ForEvents(ctx context.Context) ([]Listing, error) {
+	return s.listWhere(ctx, `p.status = 'scheduled' OR p.discord_event_id IS NOT NULL`)
+}
+
+// SetEventID records plan id's Discord Scheduled Event, "" for none. It
+// touches nothing else, so it never races a change to the plan's list.
+// A plan that is gone is not an error: its event is an orphan, which
+// the next reconcile cancels.
+func (s *Store) SetEventID(ctx context.Context, id, eventID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.ExecContext(ctx, `UPDATE scheduled_tables SET discord_event_id = ? WHERE id = ?`, nullStr(eventID), id)
+	return err
+}
+
+// SetGameEventID records table gameID's Discord Scheduled Event
+// (games.discord_event_id, migration 0040), "" for none: the event moves
+// to the table at doors-open, so the game's end can complete it after
+// the plan is swept.
+func (s *Store) SetGameEventID(ctx context.Context, gameID, eventID string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE games SET discord_event_id = ? WHERE id = ?`, nullStr(eventID), gameID)
+	return err
+}
+
+// GameEventIDs reads every table that holds an event: game id to event
+// id.
+func (s *Store) GameEventIDs(ctx context.Context) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, discord_event_id FROM games WHERE discord_event_id IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, ev string
+		if err := rows.Scan(&id, &ev); err != nil {
+			return nil, err
+		}
+		out[id] = ev
+	}
+	return out, rows.Err()
 }
 
 // discordOf is an account's Discord id.
@@ -772,8 +859,8 @@ func (s *Store) change(ctx context.Context, id string, fn func(tx *sql.Tx, p *Pl
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var (
-		p  Plan
-		rs []RSVP
+		p, orig    Plan
+		rs, before []RSVP
 	)
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -784,9 +871,9 @@ func (s *Store) change(ctx context.Context, id string, fn func(tx *sql.Tx, p *Pl
 		if err != nil {
 			return err
 		}
-		before := lists[id]
+		before = lists[id]
 		rs = append([]RSVP(nil), before...)
-		orig := p
+		orig = p
 		if err := fn(tx, &p, &rs); err != nil {
 			return err
 		}
@@ -801,6 +888,7 @@ func (s *Store) change(ctx context.Context, id string, fn func(tx *sql.Tx, p *Pl
 	if err != nil {
 		return Plan{}, nil, err
 	}
+	s.changed(orig, p, before, rs)
 	return p, rs, nil
 }
 
@@ -830,6 +918,9 @@ func (s *Store) Create(ctx context.Context, now time.Time, host string, d Draft,
 	if err := checkStart(now, p.StartsAt); err != nil {
 		return Plan{}, err
 	}
+	if d.EveryWeeks != 0 && d.EveryWeeks != 1 && d.EveryWeeks != 2 {
+		return Plan{}, ErrBadRepeat
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	err = s.inTx(ctx, func(tx *sql.Tx) error {
@@ -856,11 +947,16 @@ func (s *Store) Create(ctx context.Context, now time.Time, host string, d Draft,
 		if err != nil {
 			return err
 		}
+		if d.EveryWeeks > 0 {
+			if p.SeriesID, err = insertSeries(ctx, tx, p, d.EveryWeeks, string(opts)); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO scheduled_tables
-			(id, host_user_id, name, starts_at, length_minutes, zone, players, options, status, moves, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', 0, ?, ?)`,
+			(id, host_user_id, name, starts_at, length_minutes, zone, players, options, status, moves, series_id, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', 0, ?, ?, ?)`,
 			p.ID, host, p.Name, ms(p.StartsAt), p.LengthMinutes, p.Zone, p.Players, string(opts),
-			ms(p.CreatedAt), ms(p.UpdatedAt)); err != nil {
+			nullStr(p.SeriesID), ms(p.CreatedAt), ms(p.UpdatedAt)); err != nil {
 			return err
 		}
 		return saveList(ctx, tx, p.ID, nil, []RSVP{{
@@ -1108,6 +1204,266 @@ func (s *Store) Advance(ctx context.Context, now time.Time, id string, t Table) 
 	return p, rs, out, err
 }
 
+// --- Interested, from Discord (slice 5) ----------------------------------------
+
+// userOfDiscord is the account a Discord id signs in as, "" for none.
+func userOfDiscord(ctx context.Context, q querier, discordID string) (string, error) {
+	var user string
+	err := q.QueryRowContext(ctx,
+		`SELECT user_id FROM identities WHERE provider = 'discord' AND subject = ?`, discordID).Scan(&user)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return user, err
+}
+
+// PlanByEvent reads the plan whose Discord event is eventID, and its
+// list. ErrNotFound when no plan has it: an event that is not ours.
+func (s *Store) PlanByEvent(ctx context.Context, eventID string) (Plan, []RSVP, error) {
+	if strings.TrimSpace(eventID) == "" {
+		return Plan{}, nil, ErrNotFound
+	}
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM scheduled_tables WHERE discord_event_id = ?`, eventID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Plan{}, nil, ErrNotFound
+	}
+	if err != nil {
+		return Plan{}, nil, err
+	}
+	return s.Get(ctx, id)
+}
+
+// DiscordOutcome is what an Interested change did to a plan's list.
+type DiscordOutcome string
+
+const (
+	// DiscordReserved: the person is on the list now (a seat or the
+	// waitlist), or kept their place.
+	DiscordReserved DiscordOutcome = "reserved"
+	// DiscordLeft: the person left the list.
+	DiscordLeft DiscordOutcome = "left"
+	// DiscordUnchanged: nothing to do (not on the list, the host, or a
+	// later action of theirs on the site is newer).
+	DiscordUnchanged DiscordOutcome = "unchanged"
+	// DiscordRefused: the host removed them from this occurrence. Said to
+	// nobody: the event's own Interested stays as Discord keeps it.
+	DiscordRefused DiscordOutcome = "refused"
+)
+
+// DiscordRSVP is Interested added (interested true) or removed on plan
+// id's Discord event, at the time the bot heard it (ADR 0215 §3, §5). One
+// RSVP per person, keyed by Discord id; the latest action wins:
+//
+//   - Interested puts the person on the list at the back, as a reservation
+//     on the site does, with source "discord". Someone already on it keeps
+//     their place; a lapsed hold goes to the back.
+//   - Removing Interested takes the person off the list, unless a site
+//     action of theirs is newer than the removal.
+//
+// userID is the account the Discord id signs in as, "" for a member
+// with no account (Q5: they hold a seat like anyone). blocked refuses
+// the person as the host's removal does.
+func (s *Store) DiscordRSVP(ctx context.Context, now time.Time, id, discordID string, interested bool, at time.Time,
+	blocked func(user string) bool) (Plan, []RSVP, DiscordOutcome, error) {
+	out := DiscordUnchanged
+	at = at.UTC().Truncate(time.Millisecond)
+	if at.IsZero() || at.After(now) {
+		at = now
+	}
+	p, rs, err := s.change(ctx, id, func(tx *sql.Tx, p *Plan, rs *[]RSVP) error {
+		if p.Status != StatusScheduled && p.Status != StatusOpen {
+			return nil
+		}
+		if p.HostDiscordID == discordID {
+			return nil
+		}
+		user, err := userOfDiscord(ctx, tx, discordID)
+		if err != nil {
+			return err
+		}
+		idx := -1
+		for i, r := range *rs {
+			if r.DiscordID == discordID || (user != "" && r.UserID == user) {
+				idx = i
+				break
+			}
+		}
+		if !interested {
+			if idx < 0 {
+				return nil
+			}
+			r := (*rs)[idx]
+			if r.Source == SourceHost || r.State == StateRemoved || r.UpdatedAt.After(at) {
+				return nil
+			}
+			*rs = append((*rs)[:idx:idx], (*rs)[idx+1:]...)
+			out = DiscordLeft
+			if p.Status == StatusScheduled {
+				normalize(p.Players, *rs, now)
+			}
+			return nil
+		}
+		if idx >= 0 {
+			r := &(*rs)[idx]
+			switch {
+			case r.Source == SourceHost:
+				return nil
+			case r.State == StateRemoved:
+				out = DiscordRefused
+				return nil
+			}
+			out = DiscordReserved
+			if r.UpdatedAt.After(at) {
+				// A site action of theirs is newer: it stands.
+				return nil
+			}
+			r.Source, r.UpdatedAt = SourceDiscord, at
+			if user != "" {
+				r.UserID = user
+			}
+			if r.State == StateLapsed {
+				r.State, r.At = StateWaiting, at
+			}
+			return nil
+		}
+		if user != "" && blocked != nil && blocked(user) {
+			out = DiscordRefused
+			return nil
+		}
+		out = DiscordReserved
+		*rs = append(*rs, RSVP{
+			DiscordID: discordID, UserID: user, Source: SourceDiscord, State: StateWaiting,
+			At: at, UpdatedAt: at,
+		})
+		if p.Status == StatusScheduled {
+			normalize(p.Players, *rs, now)
+		}
+		return nil
+	})
+	return p, rs, out, err
+}
+
+// SyncInterested is the REST reconcile of plan id's list with its
+// event's Interested list, interested (ADR 0215 §5), at now:
+//
+//   - someone Interested and not on the list is added at now, after
+//     everyone already in order (ties by Discord id, the only order REST
+//     has), unless skip says they left on the site since;
+//   - someone whose latest action was Interested (source "discord") and
+//     who is no longer Interested leaves.
+//
+// It answers how many were added and how many left.
+func (s *Store) SyncInterested(ctx context.Context, now time.Time, id string, interested []string,
+	skip func(discordID string) bool, blocked func(user string) bool) (added, left int, err error) {
+	want := map[string]bool{}
+	for _, d := range interested {
+		want[d] = true
+	}
+	_, _, err = s.change(ctx, id, func(tx *sql.Tx, p *Plan, rs *[]RSVP) error {
+		if p.Status != StatusScheduled && p.Status != StatusOpen {
+			return nil
+		}
+		have := map[string]bool{}
+		kept := (*rs)[:0:0]
+		for _, r := range *rs {
+			have[r.DiscordID] = true
+			if r.Source == SourceDiscord && !want[r.DiscordID] && r.State != StateRemoved && r.State != StateSeated {
+				left++
+				continue
+			}
+			kept = append(kept, r)
+		}
+		*rs = kept
+		missing := make([]string, 0)
+		for d := range want {
+			if !have[d] && d != p.HostDiscordID && (skip == nil || !skip(d)) {
+				missing = append(missing, d)
+			}
+		}
+		sort.Strings(missing)
+		for _, d := range missing {
+			user, err := userOfDiscord(ctx, tx, d)
+			if err != nil {
+				return err
+			}
+			if user != "" {
+				dup := false
+				for _, r := range *rs {
+					if r.UserID == user {
+						dup = true
+					}
+				}
+				if dup || (blocked != nil && blocked(user)) {
+					continue
+				}
+			}
+			*rs = append(*rs, RSVP{
+				DiscordID: d, UserID: user, Source: SourceDiscord, State: StateWaiting, At: now, UpdatedAt: now,
+			})
+			added++
+		}
+		if added+left > 0 {
+			p.UpdatedAt = now
+			if p.Status == StatusScheduled {
+				sortRSVPs(*rs)
+				normalize(p.Players, *rs, now)
+			}
+		}
+		return nil
+	})
+	return added, left, err
+}
+
+// DropMember takes discordID off every list still in play: the community
+// server banned them, or they left it (ADR 0215 §5). The plans waiting
+// for their doors deal their seats again; it answers the open plans it
+// changed, whose holds the lobby runs forward.
+func (s *Store) DropMember(ctx context.Context, now time.Time, discordID string) (open []string, err error) {
+	if strings.TrimSpace(discordID) == "" {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT r.schedule_id FROM scheduled_rsvps r
+		JOIN scheduled_tables p ON p.id = r.schedule_id
+		WHERE r.discord_id = ? AND r.source <> 'host' AND p.status IN ('scheduled', 'open')`, discordID)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		p, _, err := s.change(ctx, id, func(_ *sql.Tx, p *Plan, rs *[]RSVP) error {
+			for i, r := range *rs {
+				if r.DiscordID == discordID && r.Source != SourceHost {
+					*rs = append((*rs)[:i:i], (*rs)[i+1:]...)
+					break
+				}
+			}
+			if p.Status == StatusScheduled {
+				normalize(p.Players, *rs, now)
+			}
+			return nil
+		})
+		if err != nil {
+			return open, err
+		}
+		if p.Status == StatusOpen {
+			open = append(open, p.ID)
+		}
+	}
+	return open, nil
+}
+
 // Sweep deletes every plan, with its list, kept past Keep: Keep after a
 // cancel, or Keep after the start for the rest (the privacy section).
 func (s *Store) Sweep(ctx context.Context, now time.Time) (int64, error) {
@@ -1150,6 +1506,9 @@ func ForgetAccount(ctx context.Context, tx *sql.Tx, user, discordID string, now 
 		}
 	}
 	if err := rows.Close(); err != nil {
+		return c, err
+	}
+	if c.Series, c.Regulars, err = forgetSeries(ctx, tx, user); err != nil {
 		return c, err
 	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM scheduled_tables WHERE host_user_id = ?`, user)

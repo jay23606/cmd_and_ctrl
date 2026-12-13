@@ -41,6 +41,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/notify"
 	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/social"
 	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/users"
 )
@@ -72,6 +73,10 @@ type friendsResponse struct {
 	PlayedWith []Tablemate `json:"played_with"`
 	// Online is how many friends are not offline: the header's count.
 	Online int `json:"online"`
+	// Invites are the in-app invites you hold, newest first, and Asks
+	// the asks to join or watch you (slice 5).
+	Invites []FriendInvite `json:"invites"`
+	Asks    []FriendAsk    `json:"asks"`
 	// MaxFriends and MaxOutgoing are the limits, for the page's copy.
 	MaxFriends  int `json:"max_friends"`
 	MaxOutgoing int `json:"max_outgoing"`
@@ -107,6 +112,10 @@ type blockResponse struct {
 
 // socialResponse is GET and PUT /me/social.
 type socialResponse struct {
+	// DiscordStatus is "Show my Discord status" (ADR 0213 §7, slice 6):
+	// off by default, and only offered where the server reads Discord
+	// presence (GET /community's discord_presence).
+	DiscordStatus bool `json:"discord_status"`
 	// Presence is "Who can see what I'm doing on CMD & CTRL": "friends"
 	// (default), "played_with" or "nobody". Stored now; slice 4 reads it.
 	Presence string `json:"presence"`
@@ -116,8 +125,9 @@ type socialResponse struct {
 }
 
 type putSocialBody struct {
-	Presence *string `json:"presence"`
-	Requests *string `json:"requests"`
+	Presence      *string `json:"presence"`
+	Requests      *string `json:"requests"`
+	DiscordStatus *bool   `json:"discord_status"`
 }
 
 // The words of the refusals.
@@ -230,6 +240,9 @@ func myFriends(c Config, w http.ResponseWriter, r *http.Request) error {
 	if err := c.fillPresence(r.Context(), &out); err != nil {
 		return socialError(c, err, "reading presence")
 	}
+	if err := c.fillInvites(r.Context(), me, &out); err != nil {
+		return socialError(c, err, "reading in-app invites")
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	return writeJSON(w, http.StatusOK, out)
 }
@@ -260,7 +273,9 @@ func (c Config) fillPresence(ctx context.Context, out *friendsResponse) error {
 		f := &out.Friends[i]
 		view := PresenceView{State: PresenceOffline}
 		if id, err := uuid.Parse(f.UserID); err == nil && presenceVisible(settings[f.UserID], true, true) {
-			view, _ = snap.of(id)
+			var at uuid.UUID
+			view, at = snap.of(id)
+			snap.friendOffers(&view, at)
 		}
 		f.Presence = &view
 		if view.State != PresenceOffline {
@@ -278,7 +293,7 @@ func (c Config) fillPresence(ctx context.Context, out *friendsResponse) error {
 		view, _ := snap.of(m.UserID)
 		m.Presence = &view
 	}
-	return nil
+	return c.fillDiscordLines(ctx, out)
 }
 
 // postFriendRequest is POST /me/friends/requests.
@@ -334,6 +349,9 @@ func postFriendRequest(c Config, w http.ResponseWriter, r *http.Request) error {
 	outcome, err := c.Social.Request(r.Context(), me.String(), target.String())
 	if err != nil {
 		return socialError(c, err, "sending a friend request")
+	}
+	if outcome == social.OutcomeSent {
+		c.friendDM(target, notify.SocialRequest, c.displayNameOf(r.Context(), me), "")
 	}
 	out := friendRequestResponse{Outcome: string(outcome), DisplayName: c.displayNameOf(r.Context(), target)}
 	if body.UserID != "" {
@@ -452,6 +470,9 @@ func removeFriend(c Config, w http.ResponseWriter, r *http.Request) error {
 	if err := c.Social.Unfriend(r.Context(), me.String(), other.String()); err != nil {
 		return socialError(c, err, "removing a friend")
 	}
+	if g := c.grants(); g != nil {
+		g.dropPair(me, other)
+	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -509,6 +530,10 @@ func putBlock(c Config, w http.ResponseWriter, r *http.Request) error {
 	if err := c.Social.Block(r.Context(), me.String(), target.String()); err != nil {
 		return socialError(c, err, "blocking someone")
 	}
+	// §3: a block ends any invite or ask between the two, either way.
+	if g := c.grants(); g != nil {
+		g.dropPair(me, target)
+	}
 	return writeJSON(w, http.StatusOK, blockResponse{Blocked: true})
 }
 
@@ -541,7 +566,11 @@ func mySocial(c Config, w http.ResponseWriter, r *http.Request) error {
 		return socialError(c, err, "reading social settings")
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	return writeJSON(w, http.StatusOK, socialResponse{Presence: string(p.Presence), Requests: string(p.Requests)})
+	return writeJSON(w, http.StatusOK, socialResponseOf(p))
+}
+
+func socialResponseOf(p social.Prefs) socialResponse {
+	return socialResponse{Presence: string(p.Presence), Requests: string(p.Requests), DiscordStatus: p.DiscordStatus}
 }
 
 // putMySocial is PUT /me/social. A setting left out keeps its value; at
@@ -555,8 +584,11 @@ func putMySocial(c Config, w http.ResponseWriter, r *http.Request) error {
 	if err := decodeJSON(w, r, &body); err != nil {
 		return err
 	}
-	if body.Presence == nil && body.Requests == nil {
-		return httpError(http.StatusBadRequest, "name a setting: presence or requests")
+	if body.Presence == nil && body.Requests == nil && body.DiscordStatus == nil {
+		return httpError(http.StatusBadRequest, "name a setting: presence, requests or discord_status")
+	}
+	if body.DiscordStatus != nil && *body.DiscordStatus && !c.DiscordPresence {
+		return httpError(http.StatusConflict, errDiscordPresenceOff)
 	}
 	var (
 		presence *social.Presence
@@ -576,9 +608,9 @@ func putMySocial(c Config, w http.ResponseWriter, r *http.Request) error {
 		}
 		requests = &v
 	}
-	p, err := c.Social.SetPrefs(r.Context(), me.String(), presence, requests)
+	p, err := c.Social.SetAllPrefs(r.Context(), me.String(), presence, requests, body.DiscordStatus)
 	if err != nil {
 		return socialError(c, err, "saving social settings")
 	}
-	return writeJSON(w, http.StatusOK, socialResponse{Presence: string(p.Presence), Requests: string(p.Requests)})
+	return writeJSON(w, http.StatusOK, socialResponseOf(p))
 }

@@ -240,6 +240,7 @@ func finishAccountDeletion(ctx context.Context, c Config, id uuid.UUID, res acco
 	// ADR 0213 §10, slice 4: presence is never written down; the
 	// heartbeats are dropped here.
 	c.Presence.Forget(id.String())
+	c.Presence.ForgetDiscord(res.DiscordSubject)
 	// ADR 0220 §12: the pod rows went in the transaction; the invite and
 	// new-pod rate windows are the only part held in memory.
 	if c.Pods != nil {
@@ -279,6 +280,7 @@ func finishAccountDeletion(ctx context.Context, c Config, id uuid.UUID, res acco
 		"friend_requests", res.Counts.FriendRequests,
 		"user_blocks", res.Counts.UserBlocks,
 		"social_prefs_rows", res.Counts.SocialPrefRows,
+		"friend_codes", res.Counts.FriendCodes,
 		"pods_passed_on", res.Counts.PodsPassedOn,
 		"pods_deleted", res.Counts.PodsDeleted,
 		"pod_members", res.Counts.PodMembers,
@@ -287,6 +289,8 @@ func finishAccountDeletion(ctx context.Context, c Config, id uuid.UUID, res acco
 		"scheduled_tables", res.Counts.ScheduledPlans,
 		"scheduled_cancelled", res.Counts.ScheduledCancelled,
 		"scheduled_rsvps", res.Counts.ScheduledRSVPs,
+		"scheduled_series", res.Counts.ScheduledSeries,
+		"series_regulars", res.Counts.SeriesRegulars,
 		"identities", res.Counts.Identities,
 		"reports", res.Counts.Reports,
 		"table_blocks", res.Counts.Blocks,

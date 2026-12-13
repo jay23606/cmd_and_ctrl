@@ -35,6 +35,11 @@ func TestParseContestant(t *testing.T) {
 		"heuristic-noriders":        {Tier: tiers.Heuristic, Variant: botarena.VariantNoRiders},
 		"heuristic-xpumps":          {Tier: tiers.Heuristic, Variant: botarena.VariantXPumps},
 		"heuristic-noteampumps":     {Tier: tiers.Heuristic, Variant: botarena.VariantNoTeamPumps},
+		// #3615.
+		"heuristic-nostackdoom":     {Tier: tiers.Heuristic, Variant: botarena.VariantNoStackDoom},
+		"heuristic-noidlepumps":     {Tier: tiers.Heuristic, Variant: botarena.VariantNoIdlePumps},
+		"heuristic-noutilitybodies": {Tier: tiers.Heuristic, Variant: botarena.VariantNoUtilityBodies},
+		"heuristic-nolethaltrim":    {Tier: tiers.Heuristic, Variant: botarena.VariantNoLethalTrim},
 	} {
 		got, err := botarena.ParseContestant(in)
 		if err != nil {
@@ -61,7 +66,8 @@ func TestParseContestant(t *testing.T) {
 // the lobby and GET /bot/options read, must not know it.
 func TestBaselineIsNotATier(t *testing.T) {
 	for _, name := range []string{botarena.RampCurveContestant,
-		botarena.BaselineContestant, botarena.NoPlanContestant, botarena.NoTemporaryContestant, botarena.NoGrantsContestant, botarena.NoIdleAnswersContestant, botarena.NoReconfigureContestant, botarena.NoOutnumberContestant, botarena.NoLandOrderContestant, botarena.NoEntryCountersContestant, botarena.NoModePicksContestant, botarena.SpareTokensContestant, botarena.NoRidersContestant} {
+		botarena.BaselineContestant, botarena.NoPlanContestant, botarena.NoTemporaryContestant, botarena.NoGrantsContestant, botarena.NoIdleAnswersContestant, botarena.NoReconfigureContestant, botarena.NoOutnumberContestant, botarena.NoLandOrderContestant, botarena.NoEntryCountersContestant, botarena.NoModePicksContestant, botarena.SpareTokensContestant, botarena.NoRidersContestant,
+		botarena.NoStackDoomContestant, botarena.NoIdlePumpsContestant, botarena.NoUtilityBodiesContestant} {
 		if _, err := tiers.Parse(name); err == nil {
 			t.Fatalf("tiers.Parse accepts %q; it would be offered in the lobby", name)
 		}

@@ -98,6 +98,9 @@ type scheduleState struct {
 	op  sync.Mutex
 	mu  sync.Mutex
 	now func() time.Time
+	// siteLeft is plan id to the Discord ids who left it on the site
+	// since their last Interested (scheduled_discord.go). Under mu.
+	siteLeft map[string]map[string]bool
 }
 
 // SetScheduleClock replaces the schedule clock. Tests only; nil is
@@ -123,6 +126,9 @@ type entrySchedule struct {
 	start   time.Time
 	players int
 	holds   []seatHold
+	// guests are the guest seats that took a hold through the Discord
+	// sign-in (Q5), seat to the holder's Discord id.
+	guests map[uuid.UUID]string
 }
 
 // seatHold is one seat held for a person until until.
@@ -216,6 +222,9 @@ func seatedLocked(e *gameEntry, userID, discordID string) bool {
 		if (userID != "" && s.UserID == userID) || (discordID != "" && s.DiscordID == discordID) {
 			return true
 		}
+		if discordID != "" && e.sched != nil && e.sched.guests[s.PlayerID] == discordID {
+			return true
+		}
 	}
 	return false
 }
@@ -255,6 +264,11 @@ func (l *Lobby) scheduleTable(id uuid.UUID) schedule.Table {
 		if s.DiscordID != "" {
 			t.Discord[s.DiscordID] = true
 		}
+		if e.sched != nil {
+			if d := e.sched.guests[s.PlayerID]; d != "" {
+				t.Discord[d] = true
+			}
+		}
 	}
 	return t
 }
@@ -270,6 +284,9 @@ func (l *Lobby) attachSchedule(id uuid.UUID, p schedule.Plan, rs []schedule.RSVP
 		return
 	}
 	next := &entrySchedule{planID: p.ID, start: p.StartsAt, players: p.Players}
+	if e.sched != nil && e.sched.planID == p.ID {
+		next.guests = e.sched.guests
+	}
 	if p.Status == schedule.StatusOpen {
 		for _, r := range rs {
 			if r.State == schedule.StateHeld && !seatedLocked(e, r.UserID, r.DiscordID) {
@@ -345,7 +362,7 @@ func (l *Lobby) forgetScheduleOf(userID uuid.UUID, discordID string, games []str
 // authority, keyed by account or Discord id. ErrNoHeldSeat when they
 // hold none.
 func (l *Lobby) ClaimHeldSeat(id uuid.UUID, playerName string, identity DiscordIdentity, userID uuid.UUID) (GameMeta, uuid.UUID, error) {
-	return l.join(id, "", playerName, identity, userID, nil, true)
+	return l.join(id, "", playerName, identity, userID, nil, credHold)
 }
 
 // RunSchedule ticks the scheduler every ScheduleTickEvery until ctx
@@ -378,6 +395,7 @@ func (l *Lobby) TickSchedule(c Config) {
 	if c.Schedule == nil {
 		return
 	}
+	l.watchSchedule(c)
 	log := c.logger()
 	now := l.scheduleNow()
 	l.sched.op.Lock()
@@ -417,6 +435,8 @@ func (l *Lobby) TickSchedule(c Config) {
 		}
 	}
 	l.detachSchedulesExcept(keep)
+	// Doors opened, holds lapsed: the Discord event's counts follow.
+	l.scheduleChanged()
 }
 
 // advancePlanNow runs plan id's holds forward at once, after a route
@@ -468,6 +488,7 @@ func (l *Lobby) openPlanOp(ctx context.Context, c Config, p schedule.Plan, now t
 	}
 	metrics.GameCreated()
 	l.attachSchedule(meta.ID, opened, rs)
+	l.nextOccurrence(ctx, c, opened)
 	applyPlanOptions(ctx, c, opened, meta.ID)
 	held := 0
 	for _, r := range rs {
@@ -476,6 +497,8 @@ func (l *Lobby) openPlanOp(ctx context.Context, c Config, p schedule.Plan, now t
 		}
 	}
 	log.Info("scheduled table opened", "plan_id", p.ID, "game_id", meta.ID.String(), "holds", held)
+	// ADR 0215 §5: the event's Interested list is read once at doors-open.
+	l.scheduleRecheck()
 	return meta.ID
 }
 
@@ -484,6 +507,7 @@ func (l *Lobby) missPlanOp(ctx context.Context, c Config, p schedule.Plan, now t
 		c.logger().Error("marking a scheduled table missed failed", "plan_id", p.ID, "err", err)
 		return
 	}
+	l.nextOccurrence(ctx, c, p)
 	c.logger().Warn("scheduled table missed", "plan_id", p.ID, "why", why)
 }
 
@@ -503,6 +527,11 @@ func (l *Lobby) advancePlanOp(ctx context.Context, c Config, p schedule.Plan, no
 	}
 	l.attachSchedule(id, after, rs)
 	if out.Settled {
+		if dropped, aerr := c.Schedule.RecordAttendance(ctx, after, rs); aerr != nil {
+			c.logger().Error("counting a series' regulars failed", "plan_id", p.ID, "err", aerr)
+		} else if len(dropped) > 0 {
+			c.logger().Info("series regulars dropped after two missed occurrences", "plan_id", p.ID, "dropped", len(dropped))
+		}
 		filled := 0
 		if out.FillBots > 0 {
 			filled = fillScheduledBots(ctx, c, after, id, out.FillBots)

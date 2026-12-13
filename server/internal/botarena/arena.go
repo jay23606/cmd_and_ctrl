@@ -240,6 +240,38 @@ const VariantNoTeamPumps = "noteampumps"
 // NoTeamPumpsContestant is an arena name only.
 const NoTeamPumpsContestant = string(tiers.Heuristic) + "-" + VariantNoTeamPumps
 
+// VariantNoStackDoom disables only #3615's price of removal at a
+// permanent the stack already removes (Config.PriceStackDoom false),
+// seated as `heuristic-nostackdoom`.
+const VariantNoStackDoom = "nostackdoom"
+
+// NoStackDoomContestant is an arena name only.
+const NoStackDoomContestant = string(tiers.Heuristic) + "-" + VariantNoStackDoom
+
+// VariantNoIdlePumps disables only #3615's price of a toughness-only
+// self pump with nothing to stop (Config.PriceIdlePumps false), seated
+// as `heuristic-noidlepumps`.
+const VariantNoIdlePumps = "noidlepumps"
+
+// NoIdlePumpsContestant is an arena name only.
+const NoIdlePumpsContestant = string(tiers.Heuristic) + "-" + VariantNoIdlePumps
+
+// VariantNoUtilityBodies disables only #3615's floor under a creature
+// cast with ability rows (Config.PriceUtilityBodies false), seated as
+// `heuristic-noutilitybodies`.
+const VariantNoUtilityBodies = "noutilitybodies"
+
+// NoUtilityBodiesContestant is an arena name only.
+const NoUtilityBodiesContestant = string(tiers.Heuristic) + "-" + VariantNoUtilityBodies
+
+// VariantNoLethalTrim disables only #3615's trim of an all-in swing to
+// one seat and no overkill (Config.TrimLethalPush false), seated as
+// `heuristic-nolethaltrim`.
+const VariantNoLethalTrim = "nolethaltrim"
+
+// NoLethalTrimContestant is an arena name only.
+const NoLethalTrimContestant = string(tiers.Heuristic) + "-" + VariantNoLethalTrim
+
 // VariantCantBlock turns on #4977's price of "can't block this turn" by
 // the attack it opens (Config.PriceCantBlock), which DefaultConfig leaves
 // off: there such a pick is priced as removal.
@@ -271,6 +303,10 @@ const NoHasteTapContestant = string(tiers.Heuristic) + "-" + VariantNoHasteTap
 // `heuristic-noteampumps` (#4320) is one too.
 // `heuristic-cantblock` (#4977) is one too.
 // `heuristic-nohastetap` (#4981) is one too.
+// `heuristic-nostackdoom` (#3615) is one too.
+// `heuristic-noidlepumps` (#3615) is one too.
+// `heuristic-noutilitybodies` (#3615) is one too.
+// `heuristic-nolethaltrim` (#3615) is one too.
 func ParseContestant(s string) (SeatSpec, error) {
 	switch s {
 	case TriggerManaContestant:
@@ -315,6 +351,14 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoRiders}, nil
 	case NoTeamPumpsContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoTeamPumps}, nil
+	case NoStackDoomContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoStackDoom}, nil
+	case NoIdlePumpsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoIdlePumps}, nil
+	case NoUtilityBodiesContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoUtilityBodies}, nil
+	case NoLethalTrimContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoLethalTrim}, nil
 	case NoResolutionManaContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoResolutionMana}, nil
 	case NoHasteTapContestant:
@@ -322,8 +366,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 	}
 	t, err := tiers.Parse(s)
 	if err != nil {
-		return SeatSpec{}, fmt.Errorf("%w, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q", err, BaselineContestant, NoExertContestant, NoPlanContestant, NoTemporaryContestant, NoGrantsContestant, NoIdleAnswersContestant, NoReconfigureContestant, NoOutnumberContestant, NoLandOrderContestant, NoEntryCountersContestant, NoManaSinkContestant, NoModePicksContestant, SpareTokensContestant, RampCurveContestant, SourceCountersContestant, NoRidersContestant,
-			CantBlockContestant, NoTeamPumpsContestant)
+		return SeatSpec{}, fmt.Errorf("%w, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q, or %q", err, BaselineContestant, NoExertContestant, NoPlanContestant, NoTemporaryContestant, NoGrantsContestant, NoIdleAnswersContestant, NoReconfigureContestant, NoOutnumberContestant, NoLandOrderContestant, NoEntryCountersContestant, NoManaSinkContestant, NoModePicksContestant, SpareTokensContestant, RampCurveContestant, SourceCountersContestant, NoRidersContestant,
+			CantBlockContestant, NoTeamPumpsContestant, NoStackDoomContestant, NoIdlePumpsContestant, NoUtilityBodiesContestant)
 	}
 	return SeatSpec{Tier: t}, nil
 }
@@ -442,6 +486,11 @@ type Config struct {
 	// a two-player game of drafted decks (#5439). Zero leaves the
 	// engine's default, which every run before it used.
 	StartingLife int
+	// Autopass turns on #4734 slice 8's measurement (autopass.go): every
+	// priority window any seat is given is read through smart auto-pass at
+	// the default settings, and GameResult.Autopass and Summary.Autopass
+	// carry the result. Off by default; it reads every decision twice.
+	Autopass bool
 	// Note is free-form text recorded in the report — the model's
 	// quantisation, what was being tested, whatever the next reader
 	// will wish somebody had written down.
@@ -534,6 +583,10 @@ func knownVariant(v string) bool {
 	case VariantCantBlock:
 		return true
 	case VariantNoHasteTap:
+		return true
+	case VariantNoStackDoom, VariantNoIdlePumps:
+		return true
+	case VariantNoUtilityBodies, VariantNoLethalTrim:
 		return true
 	}
 	return false
@@ -694,6 +747,9 @@ type GameResult struct {
 	// say so on the face of the report, not in a log line nobody
 	// kept.
 	DecisionLogStats *decisionlog.Stats `json:"decision_log_stats,omitempty"`
+	// Autopass is #4734 slice 8's measurement of this game, when
+	// Config.Autopass is on.
+	Autopass *AutopassReport `json:"autopass,omitempty"`
 }
 
 // WinnerLabel is the tally key of the winning spec, or "" for none.
@@ -821,6 +877,10 @@ func Play(ctx context.Context, cfg Config, seed uint64, order []int) (GameResult
 	// One for the whole table: a plan miss needs to see the other
 	// seats' moves (turnmana.go).
 	manaWatch := newTurnManaWatch()
+	var passWatch *autopassWatch
+	if cfg.Autopass {
+		passWatch = newAutopassWatch(n)
+	}
 	seatIDs := make([]uuid.UUID, 0, n)
 	for pos, p := range g.Seats {
 		spec := cfg.Seats[order[pos]]
@@ -845,6 +905,9 @@ func Play(ctx context.Context, cfg Config, seed uint64, order []int) (GameResult
 		obs := fanOut{raw, tally, manaWatch, opening}
 		if gameLog != nil {
 			obs = append(obs, gameLog)
+		}
+		if passWatch != nil {
+			obs = append(obs, passWatch)
 		}
 		// Guarded the way gameLog is, and for the same reason: a
 		// caller that left a nil *decisionlog.GameLog (or any other
@@ -925,6 +988,9 @@ func Play(ctx context.Context, cfg Config, seed uint64, order []int) (GameResult
 		seats[i].Opening = openings[i].result()
 	}
 	res.Seats = seats
+	if passWatch != nil {
+		res.Autopass = passWatch.report()
+	}
 	return res, nil
 }
 
@@ -1086,6 +1152,22 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoHasteTap:
 		h := heuristic.DefaultConfig()
 		h.PriceHasteTapRows = false
+		opt.Heuristic = &h
+	case VariantNoStackDoom:
+		h := heuristic.DefaultConfig()
+		h.PriceStackDoom = false
+		opt.Heuristic = &h
+	case VariantNoIdlePumps:
+		h := heuristic.DefaultConfig()
+		h.PriceIdlePumps = false
+		opt.Heuristic = &h
+	case VariantNoUtilityBodies:
+		h := heuristic.DefaultConfig()
+		h.PriceUtilityBodies = false
+		opt.Heuristic = &h
+	case VariantNoLethalTrim:
+		h := heuristic.DefaultConfig()
+		h.TrimLethalPush = false
 		opt.Heuristic = &h
 	}
 	if spec.Tier.NeedsModel() && spec.Deck != "" {
@@ -1372,6 +1454,12 @@ func Run(ctx context.Context, cfg Config, sink func(GameResult)) (Summary, error
 		acc.add(res)
 		if res.DecisionLogStats != nil {
 			sum.DecisionLog.Add(*res.DecisionLogStats)
+		}
+		if res.Autopass != nil {
+			if sum.Autopass == nil {
+				sum.Autopass = &AutopassReport{}
+			}
+			sum.Autopass.merge(res.Autopass)
 		}
 		sum.Games = append(sum.Games, digest(res))
 	}

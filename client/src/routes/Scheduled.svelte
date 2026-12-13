@@ -21,8 +21,14 @@
   import {
     cancelPlan,
     clockText,
+    discordEventLine,
+    endSeries,
+    repeatText,
+    setRegular,
+    discordSignInURL,
     fetchPlan,
     lengthText,
+    personName,
     leavePlan,
     planActions,
     removable,
@@ -41,6 +47,14 @@
     type PlanPerson,
   } from "../lib/scheduled";
   import { LobbyApiError, session } from "../lib/session";
+  import {
+    dismissScheduledNudge,
+    loadNotifications,
+    notificationPrefs,
+    setNotification,
+    shouldNudgeScheduled,
+  } from "../lib/notifications";
+  import { settings } from "../lib/settings";
 
   interface Props {
     id: string;
@@ -61,6 +75,9 @@
   let cancelling = $state(false);
   let removing = $state<PlanPerson | null>(null);
   let copied = $state(false);
+  // ADR 0215 §9: after a reservation, a one-line offer of the Scheduled
+  // games DM, once, where the server sends DMs at all.
+  let offerDM = $state(false);
 
   const can = $derived(plan ? planActions(plan, isPerson) : null);
   const seats = $derived(
@@ -117,11 +134,42 @@
     }
   }
 
-  const doReserve = () =>
-    act(
+  const doReserve = async () => {
+    await act(
       () => reserveSeat(id),
       plan && plan.open_seats > 0 ? "You have a seat." : "You're on the waitlist.",
     );
+    if (note?.ok) {
+      const prefs = await loadNotifications();
+      offerDM = shouldNudgeScheduled(prefs, $settings.help.seen);
+    }
+  };
+  async function turnOnDM(): Promise<void> {
+    offerDM = false;
+    dismissScheduledNudge();
+    try {
+      await setNotification("scheduled", true);
+      note = { ok: true, text: "You'll get a Discord message when your seat changes." };
+    } catch {
+      note = { ok: false, text: "Couldn't turn it on. Try Settings, Notifications." };
+    }
+  }
+  function declineDM(): void {
+    offerDM = false;
+    dismissScheduledNudge();
+  }
+  let endingSeries = $state(false);
+  const doRegular = (on: boolean) =>
+    act(
+      () => setRegular(id, on),
+      on
+        ? "You're a regular: you're on every new one first, until you stop or miss two in a row."
+        : "You're no longer a regular. Your place on this one is kept.",
+    );
+  async function doEndSeries(): Promise<void> {
+    await act(() => endSeries(id), "Series ended. This one is cancelled.");
+    endingSeries = false;
+  }
   const doLeave = () =>
     act(() => leavePlan(id), "You've left. Your place went to the next person.");
   const doCancel = () => act(() => cancelPlan(id), "Cancelled. The people on the list can see it.");
@@ -165,11 +213,12 @@
   <li class:you={r.you}>
     <span class="pos" aria-hidden="true">{n}</span>
     <span class="text">
-      <span class="name">{r.display_name}{r.you ? " (you)" : ""}</span>
+      <span class="name">{personName(r)}{r.you ? " (you)" : ""}</span>
       {#if rowSub(r)}<span class="sub">{rowSub(r)}</span>{/if}
     </span>
     <span class="acts">
       {#if r.host}<span class="tag">Host</span>{/if}
+      {#if r.source === "discord"}<span class="tag">{L.reservedInDiscord}</span>{/if}
       <span class="tag" class:on={r.state === "seated" || r.state === "held"}
         >{stateText(r.state)}</span
       >
@@ -181,7 +230,7 @@
     </span>
     {#if removing && removing.discord_id === r.discord_id}
       <span class="confirm" role="group" aria-label="confirm">
-        <span class="ask">Remove {r.display_name}? They can’t reserve this table again.</span>
+        <span class="ask">Remove {personName(r)}? They can’t reserve this table again.</span>
         <span class="acts">
           <button
             type="button"
@@ -214,6 +263,10 @@
       <p class="meta">
         <span class="tag" class:on={plan.status === "open"}>{statusText(plan.status)}</span>
         <span>Hosted by {plan.host}</span>
+        {#if plan.series}
+          <span aria-hidden="true">·</span>
+          <span>{repeatText(plan.series.every_weeks)}</span>
+        {/if}
         <span aria-hidden="true">·</span>
         <span>{plan.players} players</span>
         <span aria-hidden="true">·</span>
@@ -245,6 +298,15 @@
     {#if note}
       <p class="flash" class:bad={!note.ok} role={note.ok ? "status" : "alert"}>{note.text}</p>
     {/if}
+    {#if offerDM && $notificationPrefs.available}
+      <p class="flash" role="status">
+        Get a Discord message when your seat changes?
+        <button type="button" class="btn sm" onclick={() => void turnOnDM()}
+          >{L.scheduledDMOn}</button
+        >
+        <button type="button" class="btn sm ghost" onclick={declineDM}>No thanks</button>
+      </p>
+    {/if}
 
     <div class="grid">
       <section class="card" aria-labelledby="sc-seat">
@@ -269,6 +331,9 @@
 
         {#if isPerson && youLine(plan)}
           <p class="you-line">{youLine(plan)}</p>
+        {/if}
+        {#if plan.is_host && discordEventLine(plan.discord_event)}
+          <p class="hint" data-testid="discord-event">{discordEventLine(plan.discord_event)}</p>
         {/if}
 
         {#if leaving}
@@ -316,6 +381,23 @@
                 onclick={() => (leaving = true)}>{L.leaveScheduled}</button
               >
             {/if}
+            {#if plan.series && isPerson && !plan.is_host && (plan.status === "scheduled" || plan.status === "open")}
+              {#if plan.series.regular}
+                <button
+                  type="button"
+                  class="btn ghost"
+                  disabled={busy}
+                  onclick={() => void doRegular(false)}>{L.stopEveryWeek}</button
+                >
+              {:else}
+                <button
+                  type="button"
+                  class="btn ghost"
+                  disabled={busy}
+                  onclick={() => void doRegular(true)}>{L.everyWeek}</button
+                >
+              {/if}
+            {/if}
             {#if can.signIn}
               <a
                 class="btn primary"
@@ -327,6 +409,13 @@
           {#if can.signIn}
             <p class="hint">
               Reserving needs a CMD & CTRL account. You come back here after signing in.
+            </p>
+          {/if}
+          {#if can.signIn && plan.status === "open"}
+            <p class="hint">
+              Reserved with Interested in Discord?
+              <a href={discordSignInURL(id)}>{L.takeSeatWithDiscord}</a>. Without an account you sit
+              as a guest.
             </p>
           {/if}
         {/if}
@@ -398,6 +487,34 @@
           <p class="hint">
             After the doors open it’s a table, closed with the table’s own controls.
           </p>
+        {/if}
+        {#if plan.series}
+          {#if endingSeries}
+            <p class="ask">End the series? This one is cancelled, and no more are scheduled.</p>
+            <div class="acts">
+              <button
+                type="button"
+                class="btn sm danger"
+                disabled={busy}
+                onclick={() => void doEndSeries()}>{L.endSeries}</button
+              >
+              <button
+                type="button"
+                class="btn sm ghost"
+                disabled={busy}
+                onclick={() => (endingSeries = false)}>Keep it</button
+              >
+            </div>
+          {:else}
+            <button type="button" class="btn sm ghost" onclick={() => (endingSeries = true)}
+              >{L.endSeries}</button
+            >
+            <p class="hint">
+              {repeatText(plan.series.every_weeks)}{plan.series.regulars
+                ? ` · ${plan.series.regulars} regular${plan.series.regulars === 1 ? "" : "s"}`
+                : ""}. The next one is scheduled when this one opens.
+            </p>
+          {/if}
         {/if}
       </section>
     {/if}

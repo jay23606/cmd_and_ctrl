@@ -4,6 +4,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { get } from "svelte/store";
 
 import {
+  friendLinkURL,
+  rememberLink,
+  rememberedLink,
+  discordLine,
+  askLine,
+  askSentLine,
+  inviteLine,
+  pendingCount,
   FRIENDS_POLL_HIDDEN_MS,
   FRIENDS_POLL_VISIBLE_MS,
   isOnline,
@@ -118,5 +126,74 @@ describe("the header's poll", () => {
     expect(get(friendsPoll)).toBeNull();
     await vi.advanceTimersByTimeAsync(FRIENDS_POLL_HIDDEN_MS);
     expect(urls.filter((u) => u.includes("/me/friends?visible=")).length).toBe(3);
+  });
+});
+
+describe("in-app invites and asks (slice 5)", () => {
+  const table = { name: "FNM", state: "lobby" as const, seated: 1, seats: 4 };
+  it("counts what waits on you for the header's dot", () => {
+    expect(pendingCount(null)).toBe(0);
+    expect(
+      pendingCount({
+        friends: [],
+        incoming: [{ user_id: "a", display_name: "A", since: 1 }],
+        outgoing: [],
+        invites: [
+          {
+            game_id: "g",
+            kind: "seat",
+            from: { user_id: "b", display_name: "B", since: 1 },
+            table,
+            since: 1,
+            expires: 2,
+          },
+        ],
+        asks: [{ user_id: "c", display_name: "C", kind: "watch", table, since: 1 }],
+      }),
+    ).toBe(3);
+  });
+
+  it("words an invite, an ask and their answers", () => {
+    const from = { user_id: "b", display_name: "Bob", since: 1 };
+    expect(inviteLine({ game_id: "g", kind: "watch", from, table, since: 1, expires: 2 })).toBe(
+      "Bob invited you to watch «FNM»",
+    );
+    expect(askLine({ user_id: "a", display_name: "Ana", kind: "seat", table, since: 1 })).toBe(
+      "Ana asks to join you at «FNM»",
+    );
+    expect(askSentLine("Ana", "watch", "sent")).toBe("Asked Ana if you can watch");
+    expect(askSentLine("Ana", "seat", "pending")).toBe("Your ask is still waiting on Ana");
+  });
+});
+
+describe("the Discord line (slice 6)", () => {
+  it("says the game, or the status", () => {
+    expect(discordLine({ status: "online", playing: "Balatro" })).toBe("Playing Balatro");
+    expect(discordLine({ status: "online" })).toBe("On Discord");
+    expect(discordLine({ status: "idle" })).toBe("On Discord · idle");
+    expect(discordLine({ status: "dnd" })).toBe("On Discord · do not disturb");
+  });
+});
+
+describe("the friend link (slice 7)", () => {
+  it("builds the address on this origin", () => {
+    expect(friendLinkURL("abc", "https://cmd.example/")).toBe(
+      "https://cmd.example/#/friends/add/abc",
+    );
+  });
+
+  it("remembers the last link only while the server's link is the same one", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    rememberLink("tok", 5);
+    expect(rememberedLink(5)).toBe("tok");
+    expect(rememberedLink(6)).toBeNull();
+    expect(rememberedLink(undefined)).toBeNull();
+    rememberLink(null);
+    expect(rememberedLink(5)).toBeNull();
   });
 });

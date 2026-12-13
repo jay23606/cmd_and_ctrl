@@ -306,6 +306,18 @@ type Config struct {
 	// when it is nil.
 	Presence *Presence
 
+	// FriendDMs sends ADR 0213's "Friend requests and invites" DMs (the
+	// fourth notification switch, slice 5): the Notifier, when this
+	// server sends DM notifications at all. Nil sends none.
+	FriendDMs FriendNotifier
+
+	// DiscordPresence is CMDCTRL_DISCORD_PRESENCE=1 (ADR 0213 §7, slice
+	// 6): the bot forwards the Discord status of members who turned it
+	// on, through the admin routes in discord_presence.go, and friends
+	// see it. Off: those routes answer 503, nobody can turn the switch
+	// on, and no presence carries a Discord line.
+	DiscordPresence bool
+
 	// Pods is ADR 0220's pods (migration 0033, slice 2): /me/pods,
 	// /pods/*, /me/pod-invites/* and the two admin routes. Nil (no
 	// database): those routes answer 503.
@@ -515,6 +527,8 @@ type GameEvictor interface {
 //	POST /logout/everywhere — withdraw every session the caller's user holds
 //	POST /admin/users/{id}/revoke-sessions — admin: the same, for any user
 //	POST /admin/discord-members/{discord_id}/revoke-sessions — admin: ban sync, the same by Discord id when the C2 server drops a member (ADR 0156)
+//	POST /admin/scheduled-events/{event_id}/rsvps — admin: the bot forwards an Interested added or removed on a scheduled table's event (ADR 0215 §5)
+//	POST /admin/scheduled-events/{event_id}/discord-change — admin: the bot forwards an edit, cancel or delete of our event (ADR 0215 §4)
 //	GET  /admin/users       — admin: every account (ADR 0124 §3.1)
 //	GET  /admin/users/{id}  — admin: one account, its games, decks and deck requests
 //	GET  /admin/games       — admin: tables, newest first, filtered and paginated
@@ -536,7 +550,13 @@ func Handler(c Config) http.Handler {
 	if c.Presence == nil {
 		c.Presence = NewPresence()
 	}
+	c.Presence.setSource(c.LiveSockets)
 	mux := metrics.NewServeMux()
+	// ADR 0215 §9: the schedule store tells the lobby its changes, for
+	// the Scheduled games DMs.
+	if c.Lobby != nil {
+		c.Lobby.watchSchedule(c)
+	}
 
 	// ADR 0213 §3: a host's personal block keeps the blocked person out
 	// of the host's tables. Wired here because Config.Social is a
@@ -936,6 +956,24 @@ func Handler(c Config) http.Handler {
 	mux.Handle("DELETE /me/friends/requests/{user_id}", socialRoute(cancelFriendRequest))
 	mux.Handle("DELETE /me/friends/{user_id}", socialRoute(removeFriend))
 	mux.Handle("POST /me/friends/{user_id}/join", socialRoute(joinFromPresence))
+	// ADR 0213 slice 5: in-app invites, asks, and the host's settings.
+	// ADR 0213 slice 7: the friend link, and the bot's /c2-friend.
+	mux.Handle("GET /me/friends/link", auth.Middleware(c.Auth)(handlerFunc(c, myFriendLink)))
+	mux.Handle("POST /me/friends/link", socialRoute(postMyFriendLink))
+	mux.Handle("DELETE /me/friends/link", socialRoute(deleteMyFriendLink))
+	mux.Handle("GET /friends/add/{token}", socialRoute(previewFriendLink))
+	mux.Handle("POST /friends/add/{token}", socialRoute(addByFriendLink))
+	mux.Handle("POST /admin/discord-friend-requests", requireAdmin(c, handlerFunc(c, adminDiscordFriendRequest)))
+	mux.Handle("POST /me/friends/{user_id}/watch", socialRoute(watchFromPresence))
+	mux.Handle("POST /me/friends/{user_id}/ask", socialRoute(askFriendToJoin))
+	mux.Handle("POST /me/friends/asks/{user_id}/accept", socialRoute(acceptAsk))
+	mux.Handle("POST /me/friends/asks/{user_id}/ignore", socialRoute(ignoreAsk))
+	mux.Handle("DELETE /me/friends/invites/{game_id}", socialRoute(declineInvite))
+	mux.Handle("POST /games/{id}/invites/friend", socialRoute(inviteFriend))
+	mux.Handle("PUT /games/{id}/friends", auth.Middleware(c.Auth)(handlerFunc(c, putFriendsAccess)))
+	// ADR 0213 slice 6: the bot's Discord presence forwarding.
+	mux.Handle("GET /admin/discord-presence/subjects", requireAdmin(c, handlerFunc(c, adminDiscordPresenceSubjects)))
+	mux.Handle("POST /admin/discord-presence", requireAdmin(c, handlerFunc(c, adminPutDiscordPresence)))
 	mux.Handle("GET /me/blocks", auth.Middleware(c.Auth)(handlerFunc(c, myBlocks)))
 	mux.Handle("GET /me/blocks/{user_id}", auth.Middleware(c.Auth)(handlerFunc(c, myBlock)))
 	mux.Handle("PUT /me/blocks/{user_id}", socialRoute(putBlock))
@@ -998,6 +1036,10 @@ func Handler(c Config) http.Handler {
 	mux.Handle("PUT /scheduled/{id}/rsvp", schedWriteRoute(putScheduledRSVP))
 	mux.Handle("DELETE /scheduled/{id}/rsvp", schedWriteRoute(deleteScheduledRSVP))
 	mux.Handle("DELETE /scheduled/{id}/rsvps/{discord_id}", schedWriteRoute(removeScheduledRSVP))
+	// ADR 0215 §10 (slice 8, scheduled_series.go): series and regulars.
+	mux.Handle("PUT /scheduled/{id}/regular", schedWriteRoute(putScheduledRegular))
+	mux.Handle("DELETE /scheduled/{id}/regular", schedWriteRoute(deleteScheduledRegular))
+	mux.Handle("DELETE /scheduled/{id}/series", schedWriteRoute(deleteScheduledSeries))
 	mux.Handle("POST /scheduled/{id}/claim", schedWriteRoute(claimScheduledSeat))
 	mux.Handle("POST /me/games/{id}/session", auth.Middleware(c.Auth)(handlerFunc(c, myGameSession)))
 	// Renewal on use and the saved identity's reinstall (ADR 0110 §1
@@ -1201,6 +1243,11 @@ func Handler(c Config) http.Handler {
 	// Discord bot reports a ban, a role taken away or a leave on the C2
 	// server, by Discord id, and the account's sessions end at once.
 	mux.Handle("POST /admin/discord-members/{discord_id}/revoke-sessions", requireAdmin(c, handlerFunc(c, adminBanSync)))
+	// Interested on a scheduled table's Discord event (ADR 0215 §5,
+	// scheduled_discord.go): the bot forwards each click and each change
+	// a moderator makes to our event.
+	mux.Handle("POST /admin/scheduled-events/{event_id}/rsvps", requireAdmin(c, handlerFunc(c, adminScheduledRSVP)))
+	mux.Handle("POST /admin/scheduled-events/{event_id}/discord-change", requireAdmin(c, handlerFunc(c, adminScheduledDiscordChange)))
 	// Moderation for a playmat on a shared table (ADR 0128 section 9).
 	mux.Handle("DELETE /admin/users/{id}/playmat", requireAdmin(c, handlerFunc(c, adminRemovePlaymat)))
 	mux.Handle("DELETE /admin/users/{id}/playmats/{slot}", requireAdmin(c, handlerFunc(c, adminRemovePlaymatSlot)))
@@ -1412,6 +1459,11 @@ type joinRequest struct {
 	// for the whole table for the rest of the game. Absent is every
 	// other join. Accepted on both join routes.
 	Agent *agentJoin `json:"agent,omitempty"`
+	// Via is "friend" for a signed-in person taking a seat by an in-app
+	// invite (ADR 0213 §8, slice 5): the grant is the credential and
+	// invite_token is not read. Empty is every other join. Only on POST
+	// /games/{id}/join.
+	Via string `json:"via,omitempty"`
 }
 
 // agentJoin is the `agent` field of a join body. Client is the MCP
@@ -1468,6 +1520,9 @@ func joinAgent(c Config, w http.ResponseWriter, r *http.Request, id uuid.UUID, b
 type spectateRequest struct {
 	InviteToken string `json:"invite_token"`
 	Name        string `json:"name,omitempty"`
+	// Via is "friend" for a signed-in person watching by a spectator
+	// grant (ADR 0213 §8, slice 5) in place of the invite.
+	Via string `json:"via,omitempty"`
 }
 
 type listResponse struct {
@@ -1939,7 +1994,26 @@ func joinGame(c Config, w http.ResponseWriter, r *http.Request) error {
 	if identity.Populated() {
 		name = ""
 	}
-	meta, playerID, err := c.Lobby.JoinAs(id, body.InviteToken, name, identity, userID)
+	var (
+		meta     GameMeta
+		playerID uuid.UUID
+	)
+	switch body.Via {
+	case "":
+		meta, playerID, err = c.Lobby.JoinAs(id, body.InviteToken, name, identity, userID)
+	case viaFriend:
+		// ADR 0213 §8: an in-app invite is a signed-in person's, and is
+		// used up by the seat it buys.
+		if _, err := c.seatGrant(id, userID); err != nil {
+			return err
+		}
+		meta, playerID, err = c.Lobby.JoinGranted(id, name, identity, userID)
+		if err == nil {
+			c.grants().take(id, userID, GrantSeat)
+		}
+	default:
+		return httpError(http.StatusBadRequest, "via is friend, or left out")
+	}
 	if err != nil {
 		return err
 	}
@@ -2169,7 +2243,23 @@ func spectateGame(c Config, w http.ResponseWriter, r *http.Request) error {
 	}
 	// A table that removed-and-blocked this person (as a seat or as a
 	// spectator) does not let them watch either (#3113).
-	meta, err := c.Lobby.SpectateAs(id, body.InviteToken, p.UserID, p.DiscordID, p.Name)
+	var meta GameMeta
+	switch body.Via {
+	case "":
+		meta, err = c.Lobby.SpectateAs(id, body.InviteToken, p.UserID, p.DiscordID, p.Name)
+	case viaFriend:
+		// ADR 0213 §8: a spectator grant, from an in-app invite, an
+		// answered ask, or the host's "Friends of the players can watch".
+		if _, err := c.watchGrant(id, p.UserID); err != nil {
+			return err
+		}
+		meta, err = c.Lobby.SpectateGranted(id, p.UserID, p.DiscordID, p.Name)
+		if err == nil {
+			c.grants().take(id, p.UserID, GrantWatch)
+		}
+	default:
+		return httpError(http.StatusBadRequest, "via is friend, or left out")
+	}
 	if err != nil {
 		return err
 	}

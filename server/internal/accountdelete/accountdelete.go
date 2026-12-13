@@ -117,6 +117,8 @@ type Counts struct {
 	FriendRequests int
 	UserBlocks     int
 	SocialPrefRows int
+	// ADR 0213 slice 7: the person's friend link.
+	FriendCodes int
 	// ADR 0220 §12: pods the person owned that passed to another member
 	// or were deleted, and their member, invite and dismissal rows.
 	PodsPassedOn  int
@@ -130,10 +132,14 @@ type Counts struct {
 	ScheduledPlans     int
 	ScheduledCancelled int
 	ScheduledRSVPs     int
-	ModelKeyRows       int
-	Identities         int
-	Reports            int
-	Blocks             int
+	// ADR 0215 §10 (slice 8): the series they hosted and the standing
+	// RSVPs that went.
+	ScheduledSeries int
+	SeriesRegulars  int
+	ModelKeyRows    int
+	Identities      int
+	Reports         int
+	Blocks          int
 }
 
 // Result is what Delete hands back after it commits.
@@ -366,6 +372,9 @@ func (s *SQLStore) delete(ctx context.Context, id uuid.UUID, reapply bool) (Resu
 	if err := exec(&res.Counts.SocialPrefRows, `DELETE FROM social_prefs WHERE user_id = ?`, uid); err != nil {
 		return Result{}, err
 	}
+	if err := exec(&res.Counts.FriendCodes, `DELETE FROM friend_codes WHERE user_id = ?`, uid); err != nil {
+		return Result{}, err
+	}
 	// Pods (ADR 0220 §12, migration 0033): a pod the person owns passes
 	// to the member who joined first, or is deleted with its invites if
 	// they were the last; then their member, invite (sent or received)
@@ -385,6 +394,7 @@ func (s *SQLStore) delete(ctx context.Context, id uuid.UUID, reapply bool) (Resu
 		return Result{}, fmt.Errorf("accountdelete: scheduled tables: %w", err)
 	}
 	res.Counts.ScheduledPlans, res.Counts.ScheduledCancelled, res.Counts.ScheduledRSVPs = sc.PlansDeleted, sc.PlansCancelled, sc.RSVPs
+	res.Counts.ScheduledSeries, res.Counts.SeriesRegulars = sc.Series, sc.Regulars
 	res.ScheduledGames = sc.Games
 	// Finished drafts (ADR 0222 §9, migration 0038): the person's own
 	// records go, and a round of someone else's record that named them

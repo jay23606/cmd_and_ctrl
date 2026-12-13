@@ -1064,6 +1064,293 @@ The pumps changed as the issue asked; the aggro deck's win rate did not
 move beyond noise in either direction (the intervals overlap almost
 entirely, and the second seed's runs are a game apart).
 
+## Smart auto-pass measurement (#4734 slice 8, S75)
+
+`boteval arena --autopass` measures smart auto-pass (ADR 0009's amendment of
+2026-10-30). Every priority window any seat is given, which is a window a
+human in that chair would see, goes through the browser's rule at the default
+settings twice: once with the server's `answers_now`, and once with it
+stripped (the rule before the amendment). Both verdicts sit beside what the
+bot did in that window. The report's **Smart auto-pass** section counts
+windows, auto-passes and stops, before and after. It also gives:
+
+- false stops: a stop where the bot took no response, leaving out the seat's
+  own main phases;
+- missed answers: a pass where the bot took one;
+- removed stops the bot acted on. ADR 0009's acceptance bar is zero;
+- threat-lens misses: a pass while an opponent's item targeted the seat or
+  its permanent, or while the seat was in a declare step of a combat it was
+  part of, with a response held.
+
+Each of these is broken down by window kind. Lists give the cards that held
+the false stops and the moves the bot took in the missed windows.
+`summary.json` carries the same numbers under `autopass`.
+
+```sh
+cd server && go build -o /tmp/boteval ./cmd/boteval
+/tmp/boteval arena --seats heuristic,heuristic,heuristic,heuristic \
+  --decks answers-battle,tricks-battle,xpumps-battle,cantblock-battle \
+  --games 32 --seed 4734000 --rotate --lockstep --block-grace 0 \
+  --autopass --out ../data/arena-4734
+```
+
+A four-seat game on the synthetic decks takes about 11 s alone, or 20 s with
+three runs in parallel on four cores. With a Scryfall dump, the curated decks
+are the closer match to a real table (`--decks mono-white-weenie,...`). The
+rule is `mcpseat.ReadSmartPass`, the seat's port of `autopassDecision.ts`; the
+harness keeps no copy of it. `TestAutopassReadsTheSharedFixture` (botarena)
+holds the harness to `internal/legal/testdata/smart_pass_agreement.json`, the
+fixture the browser's `smartPassAgreement.test.ts` and mcpseat's
+`smart_test.go` are held to. When the browser's rule changes, the fixture and
+the seat change with it, and the measurement follows.
+
+The 2026-12-11 run covered 96 games, three lineups of synthetic decks and
+166,320 windows. Smart auto-pass stopped in 11.3% of windows, against 13.1%
+before the amendment. Outside the seats' own main phases it stopped 3,366
+times, against 6,292 before. Of the 2,926 stops the amendment removed, the bot
+acted in one (Expedite's cantrip). The full numbers and what they say are in
+[smart-autopass-arena-4734.md](smart-autopass-arena-4734.md).
+
+## Removal on removal, idle pumps and even trades (#3615, S75)
+
+A baseline-and-diagnose pass over the heuristic, on the synthetic decks
+because the cloud machine had no Scryfall dump. All runs used develop at
+`672db9b66`, four seats, `--rotate --lockstep`, turn budget 60, on
+2026-12-11 UTC. No game stalled or hit the turn budget.
+
+Baseline, all four seats `heuristic`:
+
+| Run | Games | Mean turns | Stranded own turns | Missed land drops, turns 2–4 | Mulligans per keep | Plan misses |
+|---|---:|---:|---:|---:|---:|---:|
+| battle deck, seeds 1000–1063 | 64 | 15.8 | 25 of 3257 (0.8%) | 75 of 768 (9.8%) | 0.20 | 0 of 550 |
+| tricks, thopter, haste and answers battle decks, seeds 1000–1063 | 64 | 12 (p50) | 130 of 2697 (4.8%) | 63 of 768 (8.2%) | 0.23 | 1 of 376 |
+
+The deck win rates in the second run were 25.0%, 26.6%, 18.8% and
+29.7% (answers, haste, thopter, tricks), each within the others'
+intervals. Decision logs of 15 battle-deck games (seeds 1000–1002 and
+1100–1111) and four mixed-deck games (1000–1003) were scanned for the
+costliest repeated mistakes. Land drops, mana use and burn at a player
+in reach of it were clean: no postcombat pass left a land drop on
+offer, and the one lethal Lightning Bolt not cast at once was held for
+the main phase. Three patterns were not:
+
+1. **Removal on top of removal.** 16 of 110 targeted casts in the
+   twelve logged games went at a creature that Bolts already on the
+   stack killed (8 Bears, 5 Drakes, and 3 Bears with two Bolts already
+   pending), 7 of them on top of the caster's own Bolt. A second seat
+   is offered the same target, priced the same, while the first Bolt is
+   still on the stack. `PriceStackDoom` (`stack_doom.go`) prices it at
+   nothing, and counts damage on its way toward a damage pick's kill.
+2. **A toughness pump with nothing to stop.** Basalt Gargoyle's {R}:
+   +0/+1 was activated 33 times in the four mixed games, every time on
+   an empty stack outside combat, 28 of them in the bot's own
+   postcombat main phase, at the flat `ActivateBase`. `PriceIdlePumps`
+   (`idle_pump.go`) holds it unless its source is in combat with damage
+   to come or the stack threatens it.
+3. **Attacks into an even trade.** An attack the bot itself labels
+   "blocked at a loss" was blocked and died in 61 of 64 cases, and 62 of
+   69 such attacks traded with the blocker: a Bear into a Bear, a Drake
+   into a Drake. `attackValue` priced it as the damage less the
+   defender's gain, +0.36 for a Bear, though a blocked attacker deals
+   no damage, and the focus bonus came on top. Pricing the blocked
+   attack by the block alone was measured and dropped (below).
+
+Head to head, two seats of each policy, the change on against the same
+build with it off:
+
+| Change | Deck, seeds | Games | Wins on / off (of seat-games) | Direct measure, on / off |
+|---|---|---:|---|---|
+| `PriceStackDoom` (kept) | battle, 2000–2095 and 3000–3095 | 192 | 101 / 91 of 384: 26.3% (22.1–30.9) vs 23.7% (19.7–28.2) | removal at a creature the stack already kills: 0 of 162 vs 26 of 149 targeted casts (16 games each, seeds 1100–1115, all four seats on one policy) |
+| `PriceIdlePumps` (kept) | answers ×4, 2000–2095 | 96 | 47 / 49 of 192: 24.5% (18.9–31.0) vs 25.5% (19.9–32.1) | Gargoyle pumps: 46 in 22 seat-games vs 790 in 128; stranded own turns 2.9% vs 3.0% |
+| blocked attacks priced by the block (dropped) | battle, 2000–2095, 3000–3095, 4000–4025 and 5000–5034 | 253 | 124 / 129 of 506: 24.5% (21.0–28.4) vs 25.5% (21.9–29.5) | mean turns 16.1, against 15.7–15.9 in the other runs |
+
+A fourth experiment, weighting an opponent's missing life three times
+as heavily in the attack focus (`Weights.ThreatLifeRev` 0.30, to finish
+the seat closest to elimination), went 94 / 98 over the battle deck's
+seeds 2000–2095 and 3000–3095 and was dropped without a commit.
+
+The same baselines rerun on the branch, and the branch against
+develop's prices on the answers deck:
+
+| Run | Games | Result |
+|---|---:|---|
+| battle deck ×4, seeds 1000–1063 | 64 | mean 15.8 turns (15.8 before); stranded own turns 32 of 3288, 1.0% (0.8%); missed land drops 9.8% (9.8%); Bolts cast 594 (591) |
+| mixed decks, seeds 1000–1063 | 64 | mean 12.8 turns (12.8); stranded 4.7% (4.8%); missed land drops 8.3% (8.2%); Gargoyle pumps 8 (300) |
+| answers ×4, branch vs both prices off, seeds 6000–6095 | 96 | 44 / 52 of 192 seat-games, 22.9% (17.5–29.4) vs 27.1% (21.3–33.8); Gargoyle pumps 68 vs 774; Bolts cast 463 vs 486 |
+
+Two seats of one policy share a game, so the intervals are
+conservative. Neither kept change moves the win rate beyond noise; each
+removes the waste it targets without costing anything measurable, which
+is the bar this pass kept them on. The even-trade change won the first
+96 games (53 / 43) and lost the rest, so the code was removed rather
+than shipped off. `heuristic-nostackdoom` and `heuristic-noidlepumps`
+seat today's heuristic with one of the two off. Two leads were left
+unmeasured: chump-blocking a 7/7 trampler with a 2/2 at 8 to 16 life,
+which saves two damage for a card (about 1.7 a game in the logs), and
+the answers deck's commander, never cast in 24 of its 63 games
+because a Gargoyle or a Drake outbid it in every main phase. Reports and
+decision logs stayed on the cloud machine.
+
+## The curated decks: utility creatures and the commander's card (#3615, S75)
+
+A second baseline-and-diagnose pass, on the twelve curated decks this
+time, dealt from a Scryfall dump committed on a work branch (its 35
+`reversible_card` printings, Anointed Procession among them, were
+flattened to their front face first, or `mono-white-weenie` would not
+resolve). The tables are the nightly's: A is mono-red-aggro,
+simic-ramp, esper-control and mono-black-aristocrats; B is
+mono-green-stompy, mono-white-weenie, boros-voltron and wubrg-dragons;
+C is mono-blue-artifacts, izzet-spellslinger, orzhov-aristocrats and
+gruul-counters. All runs: develop `c5c7d3917`, four seats, `--rotate
+--lockstep --block-grace 0`, turn budget 60, 2026-12-12 UTC. No game
+stalled, drew or hit the turn budget.
+
+Baseline and the branch, all four seats `heuristic`, seeds 1000–1047 on
+each table (144 games, 48 seat-games per deck):
+
+| Deck | Wins before | Wins after | Stranded own turns before | after |
+|---|---|---|---|---|
+| mono-red-aggro | 24, 50.0% (36.4–63.6) | 23, 47.9% (34.5–61.7) | 13 of 484 (2.7%) | 13 of 484 (2.7%) |
+| simic-ramp | 7, 14.6% (7.2–27.2) | 7, 14.6% (7.2–27.2) | 6 of 441 (1.4%) | 6 of 441 (1.4%) |
+| esper-control | 9, 18.8% (10.2–31.9) | 9, 18.8% (10.2–31.9) | 14 of 452 (3.1%) | 14 of 452 (3.1%) |
+| mono-black-aristocrats | 8, 16.7% (8.7–29.6) | 9, 18.8% (10.2–31.9) | 19 of 439 (4.3%) | 13 of 439 (3.0%) |
+| mono-green-stompy | 7, 14.6% (7.2–27.2) | 7, 14.6% (7.2–27.2) | 0 of 402 | 0 of 401 |
+| mono-white-weenie | 18, 37.5% (25.2–51.6) | 19, 39.6% (27.0–53.7) | 6 of 417 (1.4%) | 6 of 418 (1.4%) |
+| boros-voltron | 17, 35.4% (23.4–49.6) | 16, 33.3% (21.7–47.5) | 4 of 388 (1.0%) | 4 of 388 (1.0%) |
+| wubrg-dragons | 6, 12.5% (5.9–24.7) | 6, 12.5% (5.9–24.7) | 5 of 365 (1.4%) | 5 of 365 (1.4%) |
+| mono-blue-artifacts | 8, 16.7% (8.7–29.6) | 4, 8.3% (3.3–19.6) | 28 of 453 (6.2%) | 8 of 440 (1.8%) |
+| izzet-spellslinger | 10, 20.8% (11.7–34.3) | 10, 20.8% (11.7–34.3) | 38 of 491 (7.7%) | 14 of 488 (2.9%) |
+| orzhov-aristocrats | 16, 33.3% (21.7–47.5) | 21, 43.8% (30.7–57.7) | 45 of 518 (8.7%) | 22 of 520 (4.2%) |
+| gruul-counters | 14, 29.2% (18.2–43.2) | 13, 27.1% (16.6–41.0) | 6 of 514 (1.2%) | 3 of 501 (0.6%) |
+| all | 144 of 576 | 144 of 576 | 184 of 5364 (3.4%) | 108 of 5337 (2.0%) |
+
+With every seat on one policy the deck win rates move only against each
+other, so the table measures the decks and the waste, not the policy.
+The other columns barely move: mean turns 11.01 and 10.99, idle own
+turns 17.0% and 16.7%, missed land drops on turns 2–4 189 of 1728
+(10.9%) both times, 0.28 mulligans per keep, plan misses 106 of 1581
+and 101 of 1568.
+
+Decision logs of 24 games (seeds 1000–1007 on each table) and the
+baseline's Cards section were read for the costliest repeated mistakes:
+
+1. **Engines priced as bodies.** A creature cast was priced by its body
+   plus a little per ability row, less the card it spends, while a
+   noncreature permanent was priced by its mana value. Blood Artist
+   (0/1) came to −0.25 and Grave Pact to +1.40. Blood Artist,
+   Thermo-Alchemist, Master of Etherium, Electrostatic Field and
+   Phyrexian Metamorph were offered in 67 seat-games of the baseline and
+   cast in none; in the logs they are the cards most often left in hand
+   when the bot passed its own postcombat main phase with the mana.
+   `PriceUtilityBodies` (`utility_body.go`, kept).
+2. **The commander outbid by its own deck.** The commander was offered in
+   238 of the bot's own main-phase turns and cast in 118; 65 of the
+   misses were the second or later turn in a row. Adeline waited from
+   turn 5 to turn 11 in one game, priced at 1.96 against two- and
+   three-mana creatures. A command-zone cast was charged the card in
+   hand it does not spend, which cancelled most of `CommanderBonus`.
+   Not charging it was measured and dropped (below).
+3. Checked and left alone: all 139 "chump to survive" blocks were made
+   at 2 to 9 life, and the 16 wipes cast were aimed at opponents'
+   boards (2 to 47 of their creatures, at most 7 of the bot's own).
+
+Head to head, the change against the same build with it off, two seats
+each, both seat orders on each table (so each policy plays each deck in
+every chair):
+
+| Change | Seeds | Games | Wins on / off (of seat-games) | Direct measure, on / off |
+|---|---|---:|---|---|
+| `PriceUtilityBodies` (kept) | 2000–2023 | 144 | 72 / 72 of 288: 25.0% (20.4–30.3) each | the five cards cast in 19 of 31 seat-games offered vs 0 of 28; stranded own turns 34 of 2649 (1.3%) vs 70 of 2639 (2.7%) |
+| no card charged for a command-zone cast (dropped) | 2000–2023, 3000–3023, 4000–4023 | 432 | 222 / 210 of 864: 25.7% (22.9–28.7) vs 24.3% (21.6–27.3) | commander casts 851 vs 795 over the first 288 games |
+
+The command-zone change won its first two batches (77 / 67, 80 / 64)
+and lost the third (65 / 79), so it was removed rather than shipped
+off. `heuristic-noutilitybodies` seats today's heuristic with the floor
+off. Leads not measured: Diabolic Tutor is priced at +0.10, below the
+pass bar, and was cast in 6 of the 25 seat-games it was offered in; and
+Dig Through Time and Fact or Fiction were cast in 8 of 27 and 16 of 30.
+Reports and decision logs stayed on the cloud machine.
+
+## Multiplayer combat: the all-in at one seat (#3615, S75)
+
+A third baseline-and-diagnose pass, on the curated decks and aimed at
+the four-player decisions the first two left alone: whom to attack, what
+to keep home, the commander. The dump and the three tables are the
+second pass's. All runs: develop `8274e3dec`, four seats, `--rotate
+--lockstep`, turn budget 60, 2026-12-13 UTC. No game stalled, drew or
+hit the turn budget.
+
+Baseline and the branch, all four seats `heuristic`, seeds 1000–1047 on
+each table (144 games, 48 seat-games per deck):
+
+| Deck | Wins before | Wins after |
+|---|---|---|
+| mono-red-aggro | 23, 47.9% (34.5–61.7) | 21, 43.8% (30.7–57.7) |
+| simic-ramp | 7, 14.6% (7.2–27.2) | 10, 20.8% (11.7–34.3) |
+| esper-control | 9, 18.8% (10.2–31.9) | 8, 16.7% (8.7–29.6) |
+| mono-black-aristocrats | 9, 18.8% (10.2–31.9) | 9, 18.8% (10.2–31.9) |
+| mono-green-stompy | 7, 14.6% (7.2–27.2) | 6, 12.5% (5.9–24.7) |
+| mono-white-weenie | 19, 39.6% (27.0–53.7) | 17, 35.4% (23.4–49.6) |
+| boros-voltron | 16, 33.3% (21.7–47.5) | 18, 37.5% (25.2–51.6) |
+| wubrg-dragons | 6, 12.5% (5.9–24.7) | 7, 14.6% (7.2–27.2) |
+| mono-blue-artifacts | 4, 8.3% (3.3–19.6) | 6, 12.5% (5.9–24.7) |
+| izzet-spellslinger | 10, 20.8% (11.7–34.3) | 10, 20.8% (11.7–34.3) |
+| orzhov-aristocrats | 21, 43.8% (30.7–57.7) | 21, 43.8% (30.7–57.7) |
+| gruul-counters | 13, 27.1% (16.6–41.0) | 11, 22.9% (13.3–36.5) |
+| all | 144 of 576 | 144 of 576 |
+
+With every seat on one policy the deck win rates move only against each
+other, so the table measures the decks, not the policy. The other
+numbers barely move: mean turns 10.99 and 10.96, stranded own turns 108
+of 5337 (2.0%) and 108 of 5330 (2.0%), idle own turns 16.7% and 16.9%,
+missed land drops on turns 2–4 189 of 1728 (10.9%) both times, 0.28
+mulligans per keep, plan misses 101 of 1568 and 99 of 1568. The
+baseline is the second pass's final run game for game, as a lockstep
+run should be.
+
+Decision logs of 24 baseline games (seeds 1000–1007 on each table) were
+read for the costliest repeated four-player mistakes:
+
+1. **The all-in sent everything.** `lethalPush` offered `LethalBonus`
+   to every attacker at every seat the whole team could kill, and kept
+   offering it after the attackers already declared made the kill sure.
+   The logs had 50 all-in turns with 505 attackers in them, for 33
+   kills, 12 of them by 10 or more life. Four creatures with 29 power
+   went at a seat on 6 that the three fliers alone killed, and the bot,
+   on 8, died the next turn to the crack-back the fourth, a ground
+   creature, would have blocked; twelve attackers went at a seat on 4.
+   When two seats could each be killed, both were offered the bonus and
+   the attackers split. `TrimLethalPush` (`lethal_push.go`, kept).
+2. **Too little kept home.** 17 of the 47 eliminations in the logs came
+   in the round right after the seat made an ordinary attack: on 19
+   life, it swung five small creatures at a tapped-out seat for
+   "undefended" damage, kept one home under `ReserveLife`, and that seat
+   swung six back at it. Holding home the creature whose absence lets
+   every opponent's crack-back (the race's own estimate) reach the bot's
+   life was measured and dropped (below).
+3. **Not changed.** The commander was offered in 240 of the bot's own
+   main-phase turns and cast in 120, which is the second pass's finding
+   again; its change was measured and dropped there. One of the 47
+   eliminations was by commander damage (6 of 105 in the first 35
+   baseline games, all on table B), so attacks do not yet count commander
+   damage toward a kill, but it is a rare route. Seventeen board wipes
+   took 97 creatures, too few to measure over-extending into them.
+
+Head to head, the change against the same build with it off, two seats
+each, both seat orders on each table:
+
+| Change | Seeds | Games | Wins on / off (of seat-games) | Direct measure, on / off |
+|---|---|---:|---|---|
+| `TrimLethalPush` (kept) | 2000–2023, 3000–3023, 4000–4023 | 432 | 229 / 203 of 864: 26.5% (23.7–29.5) vs 23.5% (20.8–26.4) | in the 24 logged games (seeds 1000–1007, all four seats on one build): attackers in all-in turns 222 vs 505 for the same 50 all-in turns and the same 33 kills; kills by 10 or more life 3 vs 12 |
+| crack-back reserve on an ordinary attack (dropped) | 2000–2023 | 144 | 71 / 73 of 288: 24.7% (20.0–29.9) vs 25.3% (20.7–30.7) | eliminations in the round after an ordinary attack, in the same 24 logged games: 16 vs 15 |
+
+The trim's batches went 79 / 65, 76 / 68 and 74 / 70: on top every
+time, about 1.4 standard errors over all three, so not beyond noise.
+It is kept on the bar the first two passes used, removing waste you can
+measure at no measurable cost. The crack-back reserve was removed rather
+than shipped off. `heuristic-nolethaltrim` seats today's heuristic with
+the trim off. Reports and decision logs stayed on the cloud machine.
+
 ## Test knobs
 
 - **The whole-game tests are gated off by default** and the package owns the longest tests in the tree (CI runs `go test` with a 30m timeout because of them; `server-test` is sharded across five runners by `scripts/ci-test-shard.sh`, the same flags on each, and `aiseat` is in the `rest` shard, #2766):

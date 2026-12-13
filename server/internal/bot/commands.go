@@ -122,6 +122,7 @@ func commandDefinitions() []*discordgo.ApplicationCommand {
 				},
 			},
 		},
+		friendCommand(),
 		{
 			Name:        CmdCard,
 			Description: "Show a card and whether CMD & CTRL supports it.",
@@ -135,6 +136,7 @@ func commandDefinitions() []*discordgo.ApplicationCommand {
 				},
 			},
 		},
+		scheduleCommand(),
 	}
 }
 
@@ -241,7 +243,7 @@ const deckInteractionTimeout = 20 * time.Second
 // budget; every other command keeps the tight, non-deferred one.
 func commandTimeout(name string) time.Duration {
 	switch name {
-	case CmdDeckCheck, CmdDeckReq, CmdInviteDM:
+	case CmdDeckCheck, CmdDeckReq, CmdInviteDM, CmdFriend:
 		return deckInteractionTimeout
 	default:
 		return defaultInteractionTimeout
@@ -323,6 +325,10 @@ func (h *Handler) Dispatch(s *discordgo.Session, i *discordgo.InteractionCreate)
 		h.handleDeckReq(ctx, s, i, data)
 	case CmdCard:
 		h.handleCard(ctx, s, i, data)
+	case CmdSchedule:
+		h.handleSchedule(ctx, s, i, data)
+	case CmdFriend:
+		h.handleFriend(ctx, s, i, data)
 	default:
 		h.log.Warn("unknown command", "name", data.Name)
 		_ = s.InteractionRespond(i.Interaction, ephemeralResponse("Unknown command."))
@@ -380,7 +386,13 @@ func (h *Handler) handleGames(ctx context.Context, s *discordgo.Session, i *disc
 		_ = s.InteractionRespond(i.Interaction, ephemeralResponse(inviteErrorMessage(err)))
 		return
 	}
-	_ = s.InteractionRespond(i.Interaction, gamesListResponse(games))
+	resp := gamesListResponse(games)
+	// ADR 0215 §2: the scheduled tables, under the live ones. A server
+	// without them (no database) answers 503, which adds nothing.
+	if l, lerr := h.client.ListSchedule(ctx, ""); lerr == nil {
+		resp = withScheduled(resp, l.Plans, h.cfg.ClientBaseURL)
+	}
+	_ = s.InteractionRespond(i.Interaction, resp)
 }
 
 // buildInviteURL composes the join URL the web client expects.

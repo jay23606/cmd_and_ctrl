@@ -5,7 +5,7 @@
 //
 // Two halves:
 //
-//   - the preferences (this file, store_sql.go): three switches per
+//   - the preferences (this file, store_sql.go): four switches per
 //     person, every one off by default, and when Discord last refused a
 //     DM to them. Their own table (migration 0022), because the
 //     user_settings body is opaque to the server (ADR 0110 §4).
@@ -30,7 +30,7 @@ import (
 	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/metrics"
 )
 
-// Kind is one of the three switches, and the kind label of
+// Kind is one of the four switches, and the kind label of
 // cmdctrl_dm_notifications_total.
 type Kind string
 
@@ -47,6 +47,13 @@ const (
 	// had no move (ADR 0211 §6). Not a switch of its own: it rides
 	// KindTurn's (owner decision 3).
 	KindIdleWarning Kind = metrics.DMKindIdleWarning
+	// KindScheduled: a scheduled table you reserved changed for you (ADR
+	// 0215 §9): a seat, off the waitlist, doors open, moved, cancelled.
+	KindScheduled Kind = metrics.DMKindScheduled
+	// KindFriends: someone asked to be your friend, invited you to a
+	// table in the app, or asked to join or watch you, while you are
+	// not on the site (ADR 0213 §8, slice 5).
+	KindFriends Kind = metrics.DMKindFriends
 )
 
 // ErrNoStore is what NoStore's writes answer.
@@ -58,6 +65,10 @@ type Prefs struct {
 	Turn        bool
 	TableReady  bool
 	TableFilled bool
+	Scheduled   bool
+	// Friends is ADR 0213's fourth switch, "Friend requests and
+	// invites" (migration 0046).
+	Friends bool
 	// DMFailedAt is when Discord last answered 50007 for this person,
 	// zero for never. While it is set nothing is sent.
 	DMFailedAt time.Time
@@ -76,6 +87,10 @@ func (p Prefs) Wants(k Kind) bool {
 		return p.TableReady
 	case KindTableFilled:
 		return p.TableFilled
+	case KindScheduled:
+		return p.Scheduled
+	case KindFriends:
+		return p.Friends
 	}
 	return false
 }
@@ -85,10 +100,14 @@ type Update struct {
 	Turn        *bool
 	TableReady  *bool
 	TableFilled *bool
+	Scheduled   *bool
+	Friends     *bool
 }
 
 // Empty reports whether u changes nothing.
-func (u Update) Empty() bool { return u.Turn == nil && u.TableReady == nil && u.TableFilled == nil }
+func (u Update) Empty() bool {
+	return u.Turn == nil && u.TableReady == nil && u.TableFilled == nil && u.Scheduled == nil && u.Friends == nil
+}
 
 // Store reads and writes the preferences. Safe for concurrent use.
 type Store interface {

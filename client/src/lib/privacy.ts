@@ -160,8 +160,37 @@ export const CONTACT_TEXT = LEGAL_CONTACT_EMAIL;
  * with the caps, and says the cube's name is shown at a draft dealt
  * from it and kept in the other drafters' records; account deletion
  * deletes the person's cubes.
+ * 40 (#3321, ADR 0215 §4) adds games.discord_event_id: the id of the
+ * Discord Scheduled Event a scheduled table made, kept on the table once
+ * its doors open. It names no one, so the notice does not change.
+ * 44 (#3321, ADR 0215 §9; 41 to 43 are held by other branches) adds notification_prefs.scheduled, the fourth
+ * DM switch, Scheduled games. The "Your Discord notifications" row names
+ * it; it is deleted with the row, as the other three.
+ * 45 (#3321, ADR 0215 §10) adds scheduled_series and series_regulars: a
+ * host's weekly series (its name, weekday, local time and zone) and the
+ * people with a standing "Every week" reservation on one. The "Scheduled
+ * tables" row says how long each is kept; account deletion deletes the
+ * series a person hosts and every standing reservation of theirs.
+ * 46 (#3313, ADR 0213 slice 5) adds games.friends_join and
+ * games.friends_watch, a table's two friends settings, which name nobody,
+ * and notification_prefs.friends, the fifth DM switch ("Friend requests
+ * and invites"). The "Your Discord notifications" row names the switch;
+ * "What your friends see" says what the two settings let friends do and
+ * that in-app invites and asks are held in memory for at most
+ * friendInviteMinutes. Account deletion deletes the switch with its row.
+ * 47 (#3313, ADR 0213 slice 6) adds social_prefs.discord_status, "Show
+ * my Discord status", off by default. The "Friends and blocks" row names
+ * the switch; the Discord row says what the bot reads and forwards when
+ * it is on, and that the status is held in memory for at most
+ * discordPresenceMinutes and never written down. Account deletion deletes
+ * it with the row and drops the status from memory.
+ * 48 (#3313, ADR 0213 slice 7) adds friend_codes: the fingerprint of a
+ * person's friend link (never the link) and when they made it. The
+ * "Friends and blocks" row says anyone given the link can send them a
+ * friend request, and that /c2-friend in the C2 Discord does the same;
+ * account deletion deletes the row and the link stops working.
  */
-export const PRIVACY_SCHEMA_VERSION = 39;
+export const PRIVACY_SCHEMA_VERSION = 48;
 
 /**
  * The numbers the notice states. privacy_facts_test.go (Go) checks each
@@ -204,6 +233,10 @@ export const PRIVACY_FACTS = {
   friendCap: 200,
   /** presence.HiddenFor, in minutes: the longest a presence heartbeat is kept in memory. */
   presenceHeartbeatMinutes: 3,
+  /** lobby.GrantTTL, in minutes: the longest an in-app invite (or an ask, which is shorter) is kept in memory. */
+  friendInviteMinutes: 30,
+  /** presence.DiscordFor, in minutes: the longest a forwarded Discord status is kept in memory. */
+  discordPresenceMinutes: 15,
   /** pods.InviteTTL, in days: an unanswered pod invite is deleted after this long. */
   podInviteDays: 30,
   /** pods.DismissTTL, in days: how long a Not now on a suggested pod is kept. */

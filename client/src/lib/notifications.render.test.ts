@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // notifications.render.test.ts — ADR 0162 §1 and §4 on the client: the
-// Settings "Notifications" tab (three switches, the Discord-refused
+// Settings "Notifications" tab (five switches, the Discord-refused
 // hint) and the one-time nudge at the table, whose answer lives in the
 // synced settings. GET and PUT /me/notifications are a stubbed fetch.
 
@@ -17,7 +17,9 @@ import {
   NUDGE_ID,
   loadNotifications,
   notificationPrefs,
+  SCHEDULED_NUDGE_ID,
   shouldNudge,
+  shouldNudgeScheduled,
   type NotificationPrefs,
 } from "./notifications";
 import { resetSettings, settings } from "./settings";
@@ -100,11 +102,11 @@ describe("loadNotifications", () => {
 });
 
 describe("the Notifications tab", () => {
-  it("shows the three switches off by default and saves one", async () => {
+  it("shows the five switches off by default and saves one", async () => {
     await loadNotifications();
     const r = render(NotificationSettings, {});
     const boxes = [...r.container.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
-    expect(boxes).toHaveLength(3);
+    expect(boxes).toHaveLength(5);
     expect(boxes.every((b) => !b.checked)).toBe(true);
     expect(r.container.textContent).not.toContain(DM_FAILED_HINT);
 
@@ -171,5 +173,15 @@ describe("the nudge at the table", () => {
     const r = render(NotificationsNudge, {});
     await settle();
     expect(r.container.textContent).toBe("");
+  });
+});
+
+describe("the Scheduled games offer on Reserve (ADR 0215 §9)", () => {
+  it("is made once, where DMs exist and the switch is off", () => {
+    const on = { ...NOTIFICATIONS_OFF, available: true };
+    expect(shouldNudgeScheduled(on, {})).toBe(true);
+    expect(shouldNudgeScheduled({ ...on, scheduled: true }, {})).toBe(false);
+    expect(shouldNudgeScheduled(NOTIFICATIONS_OFF, {})).toBe(false);
+    expect(shouldNudgeScheduled(on, { [SCHEDULED_NUDGE_ID]: 1 })).toBe(false);
   });
 });
