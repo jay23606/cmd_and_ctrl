@@ -1710,7 +1710,7 @@ removal price is capped at its tax and a turn of its power, so Swords to
 Plowshares went at Courser of Kruphix over a 4/4 voltron Aurelia.
 Reports and decision logs stayed on the cloud machine.
 
-## Spell and target choice, round 2 (#6566, #6568, S75)
+## Spell and target choice, round 2 (#6566, #6568, #6572, S75)
 
 The second targeting pass took the strength suite's removal misses one
 at a time. Each change is a `Config` switch with an arena name that
@@ -1725,6 +1725,8 @@ are Wilson 95% over decided games (one winner a game, null 50%).
 | Change | Seeds per table | Games | Won with / without | Strength suite |
 |---|---|---:|---|---|
 | `PriceOwnRemoval` (#6566, kept) | 2000–2023 | 144 | 71 / 73: 49.3% (41.3–57.4) | own-removal misses 3 → 0; 214 → 217 of 236 |
+| `TokenRemovalShare` 0.5 (#6568, kept) | 2000–2023 | 144 | 72 / 72: 50.0% (41.9–58.1) | wasted-removal misses 1 → 0 |
+| `PriceBeneficialPicks` (#6572, kept) | 2000–2023 (B 2000–2014 in one seat order) | 135 | 68 / 67: 50.4% (42.0–58.7) | no change: the 17 help-opp views predate the flag |
 
 **Removal at its own permanent (#6566).** With no opposing creature on
 the table, Go for the Throat's only picks were the bot's own creatures,
@@ -1735,6 +1737,38 @@ Sorin. Such a pick is now priced at what losing the permanent costs
 270 removal windows; the change removes a waste you can count at no
 measurable cost, the bar the earlier passes used. `heuristic-noownremoval`
 seats today's heuristic with it off.
+
+**One-for-one removal at a token (#6568).** Mortify went at a 1/1
+Thopter token, priced 3.79 by its flying body, while the opposing
+commander Veyran was a legal target at 3.60. A token that is the one
+pick of a spell declaring `remove` now keeps half its price
+(`token_removal.go`); the commander comes first, and the token is still
+the target when nothing else is worth more. Even, 72 to 72, on the bar
+above. Directly: replaying 48,394 logged windows (seeds 1000–1015 on each
+table, all four seats `heuristic`) with the share at 0.5 and at 1, 18
+choices change, and in 16 of them a removal spell no longer goes at a
+token: it is held, or aimed at a nontoken (Infernal Grasp at Avenger of
+Zendikar over a Plant, Withering Torment at Syr Konrad over a Zombie).
+`heuristic-notokenremoval` seats today's heuristic with it off.
+
+**A +1/+1 counter on an opponent's creature (#6572).** A trigger's
+`pick_target` said nothing of which way its pick cuts, so Bristly Bill's,
+Duskshell Crawler's and Ivy Lane Denizen's counter was priced as removal
+and went on an opponent's best creature (17 strength positions). The
+three clauses now declare `Beneficial`, the wire carries it, and the bot
+gives the counter to its own creature (`beneficial_pick.go`). The 17
+positions stay misses: their frozen views predate the flag, and
+`known-misses.txt` says so. Replaying 18,792 logged windows from table C
+(seeds 1000–1015, all four seats `heuristic`) with the price on and off,
+27 choices change, each a counter moved from an opponent's creature to
+one of the bot's own. The first arena run found a loop: the Denizen's
+counter on the bot's own Scurry Oak makes a Squirrel, which triggers the
+Denizen again, and the game sat in it until the wall clock. The policy
+now moves the pick off a target after two in a turn; 16 logged games
+then ended with no stall. The head to head is even (one table-B order
+stopped at 15 deals on the 30-minute wall; table B holds none of the
+three cards). `heuristic-nobeneficialpicks` seats today's heuristic with
+it off.
 
 ## Pending-choice answers in four-player games (#3615, S75)
 
@@ -2227,15 +2261,42 @@ between.
 **Measurement.** Each change ran head to head against the same build
 with it off (`boteval strength --baseline <variant>`): two chairs each,
 every deal played in both seatings, chairs rotating, seeds 2000–2023 on
-each table, 144 games. Intervals are Wilson 95% over decided games.
+each table (144 games), and 3000–3023 as well where the first batch did
+not settle it. Intervals are Wilson 95% over decided games. In about 70
+of every 72 deal pairs each side wins one seating, so the deck or the
+chair decides most games and only a large change shows; that is why
+each row also carries a direct measure.
 
 | Change | Games | Wins on / off | Direct measure |
 |---|---:|---|---|
 | `RaceRefusesFreeKills` (kept, #6569) | 144 | 71 / 73: 49.3% (41.3–57.4) | The strength position `bad-attack-392ede8a-2554-s3` now passes. Replayed over the 1,720 attack windows of the 36 logged games, it changes none. A first version that refused every free kill changed 18 (12 turns) and broke the #2310 and #2400 race tests: there the attacker the free block eats is what lets the rest connect, so the refusal now asks whether the swing without it connects for as much now. |
+| `BlockLifeCurve` (kept) | 288 | 146 / 142: 50.7% (44.9–56.4); seeds 2000–2023 72 / 72, 3000–3023 74 / 70 | Replayed over the 557 block windows of the 36 logged games, it changes 37 (22 turns). In nearly all of them the bot now chumps the biggest attacker instead of killing a small one: Scurry Oak over a Squirrel, Kokusho over a Spirit, Purphoros over Pashalik Mons. 5 of the 37 change "done blocking" to a chump. The one real misblock in the death count is one of them. Not all of them are clearly better: Purphoros over Pashalik Mons chumps the indestructible Purphoros with Burnished Hart instead of killing Pashalik Mons with Wurmcoil Engine. It is kept because the wins and the pin are level and the misblock it removes cost a game. |
+| `CrackBackHold`, margin 5 (dropped) | 288 | 142 / 146: 49.3% (43.6–55.1); seeds 2000–2023 72 / 72, 3000–3023 70 / 74 | In 72 logged games, all four seats on or all off (seeds 1000–1023 on each table, the same deals), deaths the last attackers kept home would have prevented: 16 of 123 combat deaths on, 30 of 120 off (z ≈ 2.1). They moved to swings nothing would have survived (61 vs 51), since a game always has three deaths, and the wins did not move. |
+
+**The crack-back hold, measured and dropped.** It kept an ordinary
+attacker home when, without it, one opponent swinging everything at the
+seat into what it kept home would deal at least its life less a margin,
+and less with it home. Every creature that opponent controls counted,
+since tapped and new ones are ready by its turn. A creature that can't
+block was neither held nor counted as the old reserve's blocker. Two
+margins were tried first against the hold off over seeds 2000–2023:
+margin 0 won 73 of 144 (50.7%, 42.6–58.7) and margin 5 won 74 (51.4%,
+43.3–59.4). Replayed over the attack windows of the 16 crack-back deaths
+in the first 36 logged games, margin 0 held a creature home in 4 of
+them and margin 5 in 7. Margin 5 is the row above. Against the pin, on develop `2f84fbed9`,
+it won 67 of 144, 46.5% (38.6–54.7). This is the third crack-back hold to cut the deaths it aims at
+and leave the wins where they were (pass 3 #6555, #6579). The
+hold only chooses which swing kills a seat. The code is not in the tree.
 
 `boteval strength --seeds 24` against the pin (`7f9090ce8`) with the
 refusal on: 69 of 144, 47.9% (39.9–56.0), as develop's last measured 69;
 the suite 215 of 236, the pin 202.
+
+`BlockLifeCurve` against the pin, rebased onto develop `b8c533d42`:
+71 of 144, 49.3% (41.3–57.4), and develop alone on the same deals 71 of
+144, the same 25 deal pairs won both ways (12 and 13). The suite is
+unchanged: 225 of 243, the pin 202. `heuristic-noblockcurve` seats
+today's heuristic with the flat price.
 
 `heuristic-racefreekills` seats today's heuristic with the refusal off.
 Reports and decision logs stayed on the cloud machine.

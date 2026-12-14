@@ -307,6 +307,22 @@ const VariantNoOwnRemoval = "noownremoval"
 // NoOwnRemovalContestant is an arena name only.
 const NoOwnRemovalContestant = string(tiers.Heuristic) + "-" + VariantNoOwnRemoval
 
+// VariantNoTokenRemoval prices one-for-one removal at an opposing token
+// as at any other permanent, as before #6568 (Config.TokenRemovalShare
+// 1), seated as `heuristic-notokenremoval`.
+const VariantNoTokenRemoval = "notokenremoval"
+
+// NoTokenRemovalContestant is an arena name only.
+const NoTokenRemovalContestant = string(tiers.Heuristic) + "-" + VariantNoTokenRemoval
+
+// VariantNoBeneficialPicks prices a trigger's beneficial pick_target as
+// any other pick, as before #6572 (Config.PriceBeneficialPicks false),
+// seated as `heuristic-nobeneficialpicks`.
+const VariantNoBeneficialPicks = "nobeneficialpicks"
+
+// NoBeneficialPicksContestant is an arena name only.
+const NoBeneficialPicksContestant = string(tiers.Heuristic) + "-" + VariantNoBeneficialPicks
+
 // VariantNoStackRemoval reads only declared damage and exiles on the
 // stack as removal on removal (Config.PriceStackRemoval false), seated
 // as `heuristic-nostackremoval` (#3615).
@@ -428,6 +444,12 @@ const VariantNoPlayerChoices = "noplayerchoices"
 // NoPlayerChoicesContestant is an arena name only.
 const NoPlayerChoicesContestant = string(tiers.Heuristic) + "-" + VariantNoPlayerChoices
 
+// VariantNoBlockCurve is today's heuristic pricing a desperate block's saved damage at the flat DesperateDamage (Config.BlockLifeCurve false) (#6570), seated as `heuristic-noblockcurve`.
+const VariantNoBlockCurve = "noblockcurve"
+
+// NoBlockCurveContestant is an arena name only.
+const NoBlockCurveContestant = string(tiers.Heuristic) + "-" + VariantNoBlockCurve
+
 // VariantCantBlock turns on #4977's price of "can't block this turn" by
 // the attack it opens (Config.PriceCantBlock), which DefaultConfig leaves
 // off: there such a pick is priced as removal.
@@ -487,6 +509,7 @@ const PinnedContestant = pinned.Name
 // `heuristic-nountappicks` (#3615) is one too.
 // `heuristic-nothreatdamage` (#3615) is one too.
 // `heuristic-nocommanderfirst` (#3615) is one too.
+// `heuristic-noblockcurve` (#6570) is one too.
 // `heuristic-nostrikeorder` (#3615) is one too.
 // `heuristic-nogiftprice` (#3615) is one too.
 // `heuristic-racefreekills` (#6569) is one too.
@@ -555,6 +578,10 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoStackRemoval}, nil
 	case NoOwnRemovalContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoOwnRemoval}, nil
+	case NoTokenRemovalContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoTokenRemoval}, nil
+	case NoBeneficialPicksContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBeneficialPicks}, nil
 	case TutorWeight1Contestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantTutorWeight1}, nil
 	case NoDiscardSourcesContestant:
@@ -577,6 +604,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoThreatDamage}, nil
 	case NoCommanderFirstContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoCommanderFirst}, nil
+	case NoBlockCurveContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBlockCurve}, nil
 	case NoStrikeOrderContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoStrikeOrder}, nil
 	case NoGiftPriceContestant:
@@ -822,7 +851,7 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNoWastedTargets, VariantNoStackRemoval, VariantTutorWeight1, VariantNoThreatDamage:
 		return true
-	case VariantNoOwnRemoval:
+	case VariantNoOwnRemoval, VariantNoTokenRemoval, VariantNoBeneficialPicks:
 		return true
 	case VariantNoTaxBeforeMain:
 		return true
@@ -839,6 +868,8 @@ func knownVariant(v string) bool {
 	case VariantNoUntapPicks:
 		return true
 	case VariantNoCommanderFirst:
+		return true
+	case VariantNoBlockCurve:
 		return true
 	case VariantNoStrikeOrder:
 		return true
@@ -1472,6 +1503,14 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.PriceOwnRemoval = false
 		opt.Heuristic = &h
+	case VariantNoTokenRemoval:
+		h := heuristic.DefaultConfig()
+		h.TokenRemovalShare = 1
+		opt.Heuristic = &h
+	case VariantNoBeneficialPicks:
+		h := heuristic.DefaultConfig()
+		h.PriceBeneficialPicks = false
+		opt.Heuristic = &h
 	case VariantTutorWeight1:
 		h := heuristic.DefaultConfig()
 		h.TutorWeight = 1.00
@@ -1519,6 +1558,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoCommanderFirst:
 		h := heuristic.DefaultConfig()
 		h.CommanderFirstCastBonus = 0
+		opt.Heuristic = &h
+	case VariantNoBlockCurve:
+		h := heuristic.DefaultConfig()
+		h.BlockLifeCurve = false
 		opt.Heuristic = &h
 	case VariantNoStrikeOrder:
 		h := heuristic.DefaultConfig()
