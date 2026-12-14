@@ -1421,6 +1421,7 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantTutorWeight1:
 		h := heuristic.DefaultConfig()
 		h.TutorWeight = 1.00
+		opt.Heuristic = &h
 	case VariantNoDiscardSources:
 		h := heuristic.DefaultConfig()
 		h.DiscardBySources = false
@@ -1460,6 +1461,7 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoThreatDamage:
 		h := heuristic.DefaultConfig()
 		h.ThreatWeightedAttacks = false
+		opt.Heuristic = &h
 	case VariantNoCommanderFirst:
 		h := heuristic.DefaultConfig()
 		h.CommanderFirstCastBonus = 0
