@@ -814,7 +814,8 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		return entryAtTapped(entryAtX(castEntryFor(card, cp, t), cp.XValue, p.cfg.PriceXPumps), len(cp.TeamworkIDs))
 	}
 	targetV, targetsPriced := p.pricedTargetsHarm(st, targets, func(t targetRef) bool {
-		return castHarmful(card, cp, t)
+		// #6566: removal at its own permanent (own_removal.go).
+		return castHarmful(card, cp, t) || p.castRemovesOwn(st, card, cp, t)
 	}, castEntry, card, card)
 	// #3615: an indestructible permanent, or one picked twice, is not
 	// removed by the pick (wasted_targets.go).
@@ -987,6 +988,9 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	// #3402: and the permanent an exile-a-permanent additional cost
 	// gives up leaves the board as surely.
 	v -= p.sacrificeCost(st, cp.ExilePermanentIDs)
+	// #3615: a promised gift is what it gives its recipient
+	// (gift_price.go).
+	v -= p.giftCost(st, card, cp)
 	// #5247: a permanent returned to pay the cost comes back as a card in
 	// hand, so it costs part of what it is worth, and all of a token (CR
 	// 111.7) — the price an ability's returned source pays.

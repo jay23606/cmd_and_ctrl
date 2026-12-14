@@ -45,6 +45,7 @@ func TestParseContestant(t *testing.T) {
 		"heuristic-pinned":             {Tier: tiers.Heuristic, Variant: botarena.VariantPinned},
 		"heuristic-nowastedtargets":    {Tier: tiers.Heuristic, Variant: botarena.VariantNoWastedTargets},
 		"heuristic-nostackremoval":     {Tier: tiers.Heuristic, Variant: botarena.VariantNoStackRemoval},
+		"heuristic-noownremoval":       {Tier: tiers.Heuristic, Variant: botarena.VariantNoOwnRemoval},
 		"heuristic-tutorweight1":       {Tier: tiers.Heuristic, Variant: botarena.VariantTutorWeight1},
 		"heuristic-nountappicks":       {Tier: tiers.Heuristic, Variant: botarena.VariantNoUntapPicks},
 		"heuristic-nopiles":            {Tier: tiers.Heuristic, Variant: botarena.VariantNoPiles},
@@ -57,6 +58,9 @@ func TestParseContestant(t *testing.T) {
 		"heuristic-nothreatdamage":     {Tier: tiers.Heuristic, Variant: botarena.VariantNoThreatDamage},
 		"heuristic-nocommanderfirst":   {Tier: tiers.Heuristic, Variant: botarena.VariantNoCommanderFirst},
 		"heuristic-nostrikeorder":      {Tier: tiers.Heuristic, Variant: botarena.VariantNoStrikeOrder},
+		"heuristic-nogiftprice":        {Tier: tiers.Heuristic, Variant: botarena.VariantNoGiftPrice},
+		"heuristic-racefreekills":      {Tier: tiers.Heuristic, Variant: botarena.VariantRaceFreeKills},
+		"heuristic-noplayerchoices":    {Tier: tiers.Heuristic, Variant: botarena.VariantNoPlayerChoices},
 	} {
 		got, err := botarena.ParseContestant(in)
 		if err != nil {

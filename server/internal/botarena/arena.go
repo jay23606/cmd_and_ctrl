@@ -299,6 +299,14 @@ const VariantNoWastedTargets = "nowastedtargets"
 // NoWastedTargetsContestant is an arena name only.
 const NoWastedTargetsContestant = string(tiers.Heuristic) + "-" + VariantNoWastedTargets
 
+// VariantNoOwnRemoval prices a removal spell's pick of the seat's own
+// permanent at the flat OwnPermanentTarget, as before #6566
+// (Config.PriceOwnRemoval false), seated as `heuristic-noownremoval`.
+const VariantNoOwnRemoval = "noownremoval"
+
+// NoOwnRemovalContestant is an arena name only.
+const NoOwnRemovalContestant = string(tiers.Heuristic) + "-" + VariantNoOwnRemoval
+
 // VariantNoStackRemoval reads only declared damage and exiles on the
 // stack as removal on removal (Config.PriceStackRemoval false), seated
 // as `heuristic-nostackremoval` (#3615).
@@ -397,6 +405,29 @@ const VariantNoStrikeOrder = "nostrikeorder"
 // NoStrikeOrderContestant is an arena name only.
 const NoStrikeOrderContestant = string(tiers.Heuristic) + "-" + VariantNoStrikeOrder
 
+// VariantNoGiftPrice disables only #3615's price of a promised gift by
+// what it gives its recipient (Config.PriceGifts false), seated as
+// `heuristic-nogiftprice`.
+const VariantNoGiftPrice = "nogiftprice"
+
+// NoGiftPriceContestant is an arena name only.
+const NoGiftPriceContestant = string(tiers.Heuristic) + "-" + VariantNoGiftPrice
+
+// VariantRaceFreeKills is today's heuristic with the race's refusal of a swing that hands the defender a free kill off (Config.RaceRefusesFreeKills false) (#6569), seated as `heuristic-racefreekills`.
+const VariantRaceFreeKills = "racefreekills"
+
+// RaceFreeKillsContestant is an arena name only.
+const RaceFreeKillsContestant = string(tiers.Heuristic) + "-" + VariantRaceFreeKills
+
+// VariantNoPlayerChoices disables only #3615's answer to a "choose a
+// player / an opponent" by what it does to the seat chosen
+// (Config.PricePlayerChoices false), seated as
+// `heuristic-noplayerchoices`.
+const VariantNoPlayerChoices = "noplayerchoices"
+
+// NoPlayerChoicesContestant is an arena name only.
+const NoPlayerChoicesContestant = string(tiers.Heuristic) + "-" + VariantNoPlayerChoices
+
 // VariantCantBlock turns on #4977's price of "can't block this turn" by
 // the attack it opens (Config.PriceCantBlock), which DefaultConfig leaves
 // off: there such a pick is priced as removal.
@@ -457,6 +488,9 @@ const PinnedContestant = pinned.Name
 // `heuristic-nothreatdamage` (#3615) is one too.
 // `heuristic-nocommanderfirst` (#3615) is one too.
 // `heuristic-nostrikeorder` (#3615) is one too.
+// `heuristic-nogiftprice` (#3615) is one too.
+// `heuristic-racefreekills` (#6569) is one too.
+// `heuristic-noplayerchoices` (#3615) is one too.
 func ParseContestant(s string) (SeatSpec, error) {
 	switch s {
 	case PinnedContestant:
@@ -519,6 +553,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoWastedTargets}, nil
 	case NoStackRemovalContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoStackRemoval}, nil
+	case NoOwnRemovalContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoOwnRemoval}, nil
 	case TutorWeight1Contestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantTutorWeight1}, nil
 	case NoDiscardSourcesContestant:
@@ -543,6 +579,12 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoCommanderFirst}, nil
 	case NoStrikeOrderContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoStrikeOrder}, nil
+	case NoGiftPriceContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoGiftPrice}, nil
+	case RaceFreeKillsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantRaceFreeKills}, nil
+	case NoPlayerChoicesContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoPlayerChoices}, nil
 	case NoResolutionManaContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoResolutionMana}, nil
 	case NoHasteTapContestant:
@@ -780,6 +822,8 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNoWastedTargets, VariantNoStackRemoval, VariantTutorWeight1, VariantNoThreatDamage:
 		return true
+	case VariantNoOwnRemoval:
+		return true
 	case VariantNoTaxBeforeMain:
 		return true
 	case VariantNoChoicePicks:
@@ -797,6 +841,12 @@ func knownVariant(v string) bool {
 	case VariantNoCommanderFirst:
 		return true
 	case VariantNoStrikeOrder:
+		return true
+	case VariantNoGiftPrice:
+		return true
+	case VariantRaceFreeKills:
+		return true
+	case VariantNoPlayerChoices:
 		return true
 	}
 	return false
@@ -1418,6 +1468,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.PriceStackRemoval = false
 		opt.Heuristic = &h
+	case VariantNoOwnRemoval:
+		h := heuristic.DefaultConfig()
+		h.PriceOwnRemoval = false
+		opt.Heuristic = &h
 	case VariantTutorWeight1:
 		h := heuristic.DefaultConfig()
 		h.TutorWeight = 1.00
@@ -1469,6 +1523,18 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoStrikeOrder:
 		h := heuristic.DefaultConfig()
 		h.AttackStrikeOrder = false
+		opt.Heuristic = &h
+	case VariantNoGiftPrice:
+		h := heuristic.DefaultConfig()
+		h.PriceGifts = false
+		opt.Heuristic = &h
+	case VariantRaceFreeKills:
+		h := heuristic.DefaultConfig()
+		h.RaceRefusesFreeKills = false
+		opt.Heuristic = &h
+	case VariantNoPlayerChoices:
+		h := heuristic.DefaultConfig()
+		h.PricePlayerChoices = false
 		opt.Heuristic = &h
 	}
 	if spec.Tier.NeedsModel() && spec.Deck != "" {

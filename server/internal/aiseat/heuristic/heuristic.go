@@ -661,6 +661,14 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-nowastedtargets`.
 	PriceWastedTargets bool
+	// PriceOwnRemoval prices a pick of the bot's own permanent by a spell
+	// that declares it removes ("remove" in its answers) and nothing that
+	// helps (protect, survive, pump) at what losing the permanent costs,
+	// not at the flat OwnPermanentTarget (own_removal.go, #6566): Go for
+	// the Throat at its own Consecrated Sphinx when no opponent had a
+	// creature. On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noownremoval`.
+	PriceOwnRemoval bool
 	// PriceStackRemoval extends PriceStackDoom to undeclared removal: a
 	// pending instant or sorcery that declares it removes
 	// (AnswerRemove) and declares nothing else for its pick takes that
@@ -707,6 +715,21 @@ type Config struct {
 	// tax it could pay was paid. On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-notaxbeforemain`.
 	PriceTaxBeforeMain bool
+	// PriceGifts charges a cast that promises a gift (CR 702.174) what
+	// the gift gives its recipient, so the bot promises one only when
+	// the promise buys more, and gives it to the opponent it helps least
+	// (gift_price.go, #3615). Off, a gift was free and went to the first
+	// opponent listed. On in DefaultConfig; off in BaselineConfig and the
+	// arena's `heuristic-nogiftprice`.
+	PriceGifts bool
+	// PricePlayerChoices answers a "choose a player / an opponent" whose
+	// card says what it does to the seat chosen (control_purpose): a
+	// harm goes to the opponent closest to winning, a benefit to the bot
+	// or the opponent furthest from it (choose_player.go, #3615). Off,
+	// every seat scored the same and the first offered was chosen. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noplayerchoices`.
+	PricePlayerChoices bool
 	// DiscardBySources prices a land the bot might discard (the cleanup
 	// discard, a loot, a rummage) by its mana sources, tapped or not,
 	// rather than its untapped mana (card_choices.go, #3615): tapped out
@@ -1005,6 +1028,13 @@ type Config struct {
 	// cannot avoid (the least of what it takes blocking to survive and
 	// what gets past its free blocks), then the smallest.
 	RaceEndsSoonest bool
+	// RaceRefusesFreeKills turns down a two-turn race or attrition
+	// swing that does not kill now and sends a new attacker into a block
+	// that kills it for free (givesFreeKill, #6569): the
+	// attacker deals nothing and is lost, and the ordinary attack price
+	// decides instead. On in DefaultConfig; off in BaselineConfig and the
+	// arena's `heuristic-racefreekills`.
+	RaceRefusesFreeKills bool
 	// FreeTrampleOverflow lets a trampler's overflow past a free block
 	// through in the race's free answer (#2400, CR 702.19b): a
 	// commander chumping a Wurm still lets the Wurm's power less the
@@ -1256,6 +1286,8 @@ func DefaultConfig() Config {
 		PriceAttackerSweeps: true,
 		// #3615: no removal at what it cannot remove.
 		PriceWastedTargets: true,
+		// #6566: no removal at its own permanent.
+		PriceOwnRemoval: true,
 		// #3615: undeclared removal on the stack counts.
 		PriceStackRemoval: true,
 		// #3615: Peregrine Drake untaps the bot's own lands.
@@ -1270,6 +1302,11 @@ func DefaultConfig() Config {
 		ScryBySources: true,
 		// #3615: Smothering Tithe is not paid out of this turn's casts.
 		PriceTaxBeforeMain: true,
+		// #3615: a promised gift costs what it gives, and goes to the
+		// opponent it helps least.
+		PriceGifts: true,
+		// #3615: a harm goes to the leader, a benefit to the weakest.
+		PricePlayerChoices: true,
 		// #3615: a dead extra land is discarded before a spell.
 		DiscardBySources: true,
 		// #3615: damage at the leader is worth more than at the weakest.
@@ -1331,6 +1368,8 @@ func DefaultConfig() Config {
 		GangAwareAttacks:   true,
 		PriceOutnumberLoss: true,
 		RaceEndsSoonest:    true,
+		// #6569: no race swing hands the defender a free kill.
+		RaceRefusesFreeKills: true,
 		// #2400: trample overflow and the recast chump measured no
 		// better under RaceEndsSoonest, so they stay off.
 		FreeCommanderNeedsTax: true,
@@ -1480,6 +1519,7 @@ func BaselineConfig() Config {
 	// #2400: the race and the attrition horizon sent the smallest swing
 	// that qualifies, and counted the free answer the #2310 way.
 	c.RaceEndsSoonest = false
+	c.RaceRefusesFreeKills = false
 	c.FreeTrampleOverflow = false
 	c.FreeCommanderNeedsTax = false
 	c.RecastChumpForNext = false
@@ -1543,6 +1583,7 @@ func BaselineConfig() Config {
 	c.PriceCounterRelevance = false
 	c.PriceAttackerSweeps = false
 	c.PriceWastedTargets = false
+	c.PriceOwnRemoval = false
 	c.PriceStackRemoval = false
 	c.PriceUntapPicks = false
 	c.PricePiles = false
@@ -1550,6 +1591,8 @@ func BaselineConfig() Config {
 	c.PriceSacrificeLoss = false
 	c.ScryBySources = false
 	c.PriceTaxBeforeMain = false
+	c.PriceGifts = false
+	c.PricePlayerChoices = false
 	c.DiscardBySources = false
 	c.ThreatWeightedAttacks = false
 	c.AttackStrikeOrder = false

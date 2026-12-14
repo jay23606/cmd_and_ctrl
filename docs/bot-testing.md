@@ -1539,8 +1539,8 @@ A red night replays exactly with the same command on the tested commit.
 Re-pinning (above) resets the series: say so in the PR that re-pins.
 
 **The strength suite.** `server/internal/aiseat/suite/testdata/strength/`
-holds 240 positions: 161 mined from the decision logs of 32 curated-deck
-games (#3615), 67 from 84 more (#6572, below), 8 hand-labelled (#3615) and 4 from the combat pass (#3615, below), each a window where one answer is right by a rule nobody at the
+holds 243 positions: 161 mined from the decision logs of 32 curated-deck
+games (#3615), 67 from 84 more (#6572, below), 8 hand-labelled (#3615), 4 from the combat pass (#3615, below) and 3 hand-built for the choices pass's second round (#3615, below), each a window where one answer is right by a rule nobody at the
 table would argue with: block or die; block a commander's 21st point of
 damage; swing for a kill that no block can stop; don't chump-block at
 high life; don't attack into a free kill; never remove your own
@@ -1557,7 +1557,10 @@ discard the dead extra land at seven or more lands, not a spell. Eight
 more, hand-labelled from the pending-choice pass's logs (#3615), pin
 Fact or Fiction's split and pick, a free untap of the bot's own lands,
 and an edict that keeps the commander; all eight are gated on
-`heuristic`. Each position's first tag is its area (`combat`,
+`heuristic`. The second round adds three constructed boards, gated too: a
+gift goes to the opponent with no board, not the leader; a "choose an
+opponent" for a harm goes to the leader, and one for a benefit to the
+opponent with no board. Each position's first tag is its area (`combat`,
 `targeting`, `mana`, `multiplayer`, `choice`), and its note is the
 one-line why. They are stored gzipped (`*.json.gz`, which `suite.Load`
 reads) because each frozen board is mostly a face-down library.
@@ -1706,6 +1709,32 @@ two creatures on turn 6 with the caster's board empty; and a commander's
 removal price is capped at its tax and a turn of its power, so Swords to
 Plowshares went at Courser of Kruphix over a 4/4 voltron Aurelia.
 Reports and decision logs stayed on the cloud machine.
+
+## Spell and target choice, round 2 (#6566, #6568, S75)
+
+The second targeting pass took the strength suite's removal misses one
+at a time. Each change is a `Config` switch with an arena name that
+turns it off alone, and each was measured head to head: two seats with
+the change against two without, `boteval arena --rotate --lockstep
+--block-grace 0`, turn budget 60, on the nightly's three curated tables
+(A, B and C as in the sections above), every deal played in both seat
+orders. The Scryfall dump is from `work/s82-cards`, its 35
+`reversible_card` printings flattened to their front face. Intervals
+are Wilson 95% over decided games (one winner a game, null 50%).
+
+| Change | Seeds per table | Games | Won with / without | Strength suite |
+|---|---|---:|---|---|
+| `PriceOwnRemoval` (#6566, kept) | 2000–2023 | 144 | 71 / 73: 49.3% (41.3–57.4) | own-removal misses 3 → 0; 214 → 217 of 236 |
+
+**Removal at its own permanent (#6566).** With no opposing creature on
+the table, Go for the Throat's only picks were the bot's own creatures,
+each priced at the flat `OwnPermanentTarget`, so it destroyed its own
+Consecrated Sphinx and its own 42/42 Miirym, and Despark exiled its own
+Sorin. Such a pick is now priced at what losing the permanent costs
+(`own_removal.go`). The game result does not move, as expected for 3 of
+270 removal windows; the change removes a waste you can count at no
+measurable cost, the bar the earlier passes used. `heuristic-noownremoval`
+seats today's heuristic with it off.
 
 ## Pending-choice answers in four-player games (#3615, S75)
 
@@ -2096,6 +2125,120 @@ of 144, 47.2% (39.2–55.3), and develop with the fifth pass alone 69 of
 
 `heuristic-nocommanderfirst` seats today's heuristic with the first-cast
 bonus off. Reports and decision logs stayed on the cloud machine.
+
+## Pending choices and politics, round 2 (#3615, S75)
+
+A second pass over the pending-choice answers and the political choices
+(votes, gifts, goad, "choose an opponent", "target opponent"). The
+dump, the tables and the arena settings are the first pass's.
+
+**What was left.** #6577's audit was re-run on develop `d143c7423`:
+12 baseline games, seeds 1000–1003 on each table, all four seats on the
+heuristic, decision logs in `all` mode. It grouped every choice window
+with two or more answers by kind and by the reason the bot gave. Only
+two windows still fell through to "unrecognised choice": Tireless
+Provisioner's Food or Treasure, and the opponent who separates Fact or
+Fiction's piles. Neither has a wrong answer worth a rule. Arcane
+Bombardment's six "don't cast" windows were each a free Counterspell
+whose only target was the bot's own spell, so declining was right.
+Every strength-suite position in the choice and multiplayer areas
+already passed (65/65 and 19/19), and #6567's two Sai edicts were
+fixed by #6577 (pinned in #6581).
+
+Two political choices have no rule at all, and neither comes up in the
+curated decks, so the audit could not see them:
+
+- **Gifts** (CR 702.174). Nothing priced the promise or its recipient.
+- **"Choose a player / an opponent"**. Every seat scored the same.
+
+**Gifts** (`Config.PriceGifts`, `gift_price.go`). A cast that promises
+a gift is charged what the gift gives its recipient, through
+`giftsValue`, the price of a card or token an opponent's tax gives
+them. Before, a gift was free: Wear Down promised its gift whenever the
+second target scored anything, and gave the card to the first opponent
+listed, here the leader with three Dragons.
+
+Head to head, `heuristic` against `heuristic-nogiftprice`, two seats
+each, both seat orders on all three tables, seeds 2000–2023 (144
+games): 72 / 72 of 288 seat-games, 25.0% (20.4–30.3) each. All 72
+deal pairs mirrored exactly, the same number of turns with the winner
+swapping with the seating, because no curated deck holds a gift card.
+So the change costs nothing where it does not apply. The
+`gift-weakest-wear-down-s0` position (a constructed four-seat board
+with the real Wear Down and the real enumerator) passes, and the pinned
+heuristic misses it. Strength suite on this branch: 219 of 241 today against 202 for the pin (218 without the new position).
+
+**Choosing a player** (`Config.PricePlayerChoices`,
+`choose_player.go`). `effects.ChoosePlayer` takes a `Purpose`, harm or
+benefit, carried on the prompt as `control_purpose` (ADR 0102's field).
+Twenty-one cards whose clause clearly harms or helps the chosen seat
+declare one. The heuristic then picks:
+
+- for a harm, the opponent the threat model reads as closest to
+  winning, never itself;
+- for a benefit, itself when the card offers it, otherwise the
+  opponent furthest from winning.
+
+Before, it took the enumerator's first seat, the one with the most
+life. Head to head, `heuristic` against `heuristic-noplayerchoices`,
+the same 144 games: 72 / 72 of 288 seat-games, 25.0% (20.4–30.3) each.
+All 72 deal pairs mirrored, because no curated deck holds one of the
+twenty-one cards. The `choose-player-harm-s0` and
+`choose-player-benefit-s0` positions (the real engine prompt, the
+enumerator and the seat's view) pass; the pinned heuristic misses
+both.
+
+The round-2 decision logs and reports stayed on the cloud machine.
+
+## Defence in four-player games (#6570, S75)
+
+A pass on blocks and on what an attacking seat leaves home, run beside
+the combat pass (#6579, attack pricing). The dump and the three tables
+are the second pass's. All runs: develop `d143c7423` (before #6579 and
+#6584 merged), four seats,
+`--rotate --lockstep`, turn budget 60, 2026-12-14 UTC.
+
+**How seats die.** I reconstructed every elimination in 36 logged
+games (seeds 1000–1011 on each table, all four seats `heuristic`) from
+the decision logs' game log and boards: 70 deaths, 11 of them
+noncombat (drains, Kokusho, Syr Konrad). For each of the 59 combat
+deaths I matched the swing that killed the seat against its blockers,
+once with what it had untapped and once with the creatures it had
+attacked with on its own turn before kept home as well:
+
+| What the seat had against the killing swing | Deaths |
+|---|---:|
+| no creature at all (most had never had more than one; two lost their board to a wipe or removal between turns) | 10 |
+| creatures, but no set of blocks survives, even with its attackers home | 28 |
+| a set of blocks that survives only if its last attackers had stayed home | 16 |
+| a set of blocks that survives with what it had | 5 |
+
+Of the last five, one was a real misblock (below); the others died to
+an unblockable grant (Rogue's Passage) or to life loss after combat
+that the count does not see. The bot never declined a block that would
+have saved it. The 16 are the crack-back: by deck, izzet-spellslinger
+4, orzhov-aristocrats 2, simic-ramp 2, gruul-counters 2, boros-voltron
+2, and one each for mono-red-aggro, mono-black-aristocrats,
+wubrg-dragons and mono-blue-artifacts. In most of them the board that
+killed the seat was bigger on the turn it died than on the turn it
+attacked: a haste creature, an anthem or a token maker arrived in
+between.
+
+**Measurement.** Each change ran head to head against the same build
+with it off (`boteval strength --baseline <variant>`): two chairs each,
+every deal played in both seatings, chairs rotating, seeds 2000–2023 on
+each table, 144 games. Intervals are Wilson 95% over decided games.
+
+| Change | Games | Wins on / off | Direct measure |
+|---|---:|---|---|
+| `RaceRefusesFreeKills` (kept, #6569) | 144 | 71 / 73: 49.3% (41.3–57.4) | The strength position `bad-attack-392ede8a-2554-s3` now passes. Replayed over the 1,720 attack windows of the 36 logged games, it changes none. A first version that refused every free kill changed 18 (12 turns) and broke the #2310 and #2400 race tests: there the attacker the free block eats is what lets the rest connect, so the refusal now asks whether the swing without it connects for as much now. |
+
+`boteval strength --seeds 24` against the pin (`7f9090ce8`) with the
+refusal on: 69 of 144, 47.9% (39.9–56.0), as develop's last measured 69;
+the suite 215 of 236, the pin 202.
+
+`heuristic-racefreekills` seats today's heuristic with the refusal off.
+Reports and decision logs stayed on the cloud machine.
 
 ## Test knobs
 
