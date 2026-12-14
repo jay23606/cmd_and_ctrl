@@ -444,6 +444,14 @@ const VariantRaceSpendsFree = "racespendsfree"
 // RaceSpendsFreeContestant is an arena name only.
 const RaceSpendsFreeContestant = string(tiers.Heuristic) + "-" + VariantRaceSpendsFree
 
+// VariantPumpsEarly is today's heuristic pricing a team pump before
+// blocks as #4320 did (Config.HoldTeamPumps false) (#6598), seated as
+// `heuristic-pumpsearly`.
+const VariantPumpsEarly = "pumpsearly"
+
+// PumpsEarlyContestant is an arena name only.
+const PumpsEarlyContestant = string(tiers.Heuristic) + "-" + VariantPumpsEarly
+
 // VariantNoPlayerChoices disables only #3615's answer to a "choose a
 // player / an opponent" by what it does to the seat chosen
 // (Config.PricePlayerChoices false), seated as
@@ -533,6 +541,7 @@ const PinnedContestant = pinned.Name
 // `heuristic-nogiftprice` (#3615) is one too.
 // `heuristic-racefreekills` (#6569) is one too.
 // `heuristic-racespendsfree` (#6597) is one too.
+// `heuristic-pumpsearly` (#6598) is one too.
 // `heuristic-noplayerchoices` (#3615) is one too.
 // `heuristic-nodrawcount` (#6593) is one too.
 func ParseContestant(s string) (SeatSpec, error) {
@@ -635,6 +644,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantRaceFreeKills}, nil
 	case RaceSpendsFreeContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantRaceSpendsFree}, nil
+	case PumpsEarlyContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantPumpsEarly}, nil
 	case NoPlayerChoicesContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoPlayerChoices}, nil
 	case NoDrawCountContestant:
@@ -903,6 +914,8 @@ func knownVariant(v string) bool {
 	case VariantRaceFreeKills:
 		return true
 	case VariantRaceSpendsFree:
+		return true
+	case VariantPumpsEarly:
 		return true
 	case VariantNoPlayerChoices:
 		return true
@@ -1607,6 +1620,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantRaceSpendsFree:
 		h := heuristic.DefaultConfig()
 		h.RaceSparesFreeKills = false
+		opt.Heuristic = &h
+	case VariantPumpsEarly:
+		h := heuristic.DefaultConfig()
+		h.HoldTeamPumps = false
 		opt.Heuristic = &h
 	case VariantNoPlayerChoices:
 		h := heuristic.DefaultConfig()
