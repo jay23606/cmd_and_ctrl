@@ -7170,7 +7170,36 @@ func ViewOfGameFor(g *game.Game, viewerID string) GameView {
 // needs in one consistent pass. Safe to call from any goroutine.
 func ViewOfGame(g *game.Game) GameView {
 	var view GameView
-	g.ReadSnapshot(func() {
+	g.ReadSnapshot(func() { view = viewOfGameLocked(g) })
+	return view
+}
+
+// ViewOfGameSince is ViewOfGame for a caller that keeps the last view it
+// built (#3615): have says it has one, built at write generation gen of
+// this same game. When g has not been written since, and its view does
+// not read the wall clock (game.ViewTimeDependentLocked), nothing is
+// built and built is false: the kept view is still this instant's.
+// Otherwise view is a fresh build. cur is the generation view describes.
+//
+// A kept view is shared by everyone it is handed to, which is safe only
+// because a GameView is read-only once built (see StampHostOnLog, which
+// copies before it writes, and FilterViewFor, which builds new zones).
+func ViewOfGameSince(g *game.Game, gen uint64, have bool) (view GameView, cur uint64, built bool) {
+	g.ReadSnapshotGen(func(now uint64) {
+		cur = now
+		if have && now == gen && !g.ViewTimeDependentLocked() {
+			return
+		}
+		view, built = viewOfGameLocked(g), true
+	})
+	return view, cur, built
+}
+
+// viewOfGameLocked is ViewOfGame's projection. Caller holds g's read lock
+// with the layers current (Game.ReadSnapshot).
+func viewOfGameLocked(g *game.Game) GameView {
+	var view GameView
+	func() {
 		// #3823: one memo of the seat IDs' strings for every card of
 		// the frame, whose owner, controller and knowers are all seats.
 		ids := newIDStrings(g.Seats)
@@ -7314,7 +7343,7 @@ func ViewOfGame(g *game.Game) GameView {
 		if g.State != game.StateBetweenGames {
 			view.Outcome = viewOfOutcome(g.Outcome, &view)
 		}
-	})
+	}()
 	return view
 }
 
@@ -13780,7 +13809,16 @@ func FilterViewFor(v GameView, viewerID string) GameView {
 		// Hand + library still get their wholesale-hide (S04
 		// zone-default heuristic) for opponents, but the per-card
 		// pass below covers all visible zones uniformly.
-		out.Library = applyCastStampsFor(redactZone(p.Library, isKnower), viewerID, playingFor...)
+		//
+		// #3615: another seat's library leaves this function holding
+		// its top card at most (the block at the end of this loop), so
+		// only that card is redacted and stamped. Redacting all of it to
+		// keep one was a sixth of a bot game's allocation.
+		if p.ID == "" || p.ID != viewerID {
+			out.Library = applyCastStampsFor(redactZone(libraryTopOnly(p.Library), isKnower), viewerID, playingFor...)
+		} else {
+			out.Library = applyCastStampsFor(redactZone(p.Library, isKnower), viewerID, playingFor...)
+		}
 		// S82 GAP12: the owner's library cards with rows of their own.
 		out.LibraryAbilities = libraryAbilitiesFor(p.LibraryAbilities, p.ID, viewerID, playingFor)
 		// #1166: and the hand, for the reason the graveyard is
@@ -15022,6 +15060,16 @@ func hideZoneContents(z ZoneView) ZoneView {
 	}
 }
 
+// libraryTopOnly is z with its cards cut to the last one, the top of a
+// library, which is all keepKnownTopInLibraryZone ever keeps (#3615).
+// Count is z's own. The slice is z's, so it is only read.
+func libraryTopOnly(z ZoneView) ZoneView {
+	if n := len(z.Cards); n > 1 {
+		z.Cards = z.Cards[n-1:]
+	}
+	return z
+}
+
 // keepKnownTopInLibraryZone hides an opponent's library except for
 // its top card, and even that only when the viewer is a knower of it
 // (CR 401.5's "play with the top card of your library revealed").
@@ -15983,6 +16031,14 @@ func viewOfActivatedAbilities(g *game.Game, c game.Card, caster uuid.UUID, zone 
 	if len(raw) == 0 {
 		return nil
 	}
+	return viewOfActivatedAbilityRows(g, c, raw, origins, caster, zone, restricted)
+}
+
+// viewOfActivatedAbilityRows is viewOfActivatedAbilities for a card that
+// has rows. It is a function of its own so that the heap copy `&c` below
+// costs (the source of each row's target clauses) is paid only by a card
+// with an ability to show, not by every card the view walks (#3615).
+func viewOfActivatedAbilityRows(g *game.Game, c game.Card, raw []game.ActivatedAbilityShape, origins game.AbilityOrigins, caster uuid.UUID, zone game.ZoneKind, restricted bool) []ActivatedAbilityView {
 	// #662: every target clause below is chosen BY this object — the
 	// permanent, or since #660 the hand card whose cycling ability
 	// this is — so the protection check has the source it needs.

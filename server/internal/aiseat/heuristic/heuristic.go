@@ -121,6 +121,14 @@ type Config struct {
 	// CommanderBonus is the extra value of casting the commander:
 	// it is the deck's best card and it comes back when it dies.
 	CommanderBonus float64
+	// CommanderFirstCastBonus is added to CommanderBonus while the
+	// bot's commander has never been cast (#3615, fuel.go). In the
+	// curated-deck baseline the commander went uncast in a fifth of
+	// seat-games and waited a turn or more in another third, outbid
+	// every main phase by cheaper cards. A recast pays tax and keeps
+	// CommanderBonus alone. Zero (the arena's
+	// `heuristic-nocommanderfirst`) prices a first cast like a recast.
+	CommanderFirstCastBonus float64
 	// ActivateBase is the flat value of using an activated ability.
 	ActivateBase float64
 
@@ -255,6 +263,11 @@ type Config struct {
 	NetRemoval bool
 	// TutorWeight is a card searched out to hand or the top of the
 	// library, in cards drawn: above one, because the bot picks it.
+	// 1.50 since #3615's pass 5: at 1.00 a tutor was worth exactly the
+	// card it costs, Diabolic Tutor priced at +0.10 and was cast in none
+	// of the six curated-deck seat-games it was offered in, and Dig
+	// Through Time priced at nothing. The arena's
+	// `heuristic-tutorweight1` seats the old 1.00.
 	TutorWeight float64
 	// SelfMillWeight is a card searched out into the graveyard (Entomb),
 	// in cards drawn: below one, because only a graveyard plan the
@@ -625,6 +638,98 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-nolethaltrim`.
 	TrimLethalPush bool
+	// PriceCounterRelevance prices countering an opponent's spell at
+	// nothing when a counter from another seat already targets it, or
+	// when its every target belongs to a seat that is neither the bot
+	// nor its caster (counter_relevance.go, #3615): Mana Drain and then
+	// Counterspell on one Anguished Unmaking at a third seat's creature.
+	// On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nocounterrelevance`.
+	PriceCounterRelevance bool
+	// PriceAttackerSweeps reads an "attacking creatures" sweep
+	// (Aetherize) as the creatures attacking now, which is none outside
+	// combat (#3615). Off, the arena's `heuristic-noattackersweeps`, it
+	// is read as the catalog declared it before: every opposing
+	// creature, partially, so the bot cast Aetherize in its own main
+	// phase. On in DefaultConfig; off in BaselineConfig.
+	PriceAttackerSweeps bool
+	// PriceWastedTargets prices an instant's or a sorcery's pick of an
+	// indestructible opposing permanent at a quarter of its removal
+	// price, and a second pick of the same opposing permanent or spell
+	// at nothing (wasted_targets.go, #3615): Krosan Grip at Purphoros,
+	// and Mystic Confluence returning one creature three times. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nowastedtargets`.
+	PriceWastedTargets bool
+	// PriceStackRemoval extends PriceStackDoom to undeclared removal: a
+	// pending instant or sorcery that declares it removes
+	// (AnswerRemove) and declares nothing else for its pick takes that
+	// permanent (stack_doom.go, #3615), so the bot adds no Doom Blade
+	// to its own Anguished Unmaking. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-nostackremoval`.
+	PriceStackRemoval bool
+	// PriceUntapPicks prices a free untap pick ("untap up to five
+	// lands", Peregrine Drake) by the lands it untaps: the bot's own are
+	// worth taking, another seat's are not (untap_pick.go, #3615).
+	// Before, the prompt kept the enumerator's first answer, "choose
+	// nothing". On in DefaultConfig; off in BaselineConfig and the
+	// arena's `heuristic-nountappicks`.
+	PriceUntapPicks bool
+	// PricePiles prices a pile split and the pick of a pile (Fact or
+	// Fiction) by what the piles' cards are worth to who gets them
+	// (piles.go, #3615). Before, both prompts kept the enumerator's first
+	// answer: an opponent split five cards into nothing and five, and
+	// the caster took the empty pile. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-nopiles`.
+	PricePiles bool
+	// PriceSurveil prices a surveil as a scry into the graveyard
+	// (surveil.go, #3615). Before, it had no rule and kept every card on
+	// top. On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nosurveil`.
+	PriceSurveil bool
+	// PriceSacrificeLoss prices a permanent the bot must sacrifice by
+	// what losing it for good costs: no discount for being tapped or
+	// summoning sick this turn, a card more than a token, and its own
+	// commander's recast (sacrifice_loss.go, #3615). Off, it is the board
+	// value, and the bot gave up a commander or a creature it had just
+	// cast to keep a token. On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-nosacrificeloss`.
+	PriceSacrificeLoss bool
+	// ScryBySources prices a card a scry or a surveil leaves on top by
+	// the bot's mana sources, tapped or not, rather than its untapped
+	// mana (scry_value.go, #3615): a scry after tapping out bottomed
+	// two-mana removal and kept every land. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-noscrysources`.
+	ScryBySources bool
+	// PriceTaxBeforeMain weighs an opponent's mana tax asked in the bot's
+	// own upkeep or draw step (Smothering Tithe) against the casts the
+	// mana buys this turn (tax_before_main.go, #3615). Off, every such
+	// tax it could pay was paid. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-notaxbeforemain`.
+	PriceTaxBeforeMain bool
+	// DiscardBySources prices a land the bot might discard (the cleanup
+	// discard, a loot, a rummage) by its mana sources, tapped or not,
+	// rather than its untapped mana (card_choices.go, #3615): tapped out
+	// at the end of its turn, it discarded Swan Song to keep a 25th land.
+	// On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nodiscardsources`.
+	DiscardBySources bool
+	// ThreatWeightedAttacks prices an ordinary attack's damage by the
+	// defender's part of the opponents' total threat (table_threat.go,
+	// #3615): a point at the leader is worth up to 1.5 of the flat
+	// DamageToOpponent, a point at a seat that threatens nobody as
+	// little as half, so free damage at the weakest board no longer
+	// outbids pressure on the seat running away with the game. A kill
+	// is not scaled. On in DefaultConfig; off in BaselineConfig and the
+	// arena's `heuristic-nothreatdamage`.
+	ThreatWeightedAttacks bool
+	// AttackStrikeOrder reads each blocker an attack could meet the way
+	// combat damage is dealt, first strike, double strike and deathtouch
+	// included (strike_order.go, #3615), where attackValue read power
+	// against toughness as though both struck at once. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nostrikeorder`.
+	AttackStrikeOrder bool
 	// PriceResolutionMana prices an activation of a row of the bot's own
 	// that declares the mana it adds on one numbered resolution this turn
 	// (Purpose.ResolutionMana, #4980, resolution_mana.go): Soulbright
@@ -1037,9 +1142,11 @@ func DefaultConfig() Config {
 		LandValue:      8.00,
 		SpellPerMana:   0.60,
 		CommanderBonus: 1.50,
-		ActivateBase:   0.50,
-		RampPerMana:    1.00,
-		RampWantCap:    7,
+		// #3615: the first cast is worth more than a recast.
+		CommanderFirstCastBonus: 1.50,
+		ActivateBase:            0.50,
+		RampPerMana:             1.00,
+		RampWantCap:             7,
 		// #5084: the curve for a self-sacrificing land search stays off
 		// (it won no more in the arena); two turns' lead when it is on.
 		RampCurveLead: 2,
@@ -1053,7 +1160,7 @@ func DefaultConfig() Config {
 		DamageByLethality:   true,
 		DamageChip:          0.00,
 		NetRemoval:          true,
-		TutorWeight:         1.00,
+		TutorWeight:         1.50,
 		SelfMillWeight:      0.50,
 		DiscardWeight:       0.60,
 		TokenWeight:         0.50,
@@ -1143,6 +1250,32 @@ func DefaultConfig() Config {
 		PriceUtilityBodies: true,
 		// #3615: one all-in kill at a time, and no overkill.
 		TrimLethalPush: true,
+		// #3615: no counter for a spell that spares the bot.
+		PriceCounterRelevance: true,
+		// #3615: Aetherize answers an attack, not a board.
+		PriceAttackerSweeps: true,
+		// #3615: no removal at what it cannot remove.
+		PriceWastedTargets: true,
+		// #3615: undeclared removal on the stack counts.
+		PriceStackRemoval: true,
+		// #3615: Peregrine Drake untaps the bot's own lands.
+		PriceUntapPicks: true,
+		// #3615: Fact or Fiction's piles, split and picked.
+		PricePiles: true,
+		// #3615: a surveil bins what a scry would bottom.
+		PriceSurveil: true,
+		// #3615: a sacrifice gives up the token, not the commander.
+		PriceSacrificeLoss: true,
+		// #3615: a scry reads the mana the bot will have when it draws.
+		ScryBySources: true,
+		// #3615: Smothering Tithe is not paid out of this turn's casts.
+		PriceTaxBeforeMain: true,
+		// #3615: a dead extra land is discarded before a spell.
+		DiscardBySources: true,
+		// #3615: damage at the leader is worth more than at the weakest.
+		ThreatWeightedAttacks: true,
+		// #3615: an attack meets its blockers in damage-step order.
+		AttackStrikeOrder: true,
 		// #4980: Soulbright Seeker's third resolution, priced by the
 		// mana it returns when the hand can spend it.
 		PriceResolutionMana: true,
@@ -1249,6 +1382,7 @@ func DefaultConfig() Config {
 func BaselineConfig() Config {
 	c := DefaultConfig()
 	c.OrderLandDrops = false
+	c.CommanderFirstCastBonus = 0
 	// §2, mana sources (PR 3).
 	c.Weights.ManaPerExtra = 0
 	c.RampPerMana = 0
@@ -1406,6 +1540,19 @@ func BaselineConfig() Config {
 	c.PriceIdlePumps = false
 	c.PriceUtilityBodies = false
 	c.TrimLethalPush = false
+	c.PriceCounterRelevance = false
+	c.PriceAttackerSweeps = false
+	c.PriceWastedTargets = false
+	c.PriceStackRemoval = false
+	c.PriceUntapPicks = false
+	c.PricePiles = false
+	c.PriceSurveil = false
+	c.PriceSacrificeLoss = false
+	c.ScryBySources = false
+	c.PriceTaxBeforeMain = false
+	c.DiscardBySources = false
+	c.ThreatWeightedAttacks = false
+	c.AttackStrikeOrder = false
 	// #4980: a row's mana on its nth resolution was not priced.
 	c.PriceResolutionMana = false
 	// #5085: every sacrificed mana rock cost its board value.
@@ -1508,6 +1655,9 @@ type state struct {
 	// leader is the highest-threat opponent, or "" when there is
 	// none left.
 	leader string
+	// threat is the shared multiplayer threat model, built on first
+	// use by table() (table_threat.go).
+	threat *TableThreat
 
 	// bf, mine, stack, graveyard, exile index the view by instance ID.
 	// `mine` is the bot's own hand and command zone — the only

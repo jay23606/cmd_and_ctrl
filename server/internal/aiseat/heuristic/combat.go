@@ -367,6 +367,12 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 		if push[ap.Target] {
 			v += p.cfg.LethalBonus
 			reason = "all-in for the kill"
+		} else if p.cfg.ThreatWeightedAttacks && !strings.HasPrefix(reason, "lethal") {
+			// #3615: the damage is worth what it does to the table.
+			if f := st.threatDamageScale(ap.Target); f != 1 {
+				v += float64(combatPower(atk)) * p.cfg.DamageToOpponent * (f - 1)
+				reason += fmt.Sprintf(" (threat ×%.2f)", f)
+			}
 		}
 		if ap.Target == focus && p.focusApplies(v) {
 			v += p.cfg.FocusBonus
@@ -658,7 +664,7 @@ func (p *Policy) attackValue(st *state, atk *protocol.CardView, def *SeatEval, d
 	exposed := false
 	if free <= 0 && p.cfg.PriceOutnumberLoss {
 		for _, b := range blockers {
-			if kills(b, atk) && !kills(atk, b) {
+			if bk, ak := st.soloExchange(atk, b, p.cfg.AttackStrikeOrder); bk && !ak {
 				exposed = true
 				break
 			}
@@ -681,10 +687,11 @@ func (p *Policy) attackValue(st *state, atk *protocol.CardView, def *SeatEval, d
 	worst := 0.0
 	for _, b := range blockers {
 		gain := 0.0
-		if kills(b, atk) {
+		blockerKills, attackerKills := st.soloExchange(atk, b, p.cfg.AttackStrikeOrder)
+		if blockerKills {
 			gain += killed
 		}
-		if kills(atk, b) {
+		if attackerKills {
 			gain -= st.w.CombatValue(b)
 		}
 		// …and the damage the block saves them.

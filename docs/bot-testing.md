@@ -7,6 +7,7 @@ The commands and the whole-game test gates for the bot seat. The seat itself is 
 - `boteval suite run [--dir DIR] [--policy heuristic|assisted|strong] [--max-think 20s] [--think] [--max-tokens N] [--note text] [--parallel N] [--out report.json] [--md]` — asks a policy every labelled position in `server/internal/aiseat/suite/testdata/positions/` and reports agreement overall and per tag, plus reject-hits, malformed replies, out-of-range indices and timeouts. Exits non-zero on a gated miss. The `heuristic` run is also an ordinary Go test and runs on every CI run.
 - `boteval suite harvest --from 'dir/*.decisions.jsonl' --to inbox/ [--escalated] [--disagree] [--fallback a,b] [--layer A,B,C] [--seat 0,1] [--tag block,attack] [--limit N] [--seed N]` — pulls candidate windows out of decision logs into an inbox of UNLABELLED positions. Deterministic under `--seed`.
 - `boteval suite render --pos path/to/position.json [--deck ID]` — prints the exact prompt a model would see for one position and the move list with `<- accept / reject / heuristic / model@capture` markers. This is the labelling screen. See [docs/bot.md](bot.md#position-suite).
+- `boteval strength [--tables curated|synthetic|LIST] [--seeds N] [--baseline heuristic-pinned] [--fail-elo N] [--no-games] [--out DIR]` — today's heuristic against the one pinned at `pinned.Commit`, and the strength suite's pass rate by area for both. See [Strength against the pinned baseline](#strength-against-the-pinned-baseline-3615-s75).
 - `boteval arena --seats a,b,c,d [--decks …] --games N --rotate --out DIR [--think] [--max-tokens N]` — headless bot-vs-bot games with the report block ADR 0052 asks every bot PR to carry: win rate with a **Wilson 95% interval** against the table's null rate (1/seats), per policy and per policy-and-deck, ADR 0126's Cards section (each card's offers and uses, the `never` list, the A2/A3 canaries), the funnel's layer/escalation/timeout counters, and decision + model-call latency tails. Rotation seats contestant `k` at position `(k+i)%n` in game `i`, so turn order cancels. `heuristic-baseline` seats the heuristic frozen before S66 (`heuristic.BaselineConfig`, an arena name only). A model tier with **no endpoint is refused, not downgraded** (an `assisted` seat with no client plays the heuristic under a model tier's name). A stall is **reported, not fatal**. Artifacts land in `<out>/<RFC3339 start>/`: `summary.md`, `summary.json`, `games.jsonl` (streamed per game), `decisions/`, `replays/`. Wall clock: ~0.2 s per two-seat heuristic game, ~3.5 s per four-seat curated-deck game, 5–15 min per game with one local-model seat. See [docs/bot.md](bot.md#arena).
 
 ## "Can't block" priced by the attack it opens (#4977, S75)
@@ -1351,6 +1352,751 @@ measure at no measurable cost. The crack-back reserve was removed rather
 than shipped off. `heuristic-nolethaltrim` seats today's heuristic with
 the trim off. Reports and decision logs stayed on the cloud machine.
 
+## Counters and Aetherize in four-player games (#3615, S75)
+
+A fourth baseline-and-diagnose pass on the curated decks, aimed at the
+interaction the first three left alone: counters, wipes, removal
+targets, blocks. The dump and the three tables are the second pass's.
+All runs: develop `547c20f12`, four seats, `--rotate --lockstep`, turn
+budget 60, 2026-12-13 UTC. No game stalled, drew or hit the turn
+budget.
+
+Baseline and the branch, all four seats `heuristic`, seeds 1000–1047 on
+each table (144 games, 48 seat-games per deck):
+
+| Deck | Wins before | Wins after |
+|---|---|---|
+| mono-red-aggro | 21, 43.8% (30.7–57.7) | 19, 39.6% (27.0–53.7) |
+| simic-ramp | 10, 20.8% (11.7–34.3) | 8, 16.7% (8.7–29.6) |
+| esper-control | 8, 16.7% (8.7–29.6) | 11, 22.9% (13.3–36.5) |
+| mono-black-aristocrats | 9, 18.8% (10.2–31.9) | 10, 20.8% (11.7–34.3) |
+| mono-green-stompy | 6, 12.5% (5.9–24.7) | 6, 12.5% (5.9–24.7) |
+| mono-white-weenie | 17, 35.4% (23.4–49.6) | 17, 35.4% (23.4–49.6) |
+| boros-voltron | 18, 37.5% (25.2–51.6) | 18, 37.5% (25.2–51.6) |
+| wubrg-dragons | 7, 14.6% (7.2–27.2) | 7, 14.6% (7.2–27.2) |
+| mono-blue-artifacts | 6, 12.5% (5.9–24.7) | 3, 6.3% (2.1–16.8) |
+| izzet-spellslinger | 10, 20.8% (11.7–34.3) | 15, 31.3% (19.9–45.3) |
+| orzhov-aristocrats | 21, 43.8% (30.7–57.7) | 25, 52.1% (38.3–65.5) |
+| gruul-counters | 11, 22.9% (13.3–36.5) | 5, 10.4% (4.5–22.2) |
+| all | 144 of 576 | 144 of 576 |
+
+With every seat on one policy the deck win rates move only against each
+other, so the table measures the decks, not the policy. The baseline is
+the third pass's final run game for game. The other numbers: mean turns
+10.96 and 11.17, stranded own turns 108 of 5330 (2.0%) and 112 of 5391
+(2.1%), idle own turns 16.9% and 17.2%, missed land drops on turns 2–4
+189 of 1728 both times, 0.28 mulligans per keep, plan misses 99 of 1568
+and 91 of 1542.
+
+Decision logs of 12 baseline games (seeds 1000–1003 on each table) and
+the baseline's Cards section were read for the costliest repeated
+mistakes:
+
+1. **Counters for a third seat.** Every opponent's spell on the stack
+   was worth the flat `CounterValue`. Of the 10 counters cast at an
+   opponent's spell in the logs, 4 countered a spell whose every target
+   belonged to a third seat (Mana Drain on an Anguished Unmaking at
+   another opponent's creature, Negate and An Offer You Can't Refuse on
+   a Despark at one, Fierce Guardianship on a Naturalize at one), and 1
+   was Counterspell on that same Unmaking while the bot's own Mana Drain
+   was still on the stack. `PriceCounterRelevance`
+   (`counter_relevance.go`, kept).
+2. **Aetherize as a wipe.** Aetherize was declared as a partial bounce
+   of every opposing creature, so it priced at +15 in the bot's own main
+   phase, where nothing attacks and it returns nothing. The baseline
+   cast it 30 times in 144 games; the one cast in the logs was in its
+   caster's precombat main phase with no creature attacking. A new sweep
+   class, `attacking_creatures`, and `PriceAttackerSweeps` (kept).
+3. **Checked and left alone.** Of the 46 "chump to survive" blocks in
+   the logs, 38 were made at 2 to 15 life and 8 at 17 to 35, where the
+   attack in front of the bot was big enough to bring it under
+   `BlockChumpLife`; the trades were mostly Humans and Goblins blocked
+   by bigger creatures. The seven wipes hit 2 to 21 opposing creatures
+   and at most one of the bot's own, though
+   esper-control cast Damnation four times on turns 5 and 6 into one
+   creature per opponent. Instant-speed removal is cast in the bot's own
+   main phase ("wait for the main phase"), and Fact or Fiction was
+   offered only in the bot's own turn, priced at +1.2 and cast in 2 of
+   10 games: the bot spends its mana in its own turn and has none left
+   in the opponents' turns. That is the "hold up interaction" lead, too
+   big for this pass.
+
+Head to head, the change against the same build with it off, two seats
+each, in both seat orders (`on,off,on,off` and `off,on,off,on`), so each
+policy plays every deck in every chair. One seat order alone binds each
+policy to two of the four decks and measures the decks: the Aetherize
+change's first order went 118 to 74 on mono-red-aggro and
+orzhov-aristocrats, and 82 to 110 the other way round.
+
+| Change | Tables, seeds | Games | Wins on / off (of seat-games) | Direct measure, on / off |
+|---|---|---:|---|---|
+| `PriceCounterRelevance` (kept) | A, B, C; 2000–2047, both orders | 288 | 144 / 144 of 576: 25.0% (21.6–28.7) each | counters cast 101 vs 109; in the 12 logged games (seeds 1000–1003, all four seats on one build): counters at a spell already countered or aimed only at a third seat 0 of 9 vs 5 of 10 |
+| `PriceAttackerSweeps` (kept) | A, C; 2000–2047 and 3000–3047, both orders | 384 | 200 / 184 of 768: 26.0% (23.1–29.3) vs 24.0% (21.1–27.1) | Aetherize cast 22 times vs 72; the three Aetherize decks won 73 vs 66 |
+
+Neither change moves the win rate beyond noise. Both are kept on the bar
+the earlier passes used: each removes waste you can measure at no
+measurable cost. `heuristic-nocounterrelevance` and
+`heuristic-noattackersweeps` seat today's heuristic with one of them
+off. Reports and decision logs stayed on the cloud machine.
+
+## Strength against the pinned baseline (#3615, S75)
+
+Several routines change the heuristic at once. `boteval strength` is the
+measurement they share: it says whether today's heuristic plays better
+than a FIXED earlier one, and in which area it misses. Results of the
+first runs, and what they found, are in
+[bot-strength-3615.md](bot-strength-3615.md).
+
+**The pinned baseline.** `server/internal/aiseat/pinned/` is a frozen
+copy of `aiseat/heuristic` (Layer B) and `aiseat/rules` (Layer A) at one
+develop commit (`pinned.Commit`, today `7f9090ce8b6f`), written by
+`scripts/pin-heuristic.sh <commit>`. It is the code, not a `Config`, so a
+change to the heuristic's logic moves today's seats and not these. The
+copies import only `aiseat`, `legal` and `protocol`, like the originals,
+so ADR 0033 §3 holds (`TestPolicyPackagesDoNotImportGame` walks them).
+Every copied file is marked generated: never edit one by hand. The arena
+seats it as `heuristic-pinned`; `boteval suite run --policy
+heuristic-pinned` asks it the suite.
+
+Re-pin (one command, from the repository root, then commit the
+directory) when:
+
+- the strength report should measure against a newer bot, for example
+  at the end of a sprint, so the next sprint's gains are counted from
+  there; or
+- a change to `aiseat`, `legal` or `protocol` stops the frozen copy
+  compiling. Pin to the commit that made the change and say so in the PR.
+
+**The games.** `boteval strength` seats two chairs of today's heuristic
+and two of the pinned one, alternating, on each of the nightly's three
+curated tables. Every deal is played twice, with the chairs swapped, so
+each side plays every deck on every deal; chairs rotate one place per
+deal; games are lockstep, so a seed replays move for move. A game is one
+trial with one winner, so the report gives the current side's share of
+decided games against a null of 50%, its Wilson 95% interval, and the
+Elo difference 400·log10(p/(1−p)) with the interval mapped the same way.
+It also breaks the result down by table and by deck, and counts the
+deal-pairs one policy won in both seatings (the deal swung on the
+policy) against the split ones (the deck or chair decided it). Two
+identical policies give exactly 50%, every pair split
+(`TestPinnedAgainstItselfIsAMirror`, a nightly game test).
+
+```
+cd server
+go run ./cmd/boteval strength --dump "$CMDCTRL_SCRYFALL_DUMP" --seeds 24 --out /tmp/strength
+go run ./cmd/boteval strength --tables synthetic --seeds 8        # no dump needed
+go run ./cmd/boteval strength --baseline heuristic-baseline ...   # against the pre-S66 config
+go run ./cmd/boteval strength --no-games                          # the suite only, in a second
+```
+
+`--seeds N` plays 3 × N × 2 games. A four-seat curated game is a few
+seconds of CPU since #6564, and `--parallel` (default: every core) runs
+games side by side without changing a result. `--seeds 8` (48 games)
+took 3m09s on four idle cores on 2026-12-13 and detects only a large
+change: its interval is about ±14 points. Use `--seeds 24` or more before
+calling a difference real. The command exits 1 when the current
+heuristic is significantly weaker (the interval lies wholly below 50%)
+or passes fewer suite positions than the pin. `--fail-elo N` narrows the
+first half: the games fail only when the interval lies below 50% AND the
+Elo point estimate is N or more below the baseline.
+
+**Every night (#6571).** The `bot-strength` job in
+`.github/workflows/e2e-nightly.yml` runs
+
+```
+boteval strength --seeds 24 --fail-elo 100 --out "$RUNNER_TEMP/strength"
+```
+
+on the curated tables against `heuristic-pinned` (144 games: 14m54s of
+the hosted runner's four cores on the first run, 18 minutes for the whole
+job, inside a 45-minute timeout), writes the headline
+and the suite's pass rate by area to the job summary, and uploads
+`strength.md` and `strength.json` as the `bot-strength` artifact, kept 90
+days. The seeds are fixed and the games lockstep, so one commit gives
+the same numbers every night: the nightly JSON files are a series in
+which a move is a code change, never luck of the draw. A hand run takes
+the deal count as the `strength_seeds` input.
+
+The nightly's regression threshold, and the only things that turn it red:
+
+- **games**: the current side's 95% interval lies wholly below 50% AND
+  the Elo point estimate is at least 100 below the pin. At 144 games
+  that is a share of about 36% or less. A neutral change crosses it by
+  chance well under 1% of the time; a real loss of 100 Elo crosses it
+  about half the time and one of 150 Elo (a 30% share) nearly always. A significant but shallower dip (the
+  interval below 50%, the estimate between 0 and −100) is printed in the
+  log and the report but does not fail: with the deals fixed it would
+  stay red on every later night, and a routine that trades a little game
+  strength for a fixed position should be argued in its PR, not blocked
+  by the nightly.
+- **suite**: today's heuristic passes fewer strength-suite positions than
+  the pin. This is deterministic, and `TestStrengthSuite` already fails
+  PR CI on it, so on the nightly it can only mean the pin moved.
+- an error: the dump failed to load, a deck failed to resolve, a game
+  could not be played.
+
+A red night replays exactly with the same command on the tested commit.
+Re-pinning (above) resets the series: say so in the PR that re-pins.
+
+**The strength suite.** `server/internal/aiseat/suite/testdata/strength/`
+holds 240 positions: 161 mined from the decision logs of 32 curated-deck
+games (#3615), 67 from 84 more (#6572, below), 8 hand-labelled (#3615) and 4 from the combat pass (#3615, below), each a window where one answer is right by a rule nobody at the
+table would argue with: block or die; block a commander's 21st point of
+damage; swing for a kill that no block can stop; don't chump-block at
+high life; don't attack into a free kill; never remove your own
+permanent or burn your own face; don't spend one-for-one removal on a
+token while a commander is a legal target; mulligan a 0-, 1- or 7-land
+seven, keep a three-land curve; make the land drop; take the land a
+search offers; return the commander to the command zone; take free
+cards, lands, tokens and counters; give an edict a token, not the
+commander; and, since #6572, put a +1/+1-counter trigger on your own
+creature, aim a harmful trigger (Oblivion Ring, Incinerate, Bojuka Bog)
+at an opponent, never counter your own spell, pay an opponent's tax
+(Rhystic Study, Smothering Tithe) with idle mana on their turn, and
+discard the dead extra land at seven or more lands, not a spell. Eight
+more, hand-labelled from the pending-choice pass's logs (#3615), pin
+Fact or Fiction's split and pick, a free untap of the bot's own lands,
+and an edict that keeps the commander; all eight are gated on
+`heuristic`. Each position's first tag is its area (`combat`,
+`targeting`, `mana`, `multiplayer`, `choice`), and its note is the
+one-line why. They are stored gzipped (`*.json.gz`, which `suite.Load`
+reads) because each frozen board is mostly a face-down library.
+
+The suite is a seeded random sample of each rule's windows plus every
+distinct window the heuristic got wrong when it was mined, so its pass
+rate over-represents the misses on purpose: they are the to-do list.
+`boteval strength` prints the pass rate by area for both policies and
+every miss with its why.
+
+**Known misses (#6572).** `testdata/strength/known-misses.txt` lists every
+position today's heuristic misses, one line each: the id, the area and
+what the miss is. It is the to-do list the area routines pick off, and it
+hides nothing: a known miss counts as a miss in every pass rate. The
+report splits each area's misses into known and new, and marks each miss.
+`TestStrengthSuite` holds the ledger to the truth both ways. A listed
+position that passes fails the test (delete its line in the change that
+fixed it), and so does a miss the ledger does not list (list it, with
+why, in the change that caused it, or fix it). So a change that trades
+one position for another says so in its diff.
+
+**The #6572 positions.** The first 161 were mined with rules the heuristic
+already follows, so the suite could guard against regressions but could
+not show most improvements. The 67 added by #6572 come from windows where
+the heuristic has no hand-written rule. They were mined from the decision
+logs of 84 heuristic games: the three curated tables twice (seeds
+8600–8611, 8700–8711, 8800–8811 and 8900–8911, 9000–9011, 9100–9111, the
+second time with the decks in another chair order) and 12 games of the
+synthetic tricks and answers decks (9200–9211). Every distinct window
+each rule matched, with the heuristic's choice in play:
+
+| rule | area | windows | misses | positions |
+|---|---|---:|---:|---:|
+| a +1/+1-counter trigger (Bristly Bill, Ivy Lane Denizen, Duskshell Crawler) goes on your own creature | targeting | 27 | 27 | 17 |
+| a harmful trigger (Oblivion Ring, Incinerate) is aimed at an opponent's permanent or face | targeting | 12 | 0 | 7 |
+| Bojuka Bog exiles an opponent's graveyard, not yours | targeting | 11 | 0 | 4 |
+| never counter your own spell (Counterspell, Negate, Force of Negation, Fierce Guardianship) | targeting | 401 | 0 | 14 (gated) |
+| pay an opponent's {1}/{2} tax on their turn with idle lands, no instant or flash in hand and no other ability to spend it on | multiplayer | 3 | 0 | 3 |
+| at seven or more lands, a single discard throws a mana-only land, not a spell | choice | 28 | 2 | 22 |
+
+Left out on purpose, because a player could argue them: Rapid
+Hybridization and Pashalik Mons at your own creature (a 3/3 for a small
+creature, a death-trigger chain); counters that pay their caster
+(An Offer You Can't Refuse, Mana Drain, Swan Song); a tax with a mana rock
+or a land ability waiting; a discard of a mana rock or utility land
+against a land; and multi-card discards, whose options the enumerator
+does not always list in full. Two other classes the issue proposed found
+too few unambiguous windows to label: a counterspell choosing between two
+opposing spells, and removal choosing the creature that kills the seat
+next turn.
+
+With them the suite passes 202 of 228 (89%) for both today's heuristic
+and the pin: combat 49 of 50, targeting 53 of 74, mana 28 of 28,
+multiplayer 19 of 19, choice 53 of 57. The 26 misses are the ledger.
+
+**The CI gate.** `TestStrengthSuite` (`internal/aiseat/suite`, every CI
+run, under a second) fails when today's heuristic misses one of the 44
+gated positions, passes fewer positions than the pinned heuristic, or
+disagrees with the known-miss ledger. A change may trade one position for
+another, recording the trade in the ledger; the suite as a whole may not
+go backwards against the pin. The games are minutes long under `-race`
+and do not fit the CI budget; run `boteval strength` and put its report
+in the PR of any change to the heuristic's behaviour.
+
+**Adding positions.** The miner that produced the suite was a one-off
+script over `boteval arena --decision-log --decision-log-mode all`
+output; the rules it used are the notes above. #6572's miner was another
+such script, with the rules in the table above. A new position is an
+ordinary suite file (see [bot.md](bot.md#position-suite)) with an area as
+its first tag, written gzipped into the directory. Label only what is
+unambiguous. If a policy "misses" a position and the label turns out to
+be what is wrong, fix or delete the position, never the gate. A new
+position the heuristic misses gets a line in `known-misses.txt`.
+
+## Spell and target choice: removal that removes nothing (#3615, S75)
+
+A fifth baseline-and-diagnose pass, on the curated decks and aimed at
+which spell the bot casts and at what: removal targets, counters, wipes,
+tutors. The dump and the three tables are the second pass's. All runs:
+develop `7f9090ce8`, four seats, `--rotate --lockstep --block-grace 0`,
+turn budget 60, 2026-12-13 UTC. No game stalled, drew or hit the turn
+budget.
+
+Baseline and the branch, all four seats `heuristic`, seeds 1000–1011 on
+each table (36 games, 12 seat-games per deck): every deck within its
+interval of where it was, 36 of 144 wins both times; mean turns 10.67
+and 11.56, stranded own turns 16 of 1286 (1.2%) and 24 of 1383 (1.7%),
+plan misses 20 of 350 and 23 of 384. The sample is small; the head to
+heads below are the measurement.
+
+Decision logs of 12 baseline games (seeds 1000–1003 on each table) were
+read for every cast at an opposing permanent (68 of them), every
+counter, wipe and tutor:
+
+1. **Removal at an indestructible permanent.** Six casts, all at
+   Purphoros, God of the Forge: Krosan Grip three times, Feed the Swarm
+   twice, Withering Torment once, each a card for nothing. The wire says
+   a spell removes, not how, so every opposing permanent was priced as
+   removed. `PriceWastedTargets` (`wasted_targets.go`, kept).
+2. **One permanent picked twice.** Mystic Confluence returned the same
+   creature with two or three of its modes in four casts (a 2/2 three
+   times at +14.44; a 17/17 Managorger Hydra three times at +82). Each
+   later pick was priced as another removal, and the all-bounce cast
+   kept the mana-value proxy a cast with a draw mode does not get. Same
+   switch (kept).
+3. **Removal on top of the bot's own removal.** Anguished Unmaking, then
+   Doom Blade, then Beast Within at one Thunderfoot Baloth, each while
+   the one before was on the stack: `PriceStackDoom` read only declared
+   damage and exiles. `PriceStackRemoval` (`stack_doom.go`, kept).
+4. **Tutors priced at the card they cost.** `TutorWeight` was 1.00, so
+   Diabolic Tutor priced at +0.10 and Dig Through Time at nothing; the
+   baseline cast Diabolic Tutor in none of the 6 seat-games it was
+   offered in, and Dig Through Time in 2 of 6. `TutorWeight` 1.50
+   (kept).
+5. **Premium removal at small early targets** (measured, dropped). 19 of
+   the 68 casts went at a creature of power and toughness 2 or less, 13
+   of them on turns 1–4: Swords to Plowshares at a turn-1 Birds of
+   Paradise, Path to Exile at a 2/2 Bird token. Charging plain removal
+   2.0 for the later target it gives up moved when removal was cast,
+   not whether (114 casts each side on table B), and lost 68 to 76.
+
+Head to head, the change against the same build with it off, two seats
+each, both seat orders on each table named:
+
+| Change | Tables, seeds | Games | Wins on / off (of seat-games) | Direct measure |
+|---|---|---:|---|---|
+| `PriceWastedTargets` (kept) | A, C; 2000–2023 and 3000–3023 | 192 | 100 / 92 of 384: 26.0% (21.9–30.7) vs 24.0% (20.0–28.5) | in 12 logged games (seeds 1000–1003, all seats one build): picks of an indestructible permanent 6 → 0, a permanent picked twice 4 → 0 |
+| `PriceStackRemoval` (kept) | B; 2000–2023 | 48 | 23 / 25 of 96: 24.0% (16.5–33.4) vs 26.0% (18.3–35.6) | same logs: removal at a permanent pending removal already targets 2 → 0 |
+| `TutorWeight` 1.50 (kept) | A, C; 2000–2023, and C 3000–3023 | 144 | 76 / 68 of 288: 26.4% (21.6–31.8) vs 23.6% (19.1–28.8) | tutor casts 32 vs 21; Dig Through Time cast in 7 of the 7 seat-games it was offered in vs 3 of 7 (C, 3000–3023) |
+| removal hold 2.0 (dropped) | A, B, C; 2000–2023 | 144 | 68 / 76 of 288: 23.6% (19.1–28.8) vs 26.4% (21.6–31.8) | removal casts on table B 114 vs 114 |
+
+The first `PriceWastedTargets` runs (seeds 2000–2023) left a repeated
+pick a third of the proxy for each repeat; the logs then showed
+Confluence still returning one creature twice over drawing a card, so
+the final version drops the whole proxy. Its batches went 25 / 23 four
+times. None of the kept changes beats noise on its own; each removes
+waste you can count at no measurable cost, the bar passes 1–4 used. The
+removal hold was removed rather than shipped off.
+`heuristic-nowastedtargets`, `heuristic-nostackremoval` and
+`heuristic-tutorweight1` seat today's heuristic with one change off.
+
+Leads not fixed: Council's Judgment declares no purpose and was cast in
+none of the 4 seat-games it was offered in; Fact or Fiction declares
+only `value`, so it is priced by its mana value; Damnation was cast into
+two creatures on turn 6 with the caster's board empty; and a commander's
+removal price is capped at its tax and a turn of its power, so Swords to
+Plowshares went at Courser of Kruphix over a 4/4 voltron Aurelia.
+Reports and decision logs stayed on the cloud machine.
+
+## Pending-choice answers in four-player games (#3615, S75)
+
+A sixth baseline-and-diagnose pass on the curated decks, aimed at every
+prompt the engine asks a seat besides casting and combat: modes, scry
+and surveil, discards, sacrifices, searches, "you may", trigger order,
+pay-or-else taxes, piles. The dump and the three tables are the second
+pass's. All runs: develop `7f9090ce8`, four seats, `--rotate
+--lockstep`, turn budget 60, 2026-12-13 UTC. No game stalled, drew or
+hit the turn budget. The baseline is the fourth pass's final run game
+for game.
+
+**The audit.** Decision logs of 12 baseline games (seeds 1000–1003 on
+each table) hold 376 choice windows with two or more answers. Each was
+re-decided offline under today's heuristic and with each new switch
+off, so a count below is the answers that switch changes in those
+windows, not a guess:
+
+| Kind | Windows | How the bot answered | Changed by this pass |
+|---|---:|---|---|
+| trigger_order, replacement_order | 77 | the declared order, by design | — |
+| search_library | 70 | take the best (`searchValue`) | — |
+| pay_unless | 34 | pay, or tax.go's plan weighing | 4 Smothering Tithes in the draw step |
+| commander_return | 32 | send it home | — |
+| pick_target | 22 | target pricing (another pass's area) | — |
+| choose_cards: edict | 18 | least board value | 7 |
+| choose_cards: loot, connive, discard | 14 | keep the best (`handKeepValue`) | — |
+| choose_cards: untap | 2 | **flat, first offer: untap nothing** | 2 |
+| scry | 11 | `cardValue` against `ScryKeep` | 3 |
+| option_pick: Fact or Fiction's pile | 2 | **unrecognised, first offer: the empty pile** | 2 |
+| option_pick: Fact or Fiction's "choose an opponent to split" | 2 | unrecognised, first offer (any seat will do) | — |
+| reveal_pick: the split | 2 | **unrecognised, first offer: nothing in pile 1** | 2 |
+| surveil | 2 | **unrecognised, first offer: keep all** | 1 |
+| everything else (shocklands, "you may", cleanup discards, confirms, mana and colour picks, …) | 88 | a rule of its own | — |
+
+**Mistakes found and fixed.** Each is a `Config` switch with its own
+arena name ([bot.md](bot.md#pending-choice-answers-3615-s75)).
+
+1. **Fact or Fiction drew nothing.** Both casts in the logs went the
+   same way: the splitting opponent put none of the five cards in pile
+   1 and the caster took pile 1. `PricePiles` (`piles.go`).
+2. **Peregrine Drake and Frantic Search untapped nothing.** The untap
+   pick had no rule. `PriceUntapPicks` (`untap_pick.go`), the `untap`
+   destination, and the controller's own lands listed first: with 26
+   tapped lands at the table the enumerator's budgeted answers had all
+   begun with opponents' lands.
+3. **A surveil kept every card on top**, the twelfth land as much as the
+   card the hand needed. `PriceSurveil` (`surveil.go`).
+4. **Edicts gave up the wrong creature.** Board value discounts a tapped
+   or summoning-sick creature and prices a token like a card, so the bot
+   sacrificed the Sai it had just cast to keep its Thopter token, and
+   Veyran and Grumgully, its commanders, to keep a 3/3 and an Ivy Lane
+   Denizen. `PriceSacrificeLoss` (`sacrifice_loss.go`).
+5. **A scry after tapping out bottomed Infernal Grasp and Rhystic
+   Study**, and kept two lands on top at eight sources. `cardValue`
+   discounts by untapped mana. `ScryBySources` (`scry_value.go`).
+6. **Smothering Tithe was paid in the bot's own draw step every time**,
+   11 times in one game, out of the mana the main phase was about to
+   spend. `PriceTaxBeforeMain` (`tax_before_main.go`).
+7. **A cleanup discard kept a 25th land over Swan Song**, tapped out at
+   the end of its turn: the land was wanted by untapped mana, as the
+   scry's was. Found by the strength suite (#6575's two `discard-dead`
+   known misses) after the rebase. `DiscardBySources` (`card_choices.go`).
+
+**Head to head**, the change against the same build with it off, two
+seats each, both seat orders (`on,off,on,off` and `off,on,off,on`) on
+each table, seeds 2000–2023:
+
+| Change | Games | Wins on / off (of seat-games) | Direct measure |
+|---|---:|---|---|
+| fixes 1–5 together (`heuristic-nochoicepicks`) | 144 | 72 / 72 of 288: 25.0% (20.4–30.3) each | in the 12 logged games: Fact or Fiction took 0 cards in both casts before, 2 and 3 after; untap picks named 0 lands before, and in replays of those two games on the final build Peregrine Drake untaps the bot's 4 tapped lands and Frantic Search its 3; 7 of 18 edicts, 3 of 11 scries and 1 of 2 surveils answered differently |
+| `PriceTaxBeforeMain` | 144 | 73 / 71 of 288: 25.3% (20.7–30.7) vs 24.7% (20.0–29.9) | 4 of the 11 logged Tithe payments declined, each with a cast it would have cost |
+| `DiscardBySources` | 144 | 73 / 71 of 288: 25.3% (20.7–30.7) vs 24.7% (20.0–29.9) | 2 of the 13 logged cleanup discards changed, each now giving up a land; the suite's two `discard-dead` positions pass |
+
+None moves the win rate beyond noise. All seven are kept on the bar the
+earlier passes used: each removes a clearly wrong answer at no
+measurable cost. The bundle was measured on the build before the
+lands-first ordering of fix 2, and the Tithe run's tables A and B too.
+
+**Baseline and the branch**, all four seats `heuristic`, seeds 1000–1047
+on each table (144 games, 48 seat-games per deck). With every seat on
+one policy the deck win rates move only against each other, so the table
+measures the decks, not the policy. The branch run is the build with all
+six fixes and the lands-first untap order, before the commander's recast
+was charged per cast made (a later change that fixes one strength-suite
+edict).
+
+| Deck | Wins before | Wins after |
+|---|---|---|
+| mono-red-aggro | 19, 39.6% (27.0–53.7) | 16, 33.3% (21.7–47.5) |
+| simic-ramp | 8, 16.7% (8.7–29.6) | 11, 22.9% (13.3–36.5) |
+| esper-control | 11, 22.9% (13.3–36.5) | 12, 25.0% (14.9–38.8) |
+| mono-black-aristocrats | 10, 20.8% (11.7–34.3) | 9, 18.8% (10.2–31.9) |
+| mono-green-stompy | 6, 12.5% (5.9–24.7) | 5, 10.4% (4.5–22.2) |
+| mono-white-weenie | 17, 35.4% (23.4–49.6) | 19, 39.6% (27.0–53.7) |
+| boros-voltron | 18, 37.5% (25.2–51.6) | 17, 35.4% (23.4–49.6) |
+| wubrg-dragons | 7, 14.6% (7.2–27.2) | 7, 14.6% (7.2–27.2) |
+| mono-blue-artifacts | 3, 6.2% (2.1–16.8) | 3, 6.2% (2.1–16.8) |
+| izzet-spellslinger | 15, 31.2% (19.9–45.3) | 16, 33.3% (21.7–47.5) |
+| orzhov-aristocrats | 25, 52.1% (38.3–65.5) | 21, 43.8% (30.7–57.7) |
+| gruul-counters | 5, 10.4% (4.5–22.2) | 8, 16.7% (8.7–29.6) |
+| all | 144 of 576 | 144 of 576 |
+
+Mean turns 11.17 and 11.06. The branch run predates `DiscardBySources`.
+
+**Strength against the pinned heuristic** (`boteval strength --seeds
+24`, 144 games, the branch rebased on develop `00eb6f075`, so it holds
+#6564 and #6565 as well as this pass, before `DiscardBySources`): 77 of
+144 decided games, 53.5% (45.3–61.4), Elo +24 (−32 to +81), no
+difference detectable. The strength suite: 164 of 169 against the pin's
+154, the choice area 43 of 43 against 33; after the rebase onto
+#6575's 67 new positions and with `DiscardBySources`, 214 of 236 against
+202, the choice area 65 of 65 against 53.
+
+Leads not fixed: an opponent's "choose an opponent to separate the
+piles" still takes the first seat offered (any seat is as good);
+fabricate always takes the counters, though Angel of Invention's anthem
+makes the Servos worth more; the bot's own Mentor of the Meek "pay {1}
+to draw" is paid in its main phase even when the turn plan needs the
+mana; and a dies trigger (Solemn Simulacrum's draw) is not on the wire
+as one, so an edict still prices Solemn as a 2/2 card. Reports and
+decision logs stayed on the cloud machine.
+## Combat in four-player games (#3615, S75)
+
+A baseline-and-diagnose pass on the curated decks, aimed at combat: whom to attack and with what, the crack-back, blocks, first
+strike and deathtouch, commander damage, kills across several seats.
+The dump and the three tables are the second pass's. All runs: develop
+`7f9090ce8`, four seats, `--rotate --lockstep`, turn budget 60,
+2026-12-13 UTC. No game stalled, drew or hit the turn budget.
+
+The baseline, all four seats `heuristic`, seeds 1000–1047 on each table
+(144 games), is the fourth pass's final run game for game, so its
+table is not repeated here.
+
+Decision logs of 24 baseline games (seeds 1000–1007 on each table) were
+read for combat mistakes. They held 663 attacks and 74 blocks:
+
+1. **Attacks priced as though both creatures strike at once.**
+   `attackValue` asked `kills` both ways of each blocker. Jegantha (5/5)
+   went into Baneslayer Angel (5/5, first strike), Adeline (8/5) into
+   Aurelia (6/4, double strike) and Tiamat (7/7) into Aurelia (7/5,
+   first strike), each priced as a trade at worst; each died and killed
+   nothing. `AttackStrikeOrder` (`strike_order.go`, kept).
+2. **A split kill.** Mono-red sent Purphoros, Fanatic of Mogis and three
+   Goblins at a seat on 5 behind two blockers, and what was left could
+   not get through the other killable seat's one blocker. Five Goblins
+   and the three big creatures would have killed both. It happened once
+   in the 24 games. A plan that splits the swing, smallest attackers
+   first, was measured and dropped (below).
+3. **The crack-back.** Of 150 ordinary attack turns (not an all-in, a
+   race or an attrition plan), 6 took the round's crack-back (every
+   opponent swinging everything into what is home, the race's estimate)
+   from short of the seat's life to enough for it, and the seat died
+   before its next turn in 4 of them, against 5 deaths in the other 144.
+   A seat on 9 swung its Ape and Oracle of Mul Daya and died to six
+   goblins those two would have held to 6. Keeping that creature home
+   was measured and dropped (below), as the third pass's version was.
+4. **Checked and left alone.** Every one of the 22 eliminations in
+   combat where the seat had an untapped creature and did not block had
+   no legal block (fliers, `cant_be_blocked`). Two attackers of 663 died
+   unblocked, so tricks into an attack are not a cost in these decks.
+   Commander damage could kill in 4 attack windows, all Aurelia, and the
+   bot took each. The "missed lethal" turns were all a kill a turn later
+   or the analyser's own approximation, apart from the split above.
+
+Head to head, the change against the same build with it off, two seats
+each, both seat orders on each table, seeds 2000–2047:
+
+| Change | Games | Wins on / off (of seat-games) | Direct measure, on / off |
+|---|---:|---|---|
+| `AttackStrikeOrder` (kept) | 288 | 142 / 146 of 576: 24.7% (21.3–28.3) vs 25.3% (22.0–29.1) | attackers that died to a first- or double-striking blocker without killing it: 8 vs 20, in 56 logged games (seeds 1000–1007 on each table and 1008–1039 on table B, all four seats on one build) |
+| split kill plan (dropped) | 288 | 143 / 145 of 576: 24.8% vs 25.2% | kills in the 24 logged games: 30 vs 32 |
+| crack-back hold (dropped) | 288 | 148 / 140 of 576: 25.7% (22.3–29.4) vs 24.3% (21.0–28.0) | deaths before the next turn after an ordinary attack, 24 logged games: 13 vs 14; the hold cut the flip turns from 8 to 2, and the deaths moved to other turns |
+
+Four of the baseline's losing attacks joined the strength suite as
+`strike-order-*` positions (tags `combat`, `attack`): Jegantha into
+Baneslayer Angel, Adeline into Aurelia, and Tiamat and Neriv into
+Aurelia. Each rejects that one attack and accepts every other move.
+Today's heuristic passes all four and the pin none: on the develop
+this was measured on, the suite went from 202 of 228 for both to 206 of
+232 today and 202 of 232 for the pin. Two
+Bristling Hydra attacks into first strikers were left out, because its
+energy pump could have saved it.
+
+None moves the win rate beyond noise: in most games the two builds make
+the same decisions, so one seat order mirrors the other almost seat for
+seat. The strike-order change is kept on the bar the earlier passes
+used, since it removes waste you can measure (20 to 8, about 2.3
+standard errors) at no measurable cost. The two dropped changes were
+removed, not shipped off. `heuristic-nostrikeorder` seats today's
+heuristic with the strike order off. Reports and decision logs stayed on
+the cloud machine.
+
+## Threat and politics in four-player games (#3615, S75)
+
+A baseline-and-diagnose pass on the curated decks, aimed at
+four-player politics: who leads the table, where the damage goes, and
+the archenemy. The dump and the three tables are the second pass's. All
+runs: four seats, `--rotate --lockstep`, turn budget 60, 2026-12-13 and
+-14 UTC. Baseline is develop `7f9090ce8`; the threat model (#6565) and
+#6564's speed-up change no decision, so they share it. The branch was
+measured on `af74bc0e7` and rebased onto the spell-and-target pass
+(#6576) and the choices pass (#6577) afterwards without a second run. No game drew or
+hit the turn budget. One head-to-head game stalled on its wall clock
+while the machine was out of memory; its rotation block was replayed.
+
+Baseline and the branch, all four seats `heuristic`, seeds 1000–1047 on
+each table (144 games, 48 seat-games per deck):
+
+| Deck | Wins before | Wins after |
+|---|---|---|
+| mono-red-aggro | 19, 39.6% (27.0–53.7) | 19, 39.6% (27.0–53.7) |
+| simic-ramp | 8, 16.7% (8.7–29.6) | 10, 20.8% (11.7–34.3) |
+| esper-control | 11, 22.9% (13.3–36.5) | 9, 18.8% (10.2–31.9) |
+| mono-black-aristocrats | 10, 20.8% (11.7–34.3) | 10, 20.8% (11.7–34.3) |
+| mono-green-stompy | 6, 12.5% (5.9–24.7) | 3, 6.2% (2.1–16.8) |
+| mono-white-weenie | 17, 35.4% (23.4–49.6) | 21, 43.8% (30.7–57.7) |
+| boros-voltron | 18, 37.5% (25.2–51.6) | 16, 33.3% (21.7–47.5) |
+| wubrg-dragons | 7, 14.6% (7.2–27.2) | 8, 16.7% (8.7–29.6) |
+| mono-blue-artifacts | 3, 6.2% (2.1–16.8) | 9, 18.8% (10.2–31.9) |
+| izzet-spellslinger | 15, 31.2% (19.9–45.3) | 14, 29.2% (18.2–43.2) |
+| orzhov-aristocrats | 25, 52.1% (38.3–65.5) | 20, 41.7% (28.8–55.7) |
+| gruul-counters | 5, 10.4% (4.5–22.2) | 5, 10.4% (4.5–22.2) |
+| all | 144 of 576 | 144 of 576 |
+
+The baseline is the fourth pass's final run game for game. With every seat on one policy the deck win rates move only against each
+other, so the table measures the decks, not the policy. The other
+numbers: mean turns 11.17 and 11.22, stranded own turns 112 of 5391
+(2.1%) and 117 of 5414 (2.2%), idle own turns 17.2% and 17.7%, missed
+land drops on turns 2–4 189 of 1728 both times, 0.28 mulligans per keep,
+plan misses 91 of 1542 and 89 of 1511.
+
+The baseline's decision logs (12 games, seeds 1000–1003 on each table)
+and 72 more with the logs in `escalated` mode (seeds 1000–1023) were
+read for where the attacks went. Each declared attacker's power was
+counted against the shared threat model's read of the attacker's
+opponents at the start of its turn:
+
+1. **Free damage went to the weakest seat.** An ordinary attack (not a
+   race, an attrition plan or an all-in) was priced at the flat
+   `DamageToOpponent` whoever it hit, so an unblocked swing at the seat
+   with the emptiest board outbid an attack on the seat running away
+   with the game. In the 72 logged games a third of ordinary attacking
+   power (33%) went at the seat the model read as the weakest, and the
+   eventual winner took 12% of the power the other seats attacked with.
+   `ThreatWeightedAttacks` (`threatDamageScale`, kept) prices that
+   damage by the defender's share of the opponents' threat.
+2. **The leader read.** `Weights.Threat` adds a premium for life already
+   lost and counts lands as board, so it disagreed with the threat
+   model about the leader in 34 of 405 turn snapshots (8%). Ranking the
+   opponents by the model (dropped, below) moved the focus and the order
+   a race tries the seats in, but not toward the leader: in 24 logged
+   table-A games of a build with it on, races put 32% of their power on
+   the leader, against 45% on develop.
+3. **The archenemy.** The seat that first led every opponent by the
+   model's margin of 8 won 19 of the 71 logged games it happened in. A
+   reserve kept home while the bot was that seat (dropped, below) did
+   not change the win rate.
+4. **Checked and left alone.** Eliminations fall on the weakest seat:
+   19 of the 21 in the first 12 logs were of a seat not leading the
+   model at the start of its last round. Of the player-choice prompts
+   this pass's brief names ("choose an opponent", votes, gifts, goad),
+   only votes came up: six ballots in the 144 logged games
+   of both builds, each for the most valuable permanent an opponent
+   controlled. Too few to measure, so nothing changed.
+
+Head to head, the change against the same build with it off, two seats
+each, both seat orders (`on,off,on,off` and `off,on,off,on`) on each of
+the three tables:
+
+| Change | Seeds | Games | Wins on / off (of seat-games) | Direct measure |
+|---|---|---:|---|---|
+| `ThreatWeightedAttacks` (kept) | 2000–2047 | 288 | 145 / 143 of 576: 25.2% (21.8–28.9) vs 24.8% (21.5–28.5) | 72 logged games, all four seats on one build, against develop: ordinary attacking power at the weakest seat 24% vs 33% (change −9 points, bootstrap 95% CI −16.5 to −0.9 over games), at the leader 56% vs 52% (CI −3 to +12) |
+| opponents ranked by the threat model (dropped) | 2000–2047 | 288 | 147 / 141 of 576: 25.5% (22.1–29.2) vs 24.5% (21.1–28.2) | leader disagrees with `Weights.Threat` in 8% of turns; races at the leader 32% vs 45% on table A |
+| archenemy reserve (dropped) | 2000–2047, 3000–3047 | 576 | 291 / 285 of 1152: 25.3% vs 24.7% (batches 150 / 138, 141 / 147) | first archenemy won 25 of 71 logged games vs 19 of 71 (with the ranking on as well) |
+
+`ThreatWeightedAttacks` does not move the win rate beyond noise. It is
+kept because it moves its direct measure beyond noise at no measurable
+cost: free damage no longer flows to the seat that threatens nobody.
+`heuristic-nothreatdamage` seats today's heuristic with it off. The
+ranking failed its own measure, and the reserve was level over two
+batches; both were removed rather than shipped off. Ranking by the
+model also broke `TestAggressionStaysOnATargetItIsActuallyKilling` while
+the model still weighed life: the seat being damaged dropped down the
+ranking and the focus moved every turn. That is why the model's life
+weight is zero. Reports and decision logs stayed on the cloud machine.
+
+## Mana, land drops, mulligans and the commander's first cast (#3615, S75)
+
+Another pass on the curated decks, run beside the fifth and sixth and
+aimed at mana: which land to play, mulligans, mana rocks, the commander's timing
+and mana left unspent. The dump and the three tables are the second
+pass's. All runs: develop `7f9090ce8` (before the fifth pass merged),
+four seats, `--rotate --lockstep`, turn budget 60,
+2026-12-13/14 UTC.
+
+I read decision logs from 24 games (seeds 1000–1007 on each table, all
+four seats `heuristic`; the logger's 256 MiB cap cut a few long games
+short). What they showed:
+
+- **Missed land drops are a draw problem, not a sequencing one.** 37 of
+  288 own turns 2–4 played no land, and in none of them was a land in
+  hand. By the land count kept: one-land keeps missed 11 of 24, two-land
+  keeps 20 of 99, three-land keeps 6 of 105, four or more none.
+- **An untapped land played on a turn its mana went unused.** In 65 land
+  drops the bot played a known-untapped land over a known-tapped one; in
+  27 of them the untapped land was still untapped at the end of the
+  turn (Swamp over Bojuka Bog, Plains over Scoured Barrens, Mountain
+  over Gruul Turf).
+- **The commander waited.** It was never cast in 20 of 96 seat-games and
+  waited a turn or more after it was first castable in 37, outbid by
+  cards of the same cost with a bigger body. It was never passed over
+  with the mana left unspent.
+- **Checked and left alone.** Shock lands enter tapped when the mana is
+  not spent that turn. Mana rocks lose only to a land drop, a better
+  two-turn line or a two-drop. Fetches are cracked in the main phase.
+
+Four changes were measured head to head, each against the same build
+with it off, two seats each, in both seat orders on every table:
+
+| Change | Seeds | Games | Wins on / off (of seat-games) | Direct measure, on / off |
+|---|---|---:|---|---|
+| `CommanderFirstCastBonus` 1.50 (kept) | 2000–2023, 3000–3023 | 288 | 149 / 139 of 576: 25.9% (22.5–29.6) vs 24.1% (20.8–27.8) | commander never cast in 7 of 524 seat-games it was offered in vs 28 of 521 (z ≈ 3.6); commander casts 838 vs 783; unspent mana per own turn 1.02 vs 1.14 |
+| tapped land on a turn the untapped one idles (dropped) | 2000–2023, 3000–3023, 4000–4023 | 432 | 204 / 227 of 864: 23.6% vs 26.3% | in the 24 logged games, untapped lands left unused over a tapped one: 7 vs 27 |
+| free mulligan of a two-land seven with no ramp its lands cast (dropped) | 2000–2023 | 144 | 68 / 74 of 288 | missed drops on turns 2–4: 65 vs 75 of 864; mulligans 131 vs 97 |
+| a third mulligan, to five, rather than keep one land or none (dropped) | 2000–2023 | 144 | 73 / 69 of 288 | missed drops 75 vs 74 of 864; it fired about 6 times |
+
+The commander bonus does not move the win rate beyond noise, but it
+was ahead in both batches (75/69, 74/70) and the waste it removes is
+well beyond noise. A flat `CommanderBonus` of 3.00 was tried first
+(76 vs 68 in its first batch, commander casts 423 vs 390) and replaced
+by the first-cast bonus, because it also priced a taxed recast over two
+spells, which `TestPlanTakesTwoSpellsOverTheTaxedCommander` pins as
+wrong.
+
+The tapped-land change removed the waste it was aimed at, but every one
+of its three batches leaned against it (67/76, 69/75, 68/76), so it was
+dropped. A likely reason: its "idle" test reads only casts from hand and
+the command zone, not activated abilities on the battlefield or an
+instant drawn later. The two mulligan changes moved missed land drops
+too little to measure. None of the three is in the code.
+
+Baseline and the branch, all four seats `heuristic`, seeds 1000–1047 on
+each table (144 games, 48 seat-games per deck). The baseline reproduces
+the fourth pass's final run game for game. With one policy at every
+seat the deck win rates move only against each other, so this table
+measures the decks, not the policy.
+
+| Deck | Wins before | Wins after | Commander cast, of seat-games offered, before | after |
+|---|---|---|---|---|
+| mono-red-aggro | 19, 39.6% (27.0–53.7) | 19, 39.6% (27.0–53.7) | 48 of 48 | 48 of 48 |
+| simic-ramp | 8, 16.7% (8.7–29.6) | 5, 10.4% (4.5–22.2) | 43 of 46 | 46 of 46 |
+| esper-control | 11, 22.9% (13.3–36.5) | 14, 29.2% (18.2–43.2) | 40 of 47 | 41 of 46 |
+| mono-black-aristocrats | 10, 20.8% (11.7–34.3) | 10, 20.8% (11.7–34.3) | 39 of 42 | 39 of 40 |
+| mono-green-stompy | 6, 12.5% (5.9–24.7) | 9, 18.8% (10.2–31.9) | 45 of 48 | 47 of 48 |
+| mono-white-weenie | 17, 35.4% (23.4–49.6) | 10, 20.8% (11.7–34.3) | 43 of 46 | 45 of 46 |
+| boros-voltron | 18, 37.5% (25.2–51.6) | 23, 47.9% (34.5–61.7) | 34 of 35 | 38 of 39 |
+| wubrg-dragons | 7, 14.6% (7.2–27.2) | 6, 12.5% (5.9–24.7) | 15 of 15 | 13 of 13 |
+| mono-blue-artifacts | 3, 6.2% (2.1–16.8) | 4, 8.3% (3.3–19.6) | 45 of 46 | 47 of 47 |
+| izzet-spellslinger | 15, 31.2% (19.9–45.3) | 17, 35.4% (23.4–49.6) | 47 of 47 | 47 of 47 |
+| orzhov-aristocrats | 25, 52.1% (38.3–65.5) | 17, 35.4% (23.4–49.6) | 43 of 46 | 44 of 47 |
+| gruul-counters | 5, 10.4% (4.5–22.2) | 10, 20.8% (11.7–34.3) | 48 of 48 | 48 of 48 |
+| all | 144 of 576 | 144 of 576 | 490 of 514 | 503 of 515 |
+
+The other metrics, before → after: mean turns 11.17 → 10.97; stranded
+own turns 112/5391 (2.1%) → 133/5334 (2.5%); idle own turns 17.2% →
+17.5%; unspent mana per own turn 0.97, unchanged; missed land drops on
+turns 2–4 189/1728 → 190/1727; mulligans per keep 0.28, unchanged; plan
+misses 91/1764 → 75/1698; commander casts 772 → 787. No game stalled,
+drew or hit the turn budget. The stranded share is within noise
+(z ≈ 1.4) over games that all differ, and in the head to head, where
+the policies share each game, it was level: 128/5366 vs 131/5392.
+
+**A stall, not fixed.** Table C, seed 2000 stalled in the tapped-land
+and both mulligan head to heads (in five of their six runs of that
+seed), always at turn 16's end step: seat 0 crews Thopter
+Fabricator again and again ("activate, leftover mana (+0.50)", though
+crew costs no mana), then a "Crew 2: stop here" prompt leaves no seat a
+move the lockstep round commits. It is a crew and pending-prompt bug,
+outside this pass. Develop's own four `heuristic` seats play that seed
+to a winner.
+
+After rebasing on the fifth pass, `boteval strength --seeds 24` (144
+games against the heuristic pinned at `7f9090ce8`) gave this branch 68
+of 144, 47.2% (39.2–55.3), and develop with the fifth pass alone 69 of
+144, 47.9% (39.9–56.0): no difference either way at that size. The
+288-game head to head above is the measurement of this change alone.
+
+`heuristic-nocommanderfirst` seats today's heuristic with the first-cast
+bonus off. Reports and decision logs stayed on the cloud machine.
+
 ## Test knobs
 
 - **The whole-game tests are gated off by default** and the package owns the longest tests in the tree (CI runs `go test` with a 30m timeout because of them; `server-test` is sharded across five runners by `scripts/ci-test-shard.sh`, the same flags on each, and `aiseat` is in the `rest` shard, #2766):
@@ -1362,6 +2108,7 @@ the trim off. Reports and decision logs stayed on the cloud machine.
   - `AISEAT_FUNNEL_GAMES=N` — widen the Layer A absorption / model-funnel whole-game run.
   - `AISEAT_SOAK_GAMES=N` — independent of the master gate; runs `TestRandomBotSoak` for N games. `AISEAT_SOAK_POLICY=random|heuristic|mixed` picks what fills the seats (default `random`), and `AISEAT_SOAK_SEED=<uint64>` pins the base seed (default: the clock). Game *i* uses `base+i`, and the run logs the base seed and the replay command before the first game, so a green artifact still says which hundred tables were played. A stall prints its own seed too. The nightly `bot-soak-4p` job sets `AISEAT_SOAK_GAMES=100` — S31 exit criterion 4 (#685) — with `AISEAT_SOAK_SEED` derived from the UTC date times 1000, so consecutive nights fuzz disjoint tables rather than overlapping in 99 of 100 games; `bot-soak-2p` plays 100 two-seat games from that seed plus 500. Both take their seeds and the commit they test from the `bot-soak-seed` job.
   - `CMDCTRL_PRINTED_CACHE_CHECKS=0` — set it when **profiling or benchmarking** a test binary (the 3-game soak at `AISEAT_SOAK_SEED=20260923000`, `GOMAXPROCS=2` is the usual recipe). In every test binary each hit of `game`'s printed-characteristic cache is rebuilt and compared ([#1498](https://github.com/krakenhavoc/cmd_and_ctrl/issues/1498), `game/printed_cache.go`), which is the whole suite doubling as the cache's invalidation test — and exactly the cost the cache saves, so a profile taken with the check on shows it (`checkPrintedEntry`). It cannot turn the check on in production.
+  - `AISEAT_PERF=1` — `TestPerMoveCost` (`aiseat/permove_cost_test.go`, #3615): seed 7354, `TestAFreeTableSpendsNothing`'s, played lockstep to turn 20, logging ns, allocs and bytes per applied move. It is the number to read when the whole-game tests creep toward their timeouts: one fixed game, so two builds are measured on the same moves. `AISEAT_PERF_SEEDS=a,b,…` plays other seeds, `AISEAT_PERF_MOVES=<path>` writes each seed's move log to `<path>.<seed>`, and `AISEAT_PERF_FIXED_IDS=1` draws every UUID from a seeded stream, so with `AISEAT_DECISION_LOG_MODE=all` two builds' decision logs carry the same views and compare byte for byte (timestamps aside). That comparison is how a performance change shows it changed no decision. Add `-cpuprofile` / `-memprofile` for profiles. On 2026-12-13 develop measured 4.4 ms, 11.2k allocs and 4.3 MB per move on an idle 4-core box; the profile was half projections of the game (`protocol.ViewOfGame`), which `ws.Room` now builds once per game write and shares between the commit's broadcast and the next seat's `ViewFor`.
   - `AISEAT_DEBUG=1` — per-move log in the runner tests.
   - `AISEAT_LIVE_MODEL_TESTS=1` — **the only test in the tree that talks to a model over a network** (`aiseat/model/improvise_live_test.go`, #686): it sends one real improvisation call and checks the bundle against the rail the runner would put it through. Needs a transport too (`CMDCTRL_ANTHROPIC_API_KEY`, or `CMDCTRL_OPENAI_ENDPOINT` plus `CMDCTRL_BOT_MODEL`) and skips without one. **No workflow sets it and none should**: CI has no key, and a test whose result depends on a model's judgement is not a gate. Everything else in that package runs against `model.FakeClient`.
   - `AISEAT_DECISION_LOG=<dir>` — writes a per-game decision log for every game played through `playGame`/`playGameIn` (the same writer the server uses, `aiseat/decisionlog`). Unset (the default, and CI) costs nothing: the runner builds no event without an observer. `AISEAT_DECISION_LOG_MODE` takes the same three values as the server variable. This is how the position corpus gets harvested, and what `TestDecisionLogReplaysOffline` uses to prove a recorded window re-decides identically offline. **Mind the disk**: a four-seat game writes a few thousand windows and a four-player board view is ~50 KiB, so one game is 100–250 MiB. `escalated` only saves anything for policies that run Layer A (the `heuristic` TIER, `rules.NewFilter(heuristic.New(), …)`); the bare `heuristic.New()` the whole-game tests seat reports every window as Layer B and keeps them all in full.
@@ -1375,7 +2122,7 @@ the trim off. Reports and decision logs stayed on the cloud machine.
     - `playGame` / `playGameIn`, which is every other whole-game test (four-heuristic, random-to-a-winner, head-to-head, latency, funnel, model, life-cost, decision-log replay) — stall detector, default `5s`.
     - `TestManagerPlaysALobbySeatedTable` — `AISEAT_WALLCLOCK` as its wait for the table to finish, default `300s`. Its wait for the runners to EXIT is no longer a budget at all: that is `waitForRunner` now (#1048).
 
-    **`AISEAT_WALLCLOCK` is a floor on the `playGame` / `playGameIn` wall clock, not a replacement.** Each caller passes its own — 120s for a 50-turn heuristic table, 25 turns for the decision-log replay — and those numbers say something about the game being played, so the variable may raise them and never cuts them. Everywhere else it is the value. Unset (the default, and PR CI) changes nothing anywhere.
+    **`AISEAT_WALLCLOCK` is a floor on the `playGame` / `playGameIn` wall clock, not a replacement.** Each caller passes its own — 120s for a 50-turn heuristic table, 25 turns for the decision-log replay — and those numbers say something about the game being played, so the variable may raise them and never cuts them. Everywhere else it is the value. A `-race` build gives every `playGame` / `playGameIn` caller **three times** its number before the floor applies (`gameWall`, `raceWallFactor`): the detector makes each move ~10x dearer, which is the build's cost, not the game's. The 2026-12-13 nightly's `bot-games` job ran `TestAFreeTableSpendsNothing` (seed 7354, a 20-turn game of 2689 moves) out of a flat 120s at turn 18; the per-move price had risen ~40% over two weeks of engine work, in no single commit. `TestGameWallScalesUnderRace` pins the rule. The stall detector is unchanged, so a deadlock still fails in seconds. Unset (the default, and PR CI) changes nothing anywhere.
 
     Raise them on a loaded runner rather than editing a test. The nightly `bot-soak-4p` and `bot-soak-2p` jobs set `AISEAT_STALL=30s` and `AISEAT_WALLCLOCK=300s`, and both are `workflow_dispatch` inputs.
   - `CMDCTRL_SCRYFALL_DUMP=<path>` — gates the manual bot-deck test that validates the four curated decks against the real Scryfall dump. Also used by other packages.
