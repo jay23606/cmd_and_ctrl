@@ -429,7 +429,8 @@ func (p *Policy) eligibleCasts(st *state, moves []legal.Move, vals []float64) []
 	var order []string
 	for i := range moves {
 		m := moves[i]
-		if !p.planEligibleIn(st, m) {
+		if !p.planEligibleIn(st, m) || p.holdsRemoval(st, m) {
+			// #6596: held removal is no member of this turn's plan.
 			continue
 		}
 		cp := decode[castParams](m.Params)
@@ -1362,6 +1363,11 @@ func planReason(pl turnPlan) string {
 func (p *Policy) decidePlan(ctx context.Context, st *state, moves []legal.Move, vals []float64,
 	best int, bestVal, threshold float64, leftover bool) (d aiseat.Decision, members []aiseat.PlanMember, pl turnPlan, searched, chosen bool) {
 	if !p.cfg.PlanTurnMana || !st.sorcerySpeed || best < 0 || moves[best].Kind == legal.KindLand || ctx.Err() != nil {
+		return aiseat.Decision{}, nil, turnPlan{}, false, false
+	}
+	// #6594: a finisher that makes the kill this turn is cast now; two
+	// developing casts that sum past it are not worth more than a seat.
+	if p.castMakesKill(st, moves[best]) {
 		return aiseat.Decision{}, nil, turnPlan{}, false, false
 	}
 	pl, ok := p.planTurn(ctx, st, moves, vals)

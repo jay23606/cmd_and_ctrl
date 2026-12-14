@@ -1438,12 +1438,41 @@ bot passes. In combat it
 clears `LeftoverThreshold` with spare mana, as `spareCombatGrant` does for
 a targeted grant. A keyword grant adds nothing to a creature that has the
 keyword, nor a second time while the first is on the stack.
+A team pump on a cast is priced too (#6594, `PriceFinishers`,
+`finisher.go`): Overrun declares `team_pump` on the card and Craterhoof
+Behemoth's enters effect `team_pump` with `team_pump_per_creature`, and
+in the bot's own main phase before combat such a cast is worth the
+attack the pump adds to each creature that can still swing and
+`LethalBonus` once when the whole team pumped (with a hasty Craterhoof
+among it) makes an all-in swing at some opponent lethal that was not.
+Exsanguinate declares `lose_life_each_opponent_x`: its cast is worth X
+at `DamageToOpponent` for each opponent and `LethalBonus` for each
+opponent X kills. The arena's `heuristic-nofinishers` is today's
+heuristic with the switch off.
 `TestTeamPumpRowsDeclareTheirPump` holds 21 catalog rows to their words;
 Sauron, the Lidless Eye's drain besides, loyalty abilities and
 `survive`/`protect` rows declare none. The arena's `heuristic-noteampumps`
 is today's heuristic with the switch off. Shadowspear's strip declares
 only `restrict`, which #4318 already holds until the stack has something
 to answer.
+
+**A team pump waits for the blocks**
+([#6598](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6598),
+`HoldTeamPumps`, `pump_timing.go`). Priced before attackers, a +1/+0 is
+an estimate of an attack nobody has declared, and pumping then shows the
+pump to the defender before it blocks: in 30 four-seat curated-deck
+games the bot pumped 13 times in its first main phase and 7 times after
+declaring attackers. On the bot's own turn, a team pump that grants no
+haste or evasion (flying, trample, menace and the like, or "can't be
+blocked") is now worth, before attackers, only the kill it makes
+(`LethalBonus`: the attack decision cannot see a pump it would make
+later); in the declare attackers step nothing while an attacker could
+still be blocked; and in the declare blockers step what it changes in
+the blocks on the battlefield (`pumpAfterBlocks`): an unblocked
+attacker's extra damage, a blocked one's blockers it now kills and its
+own survival, and the kill when the damage through now reaches a seat's
+life. A pump that grants haste or evasion keeps #4320's price.
+`heuristic-pumpsearly` is today's heuristic with the switch off.
 
 **Spells declare it too**
 ([#4312](https://github.com/krakenhavoc/cmd_and_ctrl/issues/4312)).
@@ -2661,7 +2690,10 @@ A held spell keeps its mana set aside, and no other spell in the plan
 may spend it. When every spell left in the plan is held, the bot passes.
 ADR 0126 §5's end-step window then casts the held spell
 ([The two leftover windows](#the-two-leftover-windows)). Removal, burn
-and flash creatures are never held.
+and flash creatures are never held by the plan. Instant creature removal
+has its own hold since #6596 ([Instant removal waits for an opponent's
+turn](#instant-removal-waits-for-an-opponents-turn-6596-s75)): while it
+applies, the removal is no plan member at all.
 
 The policy remembers the cards a plan held until the turn ends. In a
 later main-phase window, a lone instant that a plan held earlier this
@@ -2675,6 +2707,41 @@ counts its lands net of the one it sacrifices.
 In practice the end-step cast is rare. Most Harrows go into a
 first-main-phase plan, because the spell after Harrow uses Harrow's
 lands. The ADR's PR 5 measurements give the breakdown.
+
+### Instant removal waits for an opponent's turn (#6596, S75)
+
+In 30 all-heuristic games on the curated tables the bot cast 87 of its
+157 instant creature-removal spells in its own first main phase with an
+empty stack, and only 18 on an opponent's turn: Cyclonic Rift, Chaos
+Warp and Swords to Plowshares at whatever priced highest, mostly with no
+attack after them. With `Config.HoldInstantRemoval` (on), an instant
+whose every pick is an opposing creature it removes (its statement
+declares `remove`, or its entry deals damage or exiles) waits, and the
+bot passes when nothing else clears the bar, with the reason `hold for
+an opponent's turn: <move> (+x.xx)`. It is cast when one of these holds
+(`hold_removal.go`):
+
+- the window is the end step before the bot's turn, where the mana
+  untaps next (ADR 0126 §5's leftover window);
+- a pick attacks the bot or one of its permanents, or blocks;
+- an opponent's spell or ability is on the stack (the bot's own trigger
+  is no reason);
+- it is the bot's own turn before its attack, and removing the pick
+  opens that attack: the swing `cant_block.go` prices (`swingAt`, plus
+  `LethalBonus` when it turns into a kill) gains more than
+  `PassThreshold` at the pick's controller.
+
+A held cast is neither the window's best move nor a member of the turn
+plan, so the mana goes to what the bot develops and the card waits with
+whatever is left. The bot's upkeep and draw step keep `WaitForMain`. A
+flash creature, a sweep, burn at a face and removal at a noncreature
+permanent are not held. `BaselineConfig()` turns it off;
+`heuristic-noholdremoval` seats today's heuristic without it. This
+narrows the [held-instants
+amendment](decisions/0136-planning-the-turns-mana.md#amendment-2026-10-09-held-instants)'s
+"removal is cast as a member like any other" for this one case, as
+#6596 asked. The measurement is in
+[bot-testing.md](bot-testing.md#instant-speed-interaction-6596-s75).
 
 ### What you see in the reasons and the trace
 
@@ -4122,6 +4189,17 @@ goes last. The same price orders the pool before the enumerator's cap
 forwarded through every wrapper like the two above), so on a wide board
 the best candidates are the ones offered.
 
+The cleanup discard to hand size has the same kind of hook (#6592):
+`aiseat.DiscardPricer`, threaded in as `legal.Options.OrderDiscard`,
+prices each card in hand and the enumerator orders the hand cheapest to
+keep first before it spends its twelve subsets. Without it a discard of
+three from ten held the hand's first two cards in every subset offered,
+whatever they were. The heuristic's price is the one its discard score
+already used (`handKeepValue` less `discardPayoff`,
+`heuristic/discard_order.go`), so the first subset offered is the one it
+scores highest. `Config.OrderDiscards`, off in the arena's
+`heuristic-nodiscardorder`.
+
 The model tiers see the Ring in the board text: one `emblem:` line per
 emblem, the Ring with its count ("The Ring (tempted 3 times): …"), and
 a `Ring-bearer` tag on the creature. Legendary and the evasion reach the
@@ -4599,6 +4677,27 @@ ordinary attack price then decides that attacker, which prices the
 Sphinx's block as the loss it is. A swing that kills now is the all-in,
 which may spend a creature to draw a block. `BaselineConfig()` turns it
 off; `heuristic-racefreekills` seats today's heuristic with it off.
+
+### The race stops once it qualifies (#6597, S75)
+
+`RaceEndsSoonest` ranks the swings that race by how soon they end the
+game and then by the damage the defender cannot avoid now. Every small
+creature added makes NOW a point or two bigger, so the race sent them
+all, and the defender's untapped creatures ate the ones they kill and
+survive: eight 1/1 Soldiers went with a Sphinx and Y'shtola at a seat
+on 14 behind two 2/2s and a 1/2, and three died for nothing, when the
+Sphinx and Y'shtola raced alone (6 now + 8 next turn).
+
+With `Config.RaceSparesFreeKills` (on), a third key sits between the
+two (`swingKey.lost`): the free kills the swing offers, counted as
+the most of its attackers the defender can block at once, each with an
+untapped creature that kills it and lives (`freeLosses`, a matching
+over `soloExchange`). Of two swings that end the game as soon, the one
+that gives away fewer goes. It asks what the defender can do rather
+than what blockToSurvive guessed, because the defender's own blocks
+take every free kill: the guess traded a 3/1 for a Tireless Provisioner
+that a 2/4 then ate. `BaselineConfig()` turns it off;
+`heuristic-racespendsfree` seats today's heuristic with it off.
 
 ### A commander trade on the horizon (#2474)
 

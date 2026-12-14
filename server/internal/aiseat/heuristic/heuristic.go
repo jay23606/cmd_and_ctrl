@@ -111,6 +111,13 @@ type Config struct {
 	// sorcery-speed use of that mana. Off (the zero value) casts it there
 	// whenever it clears InstantThreshold.
 	WaitForMain bool
+	// HoldInstantRemoval keeps an instant that removes an opposing
+	// creature for an opponent's turn when casting it now clears no
+	// blocker for this turn's attack (hold_removal.go, #6596): it waits
+	// for the end step before the bot's turn, an attack at the bot, or
+	// something on the stack. On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-noholdremoval`.
+	HoldInstantRemoval bool
 
 	// LandValue prices the once-a-turn land drop. Above every
 	// ordinary cast on purpose — land first, then spend.
@@ -609,6 +616,15 @@ type Config struct {
 	// (BaselineConfig and the arena's `heuristic-noteampumps`) keeps
 	// ActivateBase in every window.
 	PriceTeamPumps bool
+	// PriceFinishers prices a cast whose card declares a team pump
+	// (Overrun, Craterhoof Behemoth's enters effect) by the attack it
+	// makes this turn and by LethalBonus when the whole team pumped makes
+	// an all-in swing lethal, and an X drain (Exsanguinate) by the life
+	// it drains and LethalBonus for each seat it kills (finisher.go,
+	// #6594). Off, Overrun and Exsanguinate were the mana-value proxy and
+	// Craterhoof a 5/5 body. On in DefaultConfig;
+	// off in BaselineConfig and the arena's `heuristic-nofinishers`.
+	PriceFinishers bool
 	// PriceStackDoom prices removal at a permanent the stack already
 	// removes at nothing, and counts damage already on its way toward a
 	// damage pick's kill (stack_doom.go, #3615): the second Lightning
@@ -745,6 +761,37 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-noplayerchoices`.
 	PricePlayerChoices bool
+	// PriceCountedDraws prices a draw the catalog declares as the
+	// announced X, a count taken at resolution or Fact or Fiction's pile
+	// split by the cards it puts into the hand on this board
+	// (draw_value.go, #6593). Off, such a spell keeps the mana-value
+	// proxy it had when it declared nothing. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-nodrawcount`.
+	PriceCountedDraws bool
+	// PriceDrawRoom prices a card drawn past the hand the bot can hold
+	// through its next cleanup at a quarter of a card (draw_value.go,
+	// #6593). On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nodrawcount`.
+	PriceDrawRoom bool
+	// PricePlaneswalkerLoyalty prices a planeswalker's cast with its
+	// printed loyalty as counters, as the board prices it once it
+	// resolves (engine_value.go, #6595). Off, the card in hand had no
+	// loyalty. On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noengines`.
+	PricePlaneswalkerLoyalty bool
+	// PriceSacOutlets prices a permanent whose only mana abilities
+	// sacrifice another permanent (Ashnod's Altar) as a utility permanent
+	// and a sacrifice outlet for the bot's death payoffs, not as a mana
+	// source (engine_value.go, #6595). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-noengines`.
+	PriceSacOutlets bool
+	// OrderDiscards prices the hand for the cleanup discard to hand size
+	// (aiseat.DiscardPricer, discard_order.go, #6592), so the enumerator's
+	// twelve subsets start with the cards the bot would miss least. Off,
+	// the subsets came in hand order and a discard of three from ten held
+	// the hand's first two cards whatever they were. On in DefaultConfig;
+	// off in BaselineConfig and the arena's `heuristic-nodiscardorder`.
+	OrderDiscards bool
 	// DiscardBySources prices a land the bot might discard (the cleanup
 	// discard, a loot, a rummage) by its mana sources, tapped or not,
 	// rather than its untapped mana (card_choices.go, #3615): tapped out
@@ -1056,6 +1103,22 @@ type Config struct {
 	// decides instead. On in DefaultConfig; off in BaselineConfig and the
 	// arena's `heuristic-racefreekills`.
 	RaceRefusesFreeKills bool
+	// RaceSparesFreeKills ranks the swings Config.RaceEndsSoonest
+	// chooses between by the attackers each hands the defender as free
+	// kills, after the turns to the kill and before the damage now
+	// (swingKey, #6597): the race stops adding attackers once it
+	// qualifies, rather than sending small creatures into blockers that
+	// kill them and live. On in DefaultConfig; off in BaselineConfig and
+	// the arena's `heuristic-racespendsfree`.
+	RaceSparesFreeKills bool
+	// HoldTeamPumps keeps a team pump that grants no haste or evasion
+	// for after blockers are declared (pump_timing.go, #6598): before
+	// attackers it is worth only the kill it makes, in the declare
+	// attackers step nothing while a block is still possible, and in the
+	// declare blockers step what it changes in the blocks on the table.
+	// On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-pumpsearly`.
+	HoldTeamPumps bool
 	// FreeTrampleOverflow lets a trampler's overflow past a free block
 	// through in the race's free answer (#2400, CR 702.19b): a
 	// commander chumping a Wurm still lets the Wurm's power less the
@@ -1294,6 +1357,8 @@ func DefaultConfig() Config {
 		// arena); `heuristic-sourcecounters` turns it on.
 		// #4320: a team pump priced by the attack it adds this turn.
 		PriceTeamPumps: true,
+		// #6594: Overrun and Craterhoof are priced by the kill they make.
+		PriceFinishers: true,
 		PriceStackDoom: true,
 		// #3615: a toughness pump with nothing to stop waits.
 		PriceIdlePumps: true,
@@ -1332,6 +1397,17 @@ func DefaultConfig() Config {
 		PriceGifts: true,
 		// #3615: a harm goes to the leader, a benefit to the weakest.
 		PricePlayerChoices: true,
+		// #6593: a draw of X, of a count or of a pile is priced by its
+		// cards, and a card past the hand-size room by a quarter.
+		PriceCountedDraws: true,
+		PriceDrawRoom:     true,
+		// #6595: a planeswalker's loyalty and an Altar's outlet.
+		PricePlaneswalkerLoyalty: true,
+		PriceSacOutlets:          true,
+		// #6596: instant removal waits for an opponent's turn.
+		HoldInstantRemoval: true,
+		// #6592: the cleanup discard is offered cheapest-to-keep first.
+		OrderDiscards: true,
 		// #3615: a dead extra land is discarded before a spell.
 		DiscardBySources: true,
 		// #3615: damage at the leader is worth more than at the weakest.
@@ -1395,6 +1471,11 @@ func DefaultConfig() Config {
 		RaceEndsSoonest:    true,
 		// #6569: no race swing hands the defender a free kill.
 		RaceRefusesFreeKills: true,
+		// #6597: of the swings that end the game as soon, the one that
+		// gives away the fewest free kills.
+		RaceSparesFreeKills: true,
+		// #6598: a team pump waits for the blocks.
+		HoldTeamPumps: true,
 		// #2400: trample overflow and the recast chump measured no
 		// better under RaceEndsSoonest, so they stay off.
 		FreeCommanderNeedsTax: true,
@@ -1547,6 +1628,8 @@ func BaselineConfig() Config {
 	// that qualifies, and counted the free answer the #2310 way.
 	c.RaceEndsSoonest = false
 	c.RaceRefusesFreeKills = false
+	c.RaceSparesFreeKills = false
+	c.HoldTeamPumps = false
 	c.BlockLifeCurve = false
 	c.FreeTrampleOverflow = false
 	c.FreeCommanderNeedsTax = false
@@ -1604,6 +1687,7 @@ func BaselineConfig() Config {
 	c.PriceSourceCounters = false
 	// #4320: a team pump was the flat ActivateBase in every window.
 	c.PriceTeamPumps = false
+	c.PriceFinishers = false
 	c.PriceStackDoom = false
 	c.PriceIdlePumps = false
 	c.PriceUtilityBodies = false
@@ -1623,6 +1707,12 @@ func BaselineConfig() Config {
 	c.PriceTaxBeforeMain = false
 	c.PriceGifts = false
 	c.PricePlayerChoices = false
+	c.PriceCountedDraws = false
+	c.PriceDrawRoom = false
+	c.PricePlaneswalkerLoyalty = false
+	c.PriceSacOutlets = false
+	c.HoldInstantRemoval = false
+	c.OrderDiscards = false
 	c.DiscardBySources = false
 	c.ThreatWeightedAttacks = false
 	c.AttackStrikeOrder = false
@@ -2018,6 +2108,9 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 	take, takeVal, takeReason := -1, 0.0, ""
 	// waited is the best cast held for the main phase (waitmain.go).
 	waited, waitedVal, waitedReason := -1, 0.0, ""
+	// heldRem is the best instant removal held for an opponent's turn
+	// (hold_removal.go).
+	heldRem, heldRemVal := -1, 0.0
 	// #4559 (mana_sink.go): sink is the best mana sink that clears its
 	// bar, taken only when nothing else does. A sink is left out of best,
 	// so the turn plan is weighed against the best development move.
@@ -2034,6 +2127,15 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 		v, reason := p.valueOf(st, moves[i])
 		vals[i] = v
 		isSink := p.cfg.SinkManaLast && p.manaSink(st, moves[i])
+		if p.holdsRemoval(st, moves[i]) {
+			// #6596 (hold_removal.go): instant removal that clears no
+			// blocker now waits for an opponent's turn. It is not this
+			// window's best move either, so no plan is weighed against it.
+			if v > threshold && (heldRem < 0 || v > heldRemVal) {
+				heldRem, heldRemVal = i, v
+			}
+			continue
+		}
 		if !isSink && (best < 0 || v > bestVal) {
 			best, bestVal, bestReason = i, v, reason
 		}
@@ -2135,6 +2237,9 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 	}
 	if take >= 0 {
 		return aiseat.Decision{Index: take, Reason: fmt.Sprintf("%s (+%.2f)", takeReason, takeVal)}, nil
+	}
+	if passIdx >= 0 && heldRem >= 0 {
+		return aiseat.Decision{Index: passIdx, Reason: fmt.Sprintf("hold for an opponent's turn: %s (+%.2f)", moves[heldRem].Label, heldRemVal)}, nil
 	}
 	if passIdx >= 0 && waited >= 0 {
 		return aiseat.Decision{Index: passIdx, Reason: fmt.Sprintf("wait for the main phase: %s %s (+%.2f)", waitedReason, moves[waited].Label, waitedVal)}, nil

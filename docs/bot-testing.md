@@ -1539,8 +1539,8 @@ A red night replays exactly with the same command on the tested commit.
 Re-pinning (above) resets the series: say so in the PR that re-pins.
 
 **The strength suite.** `server/internal/aiseat/suite/testdata/strength/`
-holds 243 positions: 161 mined from the decision logs of 32 curated-deck
-games (#3615), 67 from 84 more (#6572, below), 8 hand-labelled (#3615), 4 from the combat pass (#3615, below) and 3 hand-built for the choices pass's second round (#3615, below), each a window where one answer is right by a rule nobody at the
+holds 257 positions: 161 mined from the decision logs of 32 curated-deck
+games (#3615), 67 from 84 more (#6572, below), 8 hand-labelled (#3615), 4 from the combat pass (#3615, below), 3 hand-built for the choices pass's second round (#3615, below), 1 for counted draws (#6593, below), 3 from the race pass (#6597), 3 team pumps before blocks (#6598, below), 4 finishers that make the kill (#6594, below) and 3 multi-card discards to hand size (#6592, below), each a window where one answer is right by a rule nobody at the
 table would argue with: block or die; block a commander's 21st point of
 damage; swing for a kill that no block can stop; don't chump-block at
 high life; don't attack into a free kill; never remove your own
@@ -2300,6 +2300,329 @@ today's heuristic with the flat price.
 
 `heuristic-racefreekills` seats today's heuristic with the refusal off.
 Reports and decision logs stayed on the cloud machine.
+
+## Draw spells priced by their cards (#6593, S75)
+
+Four draw spells declared no purpose, because their amount is not a
+printed number, so the heuristic priced them by mana value: Pull from
+Tomorrow for X=1 the same as for X=6, Shamanic Revelation with no
+creatures as readily as with seven, Return of the Wildspeaker's draw
+mode at 1.80 with a 6-power creature out. The catalog now declares what
+each counts (`draws_is_x`: Pull from Tomorrow, Sphinx's Revelation;
+`draws_counted`: Shamanic Revelation `creatures`, Return of the
+Wildspeaker's draw mode `greatest_power_non_human`; `pile_split`: Fact or
+Fiction 5), and `draw_value.go` turns that into cards on the bot's board
+(Fact or Fiction's kept pile is (5−1)/2 = 2 cards). With
+`Config.PriceDrawRoom`, a card past the hand the bot can keep through its
+next cleanup (the cap, less the hand after the cast, plus one card played
+first on its own turn or two on an opponent's) is a quarter of a card, so
+Pull from Tomorrow for 17 into a hand of seven is no longer worth 10
+cards. `heuristic-nodrawcount` seats today's heuristic with both off.
+
+The strength suite's position `draw-count-b3df85e0-1306-s0` (gated) is
+the window that showed it: postcombat, two cards in hand and three
+creatures, develop cast Overrun (1.80, a pump for creatures that had
+already attacked) over Shamanic Revelation (1.80, three cards); today it
+draws three (2.40). The position's frozen view carries today's
+`draws_counted`. No Fact or Fiction or Pull from Tomorrow position was
+added: every window in the logs where the price decides it is a question
+of when to cast an instant (#6596), not of what it draws.
+
+Measured on develop `ad5fc7925`, dump from `work/s82-cards` with its
+35 `reversible_card` printings flattened:
+
+| run | seeds | games | result |
+|---|---|---:|---|
+| head to head: two `heuristic` chairs against two `heuristic-nodrawcount`, rotated, lockstep | 9100–9123, 9200–9223, 9300–9323 (one table each) | 72 | 34 of 72 decided, 47.2% (36.1–58.6) |
+| `boteval strength --seeds 24`, this change against the pin | 1000–1023 | 144 | 73 of 144, 50.7% (42.6–58.7), Elo +5 |
+| `boteval strength --seeds 24`, develop against the pin, same deals | 1000–1023 | 144 | 72 of 144, 50.0% (41.9–58.1), Elo +0 |
+
+Intervals are Wilson 95% over decided games; no run stalled. Neither
+difference is detectable, as expected of five cards in three decks. The
+strength suite is 227 of 244 today (the pin 202): the new position is the
+one gained.
+
+In the head to head, games where each card was offered and cast:
+
+| card | this change | `heuristic-nodrawcount` |
+|---|---:|---:|
+| Fact or Fiction | 4 of 12 | 2 of 3 |
+| Pull from Tomorrow | 4 of 10 | 6 of 8 |
+| Shamanic Revelation | 4 of 6 | 5 of 8 |
+| Sphinx's Revelation | 3 of 7 | (not offered) |
+
+The cast rates did not rise: what changed is which windows the spells
+are cast in. Pull from Tomorrow for X=1 or 2 (priced 0.10 now, 0.60 to
+1.20 before) and Shamanic Revelation with one creature no longer outbid
+anything; Pull from Tomorrow for 6 with four cards in hand is 4.50 (3.60
+before).
+
+Fact or Fiction is still cast in few of the games it is offered in: at
+two cards it is priced exactly as before, and in the logged windows it
+lost to a land drop, a wipe, the commander or a bigger creature, plays
+the count does not change. What would change it is casting it in an
+opponent's end step with the mana held up, which is #6596.
+## Race attackers that die for nothing (#6597, S75)
+
+The two-turn race ranked the swings that qualify by the damage the
+defender cannot avoid now (#2400), so it added every small creature
+that made NOW a point bigger, and the defender's untapped creatures
+ate the ones they kill and survive. `RaceSparesFreeKills` ranks those
+swings by the free kills they offer first (see
+[bot.md](bot.md#the-race-stops-once-it-qualifies-6597-s75)). All runs:
+develop `ad5fc7925`, four seats, `--rotate --lockstep --block-grace 0`,
+turn budget 60, 2026-12-14 UTC, the dump from `work/s82-cards` with its
+35 `reversible_card` printings flattened to their front face.
+
+**Direct measure.** 30 games, all four seats on one build, 10 on each
+curated table (seeds 9100–9109, 9200–9209, 9300–9309), decision logs
+in mode `all`. Each attack decision is classed by its reason; a blocked
+attacker is a free kill when it is gone from the battlefield after
+combat and every creature that blocked it is not.
+
+| reason | build | attackers | blocked | free kills | trades | attacker won | neither died |
+|---|---|---:|---:|---:|---:|---:|---:|
+| two-turn race | develop | 301 | 78 | 8 | 6 | 20 | 41 |
+| two-turn race | change | 244 | 52 | **0** | 6 | 17 | 26 |
+| all-in for the kill | develop | 202 | 55 | 2 | 5 | 12 | 23 |
+| all-in for the kill | change | 232 | 58 | 2 | 5 | 11 | 28 |
+
+The issue counted 26 free kills of 78 blocked race attackers on the
+same games. It defined a death differently. By the board after combat
+there were 8. The all-in had 2 free kills in 55 blocks, both in swings
+that killed. It was left alone.
+
+**Games.** `boteval strength`, curated tables, 144 games each:
+
+| run | seeds | result |
+|---|---|---|
+| head to head, `heuristic` vs `heuristic-racespendsfree` | 2000–2023 | 72 / 72, 50.0% (41.9–58.1), Elo +0 (−56 to +56); 68 of 72 deal pairs split |
+| `heuristic` vs `heuristic-pinned`, the change | 1000–1023 | 70 / 74, 48.6% (40.6–56.7), Elo −10 (−66 to +47) |
+| `heuristic` vs `heuristic-pinned`, develop | 1000–1023 | 72 / 72, 50.0% (41.9–58.1), Elo +0 (−56 to +56) |
+
+Three strength positions (`race-free-kill-*`, tags `combat`, `attack`)
+are from the develop logs: the two Soldier windows and the Tireless
+Provisioner window. Each rejects the attack that died for free and
+accepts the pass and every other attack. Today's heuristic passes all
+three and the pin none: the suite is 229 of 246, the pin 202. The
+change is kept on the bar earlier passes used: it removes a waste you
+can measure (8 to 0) and costs nothing measurable.
+
+## Team pumps before blocks (#6598, S75)
+
+The bot activated Purphoros, God of the Forge's team pump in its first
+main phase, before any attacker or blocker was declared.
+`HoldTeamPumps` keeps a pump that grants no haste or evasion for after
+the blocks (see [bot.md](bot.md), "A team pump waits for the blocks").
+All runs: develop `ad5fc7925`, four seats, `--rotate --lockstep
+--block-grace 0`, turn budget 60, 2026-12-14 UTC, the dump from
+`work/s82-cards` with its 35 `reversible_card` printings flattened.
+
+**Direct measure.** The bot's own team-pump activations in 30 games,
+all four seats on one build, 10 on each curated table (seeds
+9100–9109, 9200–9209, 9300–9309), counted by step from the decision
+logs:
+
+| build | first main phase | declare attackers | declare blockers |
+|---|---:|---:|---:|
+| develop | 13 | 7 | 0 |
+| change | 2 | 4 | 6 |
+
+The two left in the first main phase each made a kill the attack
+decision then took (+24.70 and +25.00, `LethalBonus`). The four in the
+declare attackers step had attackers no untapped creature of the
+defender could block, so showing the pump there costs nothing.
+
+**Games.** `boteval strength`, curated tables:
+
+| run | seeds | games | result |
+|---|---|---:|---|
+| head to head, `heuristic` vs `heuristic-pumpsearly` | 2000–2023 | 144 | 69 / 75, 47.9% (39.9–56.0), Elo −14 (−71 to +42); 69 of 72 deal pairs split |
+| the same, second deal set | 3000–3023 | 144 (2 draws) | 72 / 70, 50.7% (42.6–58.8), Elo +5 (−52 to +62) |
+| both | | 286 decided | 141 / 145, 49.3% (43.6–55.1), Elo −5 |
+| vs `heuristic-pinned`, the change | 1000–1023 | 144 | 76 / 68, 52.8% (44.7–60.8), Elo +19 (−37 to +76) |
+| vs `heuristic-pinned`, develop | 1000–1023 | 144 | 72 / 72, 50.0% (41.9–58.1), Elo +0 (−56 to +56) |
+
+Three strength positions (`pump-before-blocks-*`, tags `combat`,
+`attack`) are first-main-phase Purphoros pumps from the develop logs
+(+0.90 and two at +1.50), none of which made a kill. Each rejects the
+pump and accepts every other move. Today's heuristic passes all three
+and the pin none: the suite was 229 of 246 on `ad5fc7925` with them,
+and is 233 of 250 after #6597's three; the pin passes 202. The issue's +26.50 window is not among them. That pump made an
+all-in lethal by the model's count, and the attack decision cannot
+plan around a pump it would make later. The change is kept on the bar
+earlier passes used: it removes a misplay you can measure (13 to 2)
+and costs nothing measurable.
+
+## Engine permanents, first slice (#6595, S75)
+
+Two of #6595's eight never-cast engines were mispriced by what the card
+in hand looks like rather than what it becomes (`engine_value.go`):
+
+- A planeswalker in hand has no loyalty counters, and the board prices a
+  planeswalker by them, so Elspeth, Sun's Champion was cast at 3.00 and
+  lost to 2-point creatures for 32 windows. The card view now carries
+  `starting_loyalty` (CR 306.5b) and the cast is priced with it as
+  counters (`Config.PricePlaneswalkerLoyalty`): Elspeth is 4.60.
+- Ashnod's Altar's only mana ability sacrifices a creature, and it was
+  priced as a mana source less the card (−0.20 in 65 windows). A mana
+  ability now says `sacrifices_other` in every zone, and such a permanent
+  is a utility permanent plus Config.DeathPayoff for each death payoff the
+  bot controls times each of up to three creature tokens it could
+  sacrifice to them (`Config.PriceSacOutlets`).
+
+`heuristic-noengines` seats today's heuristic with both off. The other
+six engines (Branching Evolution, Sanguine Bond, Smothering Tithe, Rhythm
+of the Wild, Thopter Spy Network, Tribute to the World Tree) need a
+declaration of what each produces per turn, which the catalog does not
+have yet; they stay on #6595.
+
+Measured on develop `ad5fc7925`, dump from `work/s82-cards` with its
+35 `reversible_card` printings flattened, lockstep, Wilson 95% intervals:
+
+| run | seeds | games | result |
+|---|---|---:|---|
+| head to head: two `heuristic` chairs against two `heuristic-noengines`, rotated | 9100–9123, 9200–9223, 9300–9323 (one table each) | 72 (71 decided, 1 stall) | 37 of 71, 52.1% (40.7–63.3) |
+| `boteval strength --seeds 24`, this change against the pin | 1000–1023 | 144 | 74 of 144, 51.4% (43.3–59.4), Elo +10 |
+| `boteval strength --seeds 24`, develop against the pin, same deals | 1000–1023 | 144 | 72 of 144, 50.0% (41.9–58.1), Elo +0 |
+
+In the head to head, Ashnod's Altar was cast in 2 of the 4 games it was
+offered to `heuristic` and 0 of 4 to `heuristic-noengines`; Elspeth was
+cast whenever it was offered to either. The stall (seed 9319, table C)
+replays exactly. It is the CR 732 loop breaker: a mono-blue-artifacts
+seat crewed Thopter Fabricator again and again in an end step, so
+automatic passing was suspended and the other live seat held its pass.
+That is an existing crew loop that this deal happens to reach. Neither
+price touches the crew, and the same deal with every chair on
+`heuristic-noengines` plays a different game.
+
+## Finishers priced by the kill (#6594, S75)
+
+Overrun (+3/+3 and trample to the team) declared nothing and was priced
+at the mana-value proxy, 1.80; Craterhoof Behemoth was a 5/5 body; and
+Exsanguinate at X=4 was 2.40. In develop's 30 logged games the bot cast
+Kodama's Reach, Nature's Lore and Old Gnawbone in three windows where
+one of them turned a short swing lethal. The cards now declare what
+they do: `team_pump` on Overrun's card, `team_pump` with
+`team_pump_per_creature` on Craterhoof's enters effect, and
+`lose_life_each_opponent_x` on Exsanguinate. With `PriceFinishers`
+(`heuristic/finisher.go`) a team-pump cast in the bot's own main phase
+before combat is worth the attack it adds and `LethalBonus` once when
+the whole team pumped (a hasty Craterhoof among it) makes an all-in
+swing at some opponent lethal that was not, the defender blocking as
+well as it can. An X drain is worth X at `DamageToOpponent` per opponent
+and `LethalBonus` per seat it kills. The turn plan does not replace a
+cast that makes the kill with a set of developing casts: in the first
+rerun, a lethal Craterhoof (33.9) lost to Courser of Kruphix then Hour of
+Promise (37.3). `heuristic-nofinishers` turns the price off.
+
+30 all-heuristic games with decision logs (the issue's shape: seeds
+9100–9109, 9200–9209, 9300–9309, rotation, lockstep, no stalls):
+
+| build | Overrun cast / windows | Craterhoof | Exsanguinate | lethal finisher windows taken / missed |
+|---|---|---|---|---|
+| develop `ad5fc7925` | 5 / 48 | 1 / 12 | 1 / 16 | — (the issue counts 3 missed) |
+| with the price | 7 / 41 | 2 / 2 | 2 / 13 | 3 / 0 |
+
+Four positions join the strength suite (`finisher-lethal-*`): the
+missed Craterhoof window, a taken one, an Overrun and an Exsanguinate
+for X=5 into a seat at 5. Head to head, `boteval strength --seeds 16
+--baseline heuristic-nofinishers`: 53 of 96, 55.2% (45.3–64.8), Elo +36
+(−33 to +106); deal pairs won both ways 5 to 0, 43 split. Against the
+pin, `--seeds 24`: 72 of 144, 50.0% (41.9–58.1), as develop's 72 on the
+same deals; the suite 230 of 247, the pin 204. Sanguine Bond is still
+priced as a bare enchantment.
+
+## Instant-speed interaction (#6596, S75)
+
+Round 3's instant-speed pass. All runs: develop `ad5fc7925`, the dump
+from `work/s82-cards` with its 35 `reversible_card` printings flattened,
+2026-12-14 UTC.
+
+**The finding.** 30 all-heuristic games with decision logs, `boteval
+arena --seats heuristic ×4 --rotate --lockstep --block-grace 0`, 10 on
+each curated table (seeds 9100–9109, 9200–9209, 9300–9309). Counted from
+the Layer B windows: an applied cast of an instant from hand whose every
+pick is an opposing creature and whose purpose declares `remove`, damage
+or an exile.
+
+| | develop | `HoldInstantRemoval` on |
+|---|---:|---:|
+| instant creature removal cast | 157 | 125 |
+| in the bot's own first main phase, empty stack | 87 | 45 |
+| on an opponent's turn | 18 (11.5%, 7.4–17.4) | 42 (33.6%, 25.9–42.3) |
+| of those, in response to something on the stack | 4 | 36 |
+| of those, in an end step with an empty stack | 4 | 6 |
+
+Fact or Fiction was offered in 64 windows and Teferi's Protection in 31
+on develop, every one of them on the bot's own turn; with the hold the
+counts are 52 and 74, still all on its own turn. Fact or Fiction prices
+1.20 (no declared draw), below every development cast, so the seat taps
+out around it. The hold does not change that.
+
+**`HoldInstantRemoval` (kept).** The rule is in
+[bot.md](bot.md#instant-removal-waits-for-an-opponents-turn-6596-s75).
+In each of the 45 own-main-phase casts that remain, removing the pick
+gains `cant_block.go`'s swing more than `PassThreshold`: the hold lets
+removal that opens the attack go. A first version released the hold whenever the pick
+could block any creature of the bot's; that kept 62 of them, because
+nearly every untapped creature can block something.
+
+| Measure | Games | Result |
+|---|---:|---|
+| head to head against `heuristic-noholdremoval`, seeds 1000–1023 | 144 | 75 / 68, 52.4% (44.3–60.5), Elo +17; one stall |
+| the same, seeds 2000–2023 | 144 | 73 / 71, 50.7% (42.6–58.7), Elo +5 |
+| both batches | 288 | 148 / 139, 51.6% (45.8–57.3) |
+| against `heuristic-pinned` (`7f9090ce8`), seeds 1000–1023 | 144 | 83 / 61, 57.6% (49.5–65.4), Elo +53 |
+| develop alone against the pin, the same deals | 144 | 72 / 72, 50.0% (41.9–58.1); deal pairs won both ways 11 and 11, against 18 and 7 with the hold |
+
+The stall (seeds 1000–1023, table C, seed 1023, the current side in
+chairs 0 and 2) replays in `boteval arena --seats
+heuristic,heuristic-noholdremoval,heuristic,heuristic-noholdremoval
+--seed 1020 --games 4 --rotate --lockstep`: at turn 12's end step a
+seat's Layer A pass is not applied while the other live seat's "Crew 2:
+stop here" choice is pending. No removal decision is involved. The
+strength suite is unchanged: 226 of 243, the pin 202, no new miss.
+`heuristic-noholdremoval` seats today's heuristic without the hold.
+Reports and decision logs stayed on the cloud machine.
+
+## The cleanup discard offered cheapest first (#6592, S75)
+
+A discard to hand size of more than one card was capped at twelve
+subsets, spent in hand order, so every subset offered could hold the
+same two spells: at ten lands, izzet-spellslinger discarded Aetherize,
+Counterspell and a Mountain and kept an Island, because no subset of
+three lands was on offer. The heuristic's score of each subset was
+right; it chose among the wrong ones. `aiseat.DiscardPricer`
+(`legal.Options.OrderDiscard`) now orders the hand cheapest to keep
+first, by the price the score already used (`heuristic/discard_order.go`),
+so the first subset offered is the one the score likes best.
+`Config.OrderDiscards`; the arena's `heuristic-nodiscardorder` turns it
+off.
+
+30 all-heuristic games with decision logs, `boteval arena --rotate
+--lockstep --block-grace 0`, 10 on each curated table (seeds 9100–9109,
+9200–9209, 9300–9309), 2026-12-14 UTC, no stalls. A miss is a cleanup
+discard at 7+ lands in play that pitches a spell while a land stays in
+hand:
+
+| build | cleanup discards | misses | spells pitched in misses |
+|---|---:|---:|---:|
+| develop `ad5fc7925` | 35 | 8 | 24 |
+| with the order | 38 | 1 | 2 |
+
+The one left is esper-control at exactly seven lands holding Dig Through
+Time (eight mana): the Command Tower is its eighth mana, priced 3.1
+against Force of Negation's 3.0, so the bot keeps it. Three multi-card
+windows from the second run are in the strength suite
+(`discard-dead-multi-*`). Head to head, `boteval strength --seeds 16
+--baseline heuristic-nodiscardorder` (96 games, every deal in both
+seatings): 47 of 96, 49.0% (39.2–58.8), Elo −7 (−76 to +62), 47 of 48
+deal pairs split. A late discard rarely decides a game; the change
+removes a wrong pick rather than winning more. Against the pin,
+`boteval strength --seeds 24`: 71 of 144, 49.3% (41.3–57.4), Elo −5,
+against develop's 72 of 144, 50.0% (41.9–58.1), on the same deals; the
+suite 229 of 246 for both, the pin 204.
 
 ## Test knobs
 

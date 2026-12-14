@@ -247,7 +247,11 @@ func (p *Policy) raceWith(st *state, def *SeatEval, committed, joinable []*proto
 		if e.now >= def.Life {
 			turns = 1
 		}
-		if key := (swingKey{turns: turns, sure: e.sure()}); best == nil || key.beats(bestKey) {
+		key := swingKey{turns: turns, sure: e.sure()}
+		if p.cfg.RaceSparesFreeKills {
+			key.lost = p.freeLosses(st, def, swing, blockers)
+		}
+		if best == nil || key.beats(bestKey) {
 			best, bestKey = plan, key
 		}
 	}
@@ -274,8 +278,18 @@ func (p *Policy) raceWith(st *state, def *SeatEval, committed, joinable []*proto
 // mirror, preferring the exchange that killed more sent both Wurms
 // into theirs and an Ogre, and the edge left was an Ogre the defender's
 // commander could trade away for free.
+//
+// With Config.RaceSparesFreeKills (#6597) a third key sits between the
+// two: lost, the attackers the swing hands the defender as free kills
+// (freeLosses). Of two swings that end the game as soon, the one that
+// gives away fewer creatures is sent, whatever more damage the other
+// deals now. Ranking by sure alone made the race spend its spare
+// creatures to make NOW bigger: eight 1/1 Soldiers went along with a
+// Sphinx and Y'shtola at a seat on 14 behind three 2/2s, and three of
+// them died for nothing, when the Sphinx and Y'shtola raced on their
+// own (6 now + 8 next). Next turn's kill is the same either way.
 type swingKey struct {
-	turns, sure int
+	turns, lost, sure int
 }
 
 // beats reports whether k ranks strictly ahead of o.
@@ -283,7 +297,34 @@ func (k swingKey) beats(o swingKey) bool {
 	if k.turns != o.turns {
 		return k.turns < o.turns
 	}
+	if k.lost != o.lost {
+		return k.lost < o.lost
+	}
 	return k.sure > o.sure
+}
+
+// freeLosses is how many attackers of swing the defender can kill for
+// free (#6597): the most of them it can block at once, each with an
+// untapped creature that kills it and lives (soloExchange), counted as
+// a matching so that one blocker eats one attacker. It asks what the
+// defender can do, not what blockToSurvive guessed it would: the
+// defender's own block decision takes every free kill it is offered,
+// and the guess often traded a 3/1 for the creature a 2/4 then ate.
+func (p *Policy) freeLosses(st *state, def *SeatEval, swing, blockers []*protocol.CardView) int {
+	_, by := matchBlocks(swing, blockers, func(a, b *protocol.CardView) bool {
+		if !couldBlock(st, def.ID, a, b) {
+			return false
+		}
+		bk, ak := st.soloExchange(a, b, p.cfg.AttackStrikeOrder)
+		return bk && !ak
+	})
+	n := 0
+	for _, bi := range by {
+		if bi >= 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // givesFreeKill reports whether a swing that does not kill now sends an

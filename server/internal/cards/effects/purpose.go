@@ -52,9 +52,11 @@ import (
 //     row of the controller's own (#4191);
 //   - SourceCounters anywhere but an activated row of the controller's
 //     own (#5083);
-//   - TeamPump anywhere but an activated row of the controller's own,
+//   - TeamPump anywhere but an activated row of the controller's own or
+//     the card (a spell's effect or a permanent's enters effect, #6594),
 //     one that gives nothing, or one that takes power or toughness away
-//     (#4320);
+//     (#4320); TeamPumpPerCreature without a TeamPump;
+//   - LoseLifeEachOpponentX anywhere but the card (#6594);
 //   - ResolutionMana anywhere but an activated row of the controller's
 //     own, or one with no resolution or no fixed mana (#4980);
 //   - a Sweep with an unknown class or verb, an amount on a verb that
@@ -117,6 +119,22 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 		p.ExtraCombat < 0 || p.ExtraTurns < 0 || p.SkipsTurns < 0 || p.DamageToCreature < 0 || p.DamageEachOpponent < 0 || p.LifeGain < 0 ||
 		p.AwakenLand < 0 || p.ExtraLandDrops < 0 || p.LandfallExtraTriggers < 0 || p.ExtraLoyaltyActivations < 0 || p.LandsUntapped < 0 || p.Impulse < 0 || p.CreatureTokens < 0 || p.SourceCounters < 0 {
 		fail("has a negative amount")
+	}
+	if p.PileSplit < 0 {
+		fail("has a negative amount")
+	}
+	drawSlot := slot == PurposeOnCard || slot == PurposeOnSpellMode
+	if (p.DrawsIsX || p.DrawsCounted != "" || p.PileSplit != 0) && !drawSlot {
+		fail("sets DrawsIsX, DrawsCounted or PileSplit off the card or a spell's mode — they are what a spell draws (#6593)")
+	}
+	if p.DrawsIsX && p.DrawsCounted != "" {
+		fail("sets both DrawsIsX and DrawsCounted (#6593)")
+	}
+	if (p.DrawsIsX || p.DrawsCounted != "") && p.Draws != 0 {
+		fail("sets Draws beside DrawsIsX or DrawsCounted — a counted or X draw has no printed number (#6593)")
+	}
+	if c := p.DrawsCounted; c != "" && c != game.DrawCountCreatures && c != game.DrawCountGreatestPowerNonHuman {
+		fail("names a DrawsCounted other than creatures or greatest_power_non_human (#6593)")
 	}
 	if p.LandsUntapped > p.Lands {
 		fail("says more lands enter untapped (LandsUntapped) than it puts onto the battlefield (Lands) (ADR 0136 §2)")
@@ -192,6 +210,12 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	}
 	checkPump(p.Pump, fail)
 	checkTeamPump(p.TeamPump, slot, fail)
+	if p.LoseLifeEachOpponentX && slot != PurposeOnCard {
+		fail("sets LoseLifeEachOpponentX off the card — it is the announced X of a spell (#6594)")
+	}
+	if p.TeamPumpPerCreature && p.TeamPump == nil {
+		fail("sets TeamPumpPerCreature without a TeamPump — it says the TeamPump's amounts are per creature (#6594)")
+	}
 	checkDiscardPayoff(p.DiscardPayoff, fail)
 	checkDiscardPayoff(p.OnOpponentDiscard, fail)
 	checkLandfallPayoff(p.LandfallPayoff, fail)
@@ -306,15 +330,17 @@ func checkPump(pm *game.Pump, fail func(string)) {
 }
 
 // checkTeamPump is checkPurpose's half for a declared TeamPump (#4320):
-// on an activated row of the controller's own, a pump that gives
-// something (checkPump) and takes nothing away. A row that shrinks the
-// team is not the benefit the bot prices it as.
+// on an activated row of the controller's own or on the card (#6594: a
+// spell's effect, Overrun, or a permanent's enters effect, Craterhoof
+// Behemoth), a pump that gives something (checkPump) and takes nothing
+// away. A row that shrinks the team is not the benefit the bot prices
+// it as.
 func checkTeamPump(pm *game.Pump, slot PurposeSlot, fail func(string)) {
 	if pm == nil {
 		return
 	}
-	if slot != PurposeOnActivated {
-		fail("sets TeamPump off an activated row of its controller's own — it is what a row gives the creatures its controller controls, and an any-player row pumps another player's (#4320)")
+	if slot != PurposeOnActivated && slot != PurposeOnCard {
+		fail("sets TeamPump off an activated row of its controller's own or the card — it is what a row, a spell or an enters effect gives the creatures its controller controls, and an any-player row pumps another player's (#4320, #6594)")
 	}
 	if pm.Power < 0 || pm.Toughness < 0 {
 		fail("sets a TeamPump that takes power or toughness away — it is a benefit (#4320)")

@@ -5248,6 +5248,12 @@ export interface PurposeView {
   kicked?: PurposeView;
   turned_face_up?: PurposeView;
   draws?: number;
+  // #6593: a draw of the announced X, a draw counted at resolution
+  // ("creatures" | "greatest_power_non_human"), and the cards of a
+  // pile split (Fact or Fiction 5).
+  draws_is_x?: boolean;
+  draws_counted?: string;
+  pile_split?: number;
   controller_loses_life?: number;
   discards?: number;
   lands?: number;
@@ -5302,15 +5308,22 @@ export interface PurposeView {
   // #5083: on an activated row of its controller's own, the +1/+1
   // counters it puts on its own source, to stay (Hangarback Walker 1).
   source_counters?: number;
-  // #4320: on an activated row of its controller's own, what it gives
-  // each creature its controller controls until end of turn, with no
-  // target (Purphoros, God of the Forge's {2}{R} row: power 1).
+  // #4320: on an activated row of its controller's own, or (#6594) on the
+  // card, what it gives each creature its controller controls until end
+  // of turn, with no target (Purphoros, God of the Forge's {2}{R} row:
+  // power 1; Overrun: +3/+3 and trample).
   team_pump?: {
     power?: number;
     toughness?: number;
     keywords?: string[];
     cant_be_blocked?: boolean;
   };
+  // #6594: team_pump's power and toughness are per creature its
+  // controller controls as it resolves (Craterhoof Behemoth's +X/+X).
+  team_pump_per_creature?: boolean;
+  // #6594: on a spell, each opponent loses X life, X the announced X
+  // (Exsanguinate).
+  lose_life_each_opponent_x?: boolean;
   // #4980: on an activated row of its controller's own, the mana it adds
   // on one numbered resolution of it this turn (Soulbright Seeker: the
   // third, "{R}{R}{R}{R}"). The row carries resolved_this_turn.
@@ -6073,6 +6086,9 @@ export interface CardView extends CastSurfaceView {
   // and for cards with non-numeric printed stats. S08.
   power?: number;
   toughness?: number;
+  // #6595: the loyalty a planeswalker card enters with (CR 306.5b), in
+  // every zone; absent on any other card.
+  starting_loyalty?: number;
   tapped?: boolean;
   // Untap-step restriction / one-shot marker state. `static` is omitted
   // for face-down cards; `next` contains player IDs and is public state.
@@ -6836,6 +6852,10 @@ export interface ManaAbilityView {
   // validates the zone and pays the exile.
   exile_self?: boolean;
   produced?: string;
+  // #6595: the cost sacrifices another permanent, read off the catalog
+  // in every zone (the hand too); sacrifice_label below is set on the
+  // battlefield only.
+  sacrifices_other?: boolean;
   // S21: "Sacrifice a creature: Add {C}{C}" (Ashnod's Altar) — a
   // mana ability whose cost sacrifices ANOTHER permanent. Mirrors
   // the identically-named fields on ActivatedAbilityView: the label

@@ -47,6 +47,27 @@ type Purpose struct {
 	// card", CR 109.5: "you" is the player who cast or activated it).
 	// On an any-player row that is the activator (ADR 0106).
 	Draws int
+	// DrawsIsX is set when its controller draws the spell's X ("draw X
+	// cards": Pull from Tomorrow) (#6593). Draws is then zero, and a
+	// reader takes the X the move names, as Sweep.AmountIsX does.
+	// Declared on the card or a spell's mode only.
+	DrawsIsX bool
+	// DrawsCounted is set when the cards its controller draws are a
+	// count taken at resolution, and names what is counted (#6593):
+	// DrawCountCreatures for "draw a card for each creature you control"
+	// (Shamanic Revelation), DrawCountGreatestPowerNonHuman for "draw
+	// cards equal to the greatest power among non-Human creatures you
+	// control" (Return of the Wildspeaker). Draws is then zero, since no
+	// printed number would be true; the reader counts from the view, as
+	// it does for TokensPerControlled. Declared on the card or a spell's
+	// mode only.
+	DrawsCounted DrawCount
+	// PileSplit is how many cards it reveals for an opponent to separate
+	// into two piles, one of which its controller puts into their hand
+	// (#6593): Fact or Fiction 5. Not a draw (CR 121.1): the cards go to
+	// the hand from a pile its controller picks. Declared on the card or
+	// a spell's mode only.
+	PileSplit int
 	// ControllerLosesLife is how much life the SOURCE'S CONTROLLER
 	// loses ("Xantcha's controller loses 2 life"). Only on an
 	// any-player activated row, where the activator and the
@@ -194,6 +215,11 @@ type Purpose struct {
 	DamageEachOpponent int
 	// LifeGain is the life its controller gains: Resolute Survivors' 1.
 	LifeGain int
+	// LoseLifeEachOpponentX is set on a spell whose each opponent loses
+	// X life, X the announced X (#6594): Exsanguinate. The amount is no
+	// printed number, so it is a flag the reader multiplies by the cast's
+	// X. Refused off the card.
+	LoseLifeEachOpponentX bool
 
 	// AwakenLand is the N of "Awaken N—[cost]" (CR 702.113a, ADR 0135
 	// §3, owner decision 6): the +1/+1 counters the cast puts on a land
@@ -260,7 +286,18 @@ type Purpose struct {
 	// it. Pump is what a row gives its own source; this is what it gives
 	// the team. Refused off an activated row of its controller's own: an
 	// any-player row pumps whoever controls the source.
+	//
+	// #6594: also on the card, for a spell whose whole effect it is
+	// (Overrun's +3/+3 and trample) or a permanent's enters effect
+	// (Craterhoof Behemoth's, with TeamPumpPerCreature).
 	TeamPump *Pump
+	// TeamPumpPerCreature makes TeamPump's power and toughness amounts
+	// PER creature its controller controls as it resolves (#6594):
+	// Craterhoof Behemoth's "+X/+X, where X is the number of creatures
+	// you control" is TeamPump {Power: 1, Toughness: 1, Keywords:
+	// [trample]} with this set. The reader counts from the view, as it
+	// does TokensPerControlled's. Refused without a TeamPump.
+	TeamPumpPerCreature bool
 	// ResolutionMana is the mana an activated row of its controller's
 	// own adds on one numbered resolution of it in a turn (#4980):
 	// Soulbright Seeker's "If this is the third time this ability has
@@ -389,6 +426,18 @@ func (p Purpose) DeclaresSweep() bool {
 	}
 	return (p.Kicked != nil && p.Kicked.DeclaresSweep()) || (p.FaceUp != nil && p.FaceUp.DeclaresSweep())
 }
+
+// DrawCount is Purpose.DrawsCounted: what a counted draw counts
+// (#6593).
+type DrawCount string
+
+const (
+	// DrawCountCreatures counts the creatures its controller controls.
+	DrawCountCreatures DrawCount = "creatures"
+	// DrawCountGreatestPowerNonHuman is the greatest power among the
+	// non-Human creatures its controller controls.
+	DrawCountGreatestPowerNonHuman DrawCount = "greatest_power_non_human"
+)
 
 // AuraPurpose is Purpose.Aura: what an Aura does to what it enchants.
 type AuraPurpose string
@@ -871,6 +920,9 @@ func CardPurposeOfPtr(c *Card) Purpose {
 func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 	out := Purpose{
 		Draws:                     p.Draws + o.Draws,
+		DrawsIsX:                  p.DrawsIsX || o.DrawsIsX,
+		DrawsCounted:              p.DrawsCounted,
+		PileSplit:                 p.PileSplit + o.PileSplit,
 		ControllerLosesLife:       p.ControllerLosesLife + o.ControllerLosesLife,
 		Discards:                  p.Discards + o.Discards,
 		Lands:                     p.Lands + o.Lands,
@@ -938,6 +990,9 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 	}
 	if out.TokensPerControlled == "" {
 		out.TokensPerControlled = o.TokensPerControlled
+	}
+	if out.DrawsCounted == "" {
+		out.DrawsCounted = o.DrawsCounted
 	}
 	if out.CreatureEnterPayoff == nil {
 		out.CreatureEnterPayoff = o.CreatureEnterPayoff

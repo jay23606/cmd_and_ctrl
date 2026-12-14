@@ -37,6 +37,19 @@ type PurposeView struct {
 	// Draws is the cards its controller draws (on an any-player row,
 	// the activator).
 	Draws int `json:"draws,omitempty"`
+	// DrawsIsX: its controller draws the X the move announces ("draw X
+	// cards": Pull from Tomorrow) (#6593). Draws is then zero.
+	DrawsIsX bool `json:"draws_is_x,omitempty"`
+	// DrawsCounted names what a draw counted at resolution counts
+	// (#6593): "creatures" (a card for each creature its controller
+	// controls) or "greatest_power_non_human" (the greatest power among
+	// the non-Human creatures its controller controls). Draws is then
+	// zero.
+	DrawsCounted string `json:"draws_counted,omitempty"`
+	// PileSplit is how many cards it reveals for an opponent to split
+	// into two piles, one of which goes to its controller's hand: Fact
+	// or Fiction 5 (#6593).
+	PileSplit int `json:"pile_split,omitempty"`
 	// ControllerLosesLife is the life the SOURCE'S controller loses.
 	// Any-player activated rows only (ADR 0106 §1 decision 8).
 	ControllerLosesLife int `json:"controller_loses_life,omitempty"`
@@ -137,6 +150,13 @@ type PurposeView struct {
 	// target (#4320): Purphoros, God of the Forge's {2}{R} row
 	// {power: 1}. Pump is what a row gives its own source.
 	TeamPump *PumpView `json:"team_pump,omitempty"`
+	// TeamPumpPerCreature: TeamPump's power and toughness are per
+	// creature the controller controls as it resolves (#6594): Craterhoof
+	// Behemoth's +X/+X is team_pump {power: 1, toughness: 1} with this.
+	TeamPumpPerCreature bool `json:"team_pump_per_creature,omitempty"`
+	// LoseLifeEachOpponentX: on a spell, each opponent loses X life, X
+	// the cast's announced X (#6594): Exsanguinate.
+	LoseLifeEachOpponentX bool `json:"lose_life_each_opponent_x,omitempty"`
 	// ResolutionMana is the mana an activated row of the controller's
 	// own adds on one numbered resolution of it this turn (#4980):
 	// Soulbright Seeker's {Resolution: 3, Mana: "{R}{R}{R}{R}"}. Such a
@@ -422,6 +442,9 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		Kicked:                    viewOfPurpose(derefPurpose(p.Kicked)),
 		TurnedFaceUp:              viewOfPurpose(derefPurpose(p.FaceUp)),
 		Draws:                     p.Draws,
+		DrawsIsX:                  p.DrawsIsX,
+		DrawsCounted:              string(p.DrawsCounted),
+		PileSplit:                 p.PileSplit,
 		ControllerLosesLife:       p.ControllerLosesLife,
 		Discards:                  p.Discards,
 		Lands:                     p.Lands,
@@ -439,6 +462,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		PreventCombatDamageToSelf: p.PreventCombatDamageToSelf,
 		DamageToCreature:          p.DamageToCreature,
 		DamageEachOpponent:        p.DamageEachOpponent,
+		LoseLifeEachOpponentX:     p.LoseLifeEachOpponentX,
 		LifeGain:                  p.LifeGain,
 		AwakenLand:                p.AwakenLand,
 		ExtraLandDrops:            p.ExtraLandDrops,
@@ -467,6 +491,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 	}
 	if pm := p.TeamPump; pm != nil {
 		v.TeamPump = &PumpView{Power: pm.Power, Toughness: pm.Toughness, Keywords: append([]string(nil), pm.Keywords...), CantBeBlocked: pm.CantBeBlocked}
+		v.TeamPumpPerCreature = p.TeamPumpPerCreature
 	}
 	if d := p.DiscardPayoff; d != nil {
 		v.DiscardPayoff = &DiscardPayoffView{
