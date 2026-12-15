@@ -118,6 +118,24 @@ type Config struct {
 	// something on the stack. On in DefaultConfig; off in BaselineConfig
 	// and the arena's `heuristic-noholdremoval`.
 	HoldInstantRemoval bool
+	// PriceShieldSaves prices a spell that shields the bot's whole side
+	// (Teferi's Protection) by what it saves from the stack or from
+	// combat damage (shield_save.go, #6596). Off prices it by its mana
+	// value. On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noholdup`.
+	PriceShieldSaves bool
+	// HoldUpMana keeps mana open in the bot's own main phase for an
+	// instant in hand when what that instant is expected to be worth on
+	// the opponents' turns beats what the mana would develop now
+	// (holdup.go, #6596). On in DefaultConfig; off in BaselineConfig and
+	// the arena's `heuristic-noholdup`.
+	HoldUpMana bool
+	// PriceIdleCrew prices crewing a Vehicle below passing when the crew
+	// can pay off nothing this turn: the Vehicle is already a creature,
+	// or no attack (the bot's turn) or block (an opponent's) is left
+	// before cleanup ends it (idle_crew.go, #6615). On in DefaultConfig;
+	// off in BaselineConfig and the arena's `heuristic-noidlecrew`.
+	PriceIdleCrew bool
 
 	// LandValue prices the once-a-turn land drop. Above every
 	// ordinary cast on purpose — land first, then spend.
@@ -305,6 +323,12 @@ type Config struct {
 	// declares itself a curse is never put on the bot's own. Off (the
 	// baseline) prices every Aura's host as a target to hit.
 	PriceAuraPurpose bool
+	// ShareAuraBenefit prices a buff Aura on the bot's own creature at
+	// auraBenefitShare of the host's worth, not all of it (aura_host.go,
+	// #6612): +1/+1 on a creature does not add a second creature. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-fullaurahost`.
+	ShareAuraBenefit bool
 	// HoldFlashSacrifice holds an instant-speed cast of a card that
 	// prints the "flash, but sacrificed at cleanup" rider (Necromancy,
 	// Lightning Reflexes; #3712, flash_sacrifice.go) for the bot's own
@@ -625,6 +649,16 @@ type Config struct {
 	// Craterhoof a 5/5 body. On in DefaultConfig;
 	// off in BaselineConfig and the arena's `heuristic-nofinishers`.
 	PriceFinishers bool
+	// SearchLethal looks, in the bot's own main phase before combat (or
+	// after it, for burn alone), for a set of its castable spells whose
+	// burn, drains, cast triggers and team pumps kill an opponent this
+	// turn together with an all-in attack, within its mana, and casts
+	// that line's first spell; and sends the spare attackers at a seat
+	// already dead when the swing kills every opponent left
+	// (lethal_search.go, #6610). Combat counts double strike and
+	// protection from a blocker's colours. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-nolethalsearch`.
+	SearchLethal bool
 	// PriceStackDoom prices removal at a permanent the stack already
 	// removes at nothing, and counts damage already on its way toward a
 	// damage pick's kill (stack_doom.go, #3615): the second Lightning
@@ -785,6 +819,13 @@ type Config struct {
 	// source (engine_value.go, #6595). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-noengines`.
 	PriceSacOutlets bool
+	// PriceEngineYield prices an engine permanent's cast by what its
+	// declared rows yield over the bot's next turns: a row's `fires`
+	// times what one firing does, a +1/+1 counter doubler and a riot
+	// grant by the counters the bot expects to put (engine_yield.go,
+	// #6595). On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noyield`.
+	PriceEngineYield bool
 	// OrderDiscards prices the hand for the cleanup discard to hand size
 	// (aiseat.DiscardPricer, discard_order.go, #6592), so the enumerator's
 	// twelve subsets start with the cards the bot would miss least. Off,
@@ -1119,6 +1160,33 @@ type Config struct {
 	// On in DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-pumpsearly`.
 	HoldTeamPumps bool
+	// AttackOpenSeats sends an attacker that has a legal seat with
+	// nothing able to block it only at such a seat, unless the whole
+	// swing kills the other seat this turn, and points an attack a
+	// requirement owes at the seat it does most against
+	// (attack_open_seat.go, #6609). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-attackblocked`.
+	AttackOpenSeats bool
+	// AttackKeepsBlockers charges an attacker without vigilance what it
+	// is worth on defence until the bot's next untap (crack_back.go,
+	// #6608): the crack-back's cost on the life curve with it tapped
+	// less the cost with it home, plus CrackBackDeath where its absence
+	// makes the crack-back lethal. An attacker the defender's block
+	// kills is lost at its board value. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-noblockersathome`.
+	AttackKeepsBlockers bool
+	// CrackBackDeath is what a lethal crack-back costs over its life.
+	CrackBackDeath float64
+	// BlockTradesByCard prices a block by what its cards are worth
+	// (block_value.go, #6611): the attacker it kills at the larger of
+	// its body and its board value, a nontoken blocker lost the same
+	// way, a token blocker at TokenLossShare of its body, and a blocker
+	// whose death triggers a drawn card less. On in DefaultConfig; off
+	// in BaselineConfig and the arena's `heuristic-blockbodies`.
+	BlockTradesByCard bool
+	// TokenLossShare is the share of its body a creature token costs
+	// when it dies in a block under BlockTradesByCard.
+	TokenLossShare float64
 	// FreeTrampleOverflow lets a trampler's overflow past a free block
 	// through in the race's free answer (#2400, CR 702.19b): a
 	// commander chumping a Wurm still lets the Wurm's power less the
@@ -1359,6 +1427,8 @@ func DefaultConfig() Config {
 		PriceTeamPumps: true,
 		// #6594: Overrun and Craterhoof are priced by the kill they make.
 		PriceFinishers: true,
+		// #6610: a kill this turn across several cards and combat.
+		SearchLethal:   true,
 		PriceStackDoom: true,
 		// #3615: a toughness pump with nothing to stop waits.
 		PriceIdlePumps: true,
@@ -1404,10 +1474,19 @@ func DefaultConfig() Config {
 		// #6595: a planeswalker's loyalty and an Altar's outlet.
 		PricePlaneswalkerLoyalty: true,
 		PriceSacOutlets:          true,
+		PriceEngineYield:         true,
 		// #6596: instant removal waits for an opponent's turn.
 		HoldInstantRemoval: true,
+		// #6596: a shield is priced by its save, and the main phase keeps
+		// mana open for an instant worth more on the opponents' turns.
+		PriceShieldSaves: true,
+		HoldUpMana:       true,
+		// #6615: a crew that can neither attack nor block is not taken.
+		PriceIdleCrew: true,
 		// #6592: the cleanup discard is offered cheapest-to-keep first.
 		OrderDiscards: true,
+		// #6612: a buff Aura is worth a share of its host.
+		ShareAuraBenefit: true,
 		// #3615: a dead extra land is discarded before a spell.
 		DiscardBySources: true,
 		// #3615: damage at the leader is worth more than at the weakest.
@@ -1476,6 +1555,14 @@ func DefaultConfig() Config {
 		RaceSparesFreeKills: true,
 		// #6598: a team pump waits for the blocks.
 		HoldTeamPumps: true,
+		// #6609: an attacker goes at a seat it connects with.
+		AttackOpenSeats: true,
+		// #6608: an attacker is worth what it blocks next turn.
+		AttackKeepsBlockers: true,
+		CrackBackDeath:      8.0,
+		// #6611: a token trades up, an engine is worth killing.
+		BlockTradesByCard: true,
+		TokenLossShare:    0.6,
 		// #2400: trample overflow and the recast chump measured no
 		// better under RaceEndsSoonest, so they stay off.
 		FreeCommanderNeedsTax: true,
@@ -1559,6 +1646,7 @@ func BaselineConfig() Config {
 	c.PriceTargetPurposes = false
 	// #3309: an Aura's host priced by what the Aura does to it.
 	c.PriceAuraPurpose = false
+	c.ShareAuraBenefit = false
 	// #3712: a flash-with-cleanup-sacrifice card held for the main phase.
 	c.HoldFlashSacrifice = false
 	c.PriceTemporaryBodies = false
@@ -1630,6 +1718,9 @@ func BaselineConfig() Config {
 	c.RaceRefusesFreeKills = false
 	c.RaceSparesFreeKills = false
 	c.HoldTeamPumps = false
+	c.AttackOpenSeats = false
+	c.AttackKeepsBlockers = false
+	c.BlockTradesByCard = false
 	c.BlockLifeCurve = false
 	c.FreeTrampleOverflow = false
 	c.FreeCommanderNeedsTax = false
@@ -1688,6 +1779,7 @@ func BaselineConfig() Config {
 	// #4320: a team pump was the flat ActivateBase in every window.
 	c.PriceTeamPumps = false
 	c.PriceFinishers = false
+	c.SearchLethal = false
 	c.PriceStackDoom = false
 	c.PriceIdlePumps = false
 	c.PriceUtilityBodies = false
@@ -1711,7 +1803,11 @@ func BaselineConfig() Config {
 	c.PriceDrawRoom = false
 	c.PricePlaneswalkerLoyalty = false
 	c.PriceSacOutlets = false
+	c.PriceEngineYield = false
 	c.HoldInstantRemoval = false
+	c.PriceShieldSaves = false
+	c.HoldUpMana = false
+	c.PriceIdleCrew = false
 	c.OrderDiscards = false
 	c.DiscardBySources = false
 	c.ThreatWeightedAttacks = false
@@ -1851,6 +1947,9 @@ type state struct {
 	step         string
 	myTurn       bool
 	sorcerySpeed bool
+	// generalVals is decideGeneral's price of each move in this window,
+	// for HoldUpMana (holdup.go).
+	generalVals []float64
 	// beforeMyUntap is the end step of a turn after which the bot's
 	// own turn comes next (ADR 0126 §5): the last window before every
 	// permanent the bot controls untaps. Stack or no stack.
@@ -2076,7 +2175,19 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 		}
 	}
 
+	// #6610: a kill this turn across several cards and the attack is
+	// cast before anything the ordinary scoring prefers
+	// (lethal_search.go).
+	if d, ok := p.lethalLine(st, in.Moves); ok {
+		return d, nil, nil
+	}
+
 	d, plan := p.decideGeneral(ctx, st, in.Moves)
+	if d2, ok := p.holdUp(ctx, st, in.Moves, d, plan); ok {
+		// #6596 (holdup.go): the mana is kept open for an instant worth
+		// more on the opponents' turns than what it develops now.
+		d, plan = d2, nil
+	}
 	p.notePlan(st, in.Moves, plan)
 	p.noteHolds(st, in.Moves, plan)
 	p.noteFreeActivation(st, in.Moves, d)
@@ -2117,6 +2228,7 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 	sink, sinkVal, sinkReason := -1, 0.0, ""
 	anySink, anySinkVal, anySinkReason := -1, 0.0, ""
 	vals := make([]float64, len(moves))
+	st.generalVals = vals
 	for i := range moves {
 		if i%16 == 0 && ctx.Err() != nil {
 			break
@@ -2257,6 +2369,9 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 	// — the attack a CR 508.1d requirement owes while the active
 	// player's pass is withheld. This seat holds priority, so a
 	// decline would stall the table; take the owed answer.
+	if si := p.owedAttack(st, moves); si >= 0 {
+		return aiseat.Decision{Index: si, Reason: "owed: " + moves[si].Label + " (at the seat it does most against)"}, nil
+	}
 	if si := aiseat.SafeIndex(moves); si >= 0 {
 		return aiseat.Decision{Index: si, Reason: "owed: " + moves[si].Label}, nil
 	}

@@ -452,6 +452,26 @@ const VariantPumpsEarly = "pumpsearly"
 // PumpsEarlyContestant is an arena name only.
 const PumpsEarlyContestant = string(tiers.Heuristic) + "-" + VariantPumpsEarly
 
+// VariantBlockBodies is today's heuristic pricing a block by its creatures' bodies alone, as before #6611 (Config.BlockTradesByCard false), seated as `heuristic-blockbodies`.
+const VariantBlockBodies = "blockbodies"
+
+// BlockBodiesContestant is an arena name only.
+const BlockBodiesContestant = string(tiers.Heuristic) + "-" + VariantBlockBodies
+
+// VariantAttackBlocked is today's heuristic choosing an attacker's seat
+// without preferring one that cannot block it, as before #6609
+// (Config.AttackOpenSeats false), seated as `heuristic-attackblocked`.
+const VariantAttackBlocked = "attackblocked"
+
+// AttackBlockedContestant is an arena name only.
+const AttackBlockedContestant = string(tiers.Heuristic) + "-" + VariantAttackBlocked
+
+// VariantNoBlockersAtHome is today's heuristic pricing an attacker without what it is worth on defence until its next untap, as before #6608 (Config.AttackKeepsBlockers false), seated as `heuristic-noblockersathome`.
+const VariantNoBlockersAtHome = "noblockersathome"
+
+// NoBlockersAtHomeContestant is an arena name only.
+const NoBlockersAtHomeContestant = string(tiers.Heuristic) + "-" + VariantNoBlockersAtHome
+
 // VariantNoPlayerChoices disables only #3615's answer to a "choose a
 // player / an opponent" by what it does to the seat chosen
 // (Config.PricePlayerChoices false), seated as
@@ -480,6 +500,15 @@ const VariantNoEngines = "noengines"
 // NoEnginesContestant is an arena name only.
 const NoEnginesContestant = string(tiers.Heuristic) + "-" + VariantNoEngines
 
+// VariantNoYield is today's heuristic pricing an engine permanent's cast
+// without what its declared rows and counter statics yield over the next
+// turns (Config.PriceEngineYield false) (#6595), seated as
+// `heuristic-noyield`.
+const VariantNoYield = "noyield"
+
+// NoYieldContestant is an arena name only.
+const NoYieldContestant = string(tiers.Heuristic) + "-" + VariantNoYield
+
 // VariantNoFinishers disables only #6594's price of a team pump on a
 // cast (Overrun, Craterhoof Behemoth) by the attack and the kill it makes
 // (Config.PriceFinishers false), seated as `heuristic-nofinishers`.
@@ -488,6 +517,22 @@ const VariantNoFinishers = "nofinishers"
 // NoFinishersContestant is an arena name only.
 const NoFinishersContestant = string(tiers.Heuristic) + "-" + VariantNoFinishers
 
+// VariantFullAuraHost is today's heuristic pricing a buff Aura on its own
+// creature at the host's whole worth, as before #6612
+// (Config.ShareAuraBenefit false), seated as `heuristic-fullaurahost`.
+const VariantFullAuraHost = "fullaurahost"
+
+// FullAuraHostContestant is an arena name only.
+const FullAuraHostContestant = string(tiers.Heuristic) + "-" + VariantFullAuraHost
+
+// VariantNoLethalSearch disables only #6610's search for a kill this
+// turn that takes several cards and combat, and its game-winning swing
+// (Config.SearchLethal false), seated as `heuristic-nolethalsearch`.
+const VariantNoLethalSearch = "nolethalsearch"
+
+// NoLethalSearchContestant is an arena name only.
+const NoLethalSearchContestant = string(tiers.Heuristic) + "-" + VariantNoLethalSearch
+
 // VariantNoHoldRemoval is today's heuristic casting instant removal
 // whenever it clears the bar, as before #6596 (Config.HoldInstantRemoval
 // false), seated as `heuristic-noholdremoval`.
@@ -495,6 +540,24 @@ const VariantNoHoldRemoval = "noholdremoval"
 
 // NoHoldRemovalContestant is an arena name only.
 const NoHoldRemovalContestant = string(tiers.Heuristic) + "-" + VariantNoHoldRemoval
+
+// VariantNoHoldUp is today's heuristic without #6596's mana held up in
+// its main phase for an instant worth more on the opponents' turns, and
+// pricing a shield spell (Teferi's Protection) by its mana value
+// (Config.HoldUpMana and Config.PriceShieldSaves false), seated as
+// `heuristic-noholdup`.
+const VariantNoHoldUp = "noholdup"
+
+// NoHoldUpContestant is an arena name only.
+const NoHoldUpContestant = string(tiers.Heuristic) + "-" + VariantNoHoldUp
+
+// VariantNoIdleCrew is today's heuristic crewing a Vehicle whenever the
+// flat activation price clears passing, as before #6615
+// (Config.PriceIdleCrew false), seated as `heuristic-noidlecrew`.
+const VariantNoIdleCrew = "noidlecrew"
+
+// NoIdleCrewContestant is an arena name only.
+const NoIdleCrewContestant = string(tiers.Heuristic) + "-" + VariantNoIdleCrew
 
 // VariantNoDiscardOrder disables only #6592's ordering of the hand for
 // the cleanup discard to hand size (Config.OrderDiscards false), seated
@@ -575,12 +638,20 @@ const PinnedContestant = pinned.Name
 // `heuristic-racefreekills` (#6569) is one too.
 // `heuristic-racespendsfree` (#6597) is one too.
 // `heuristic-pumpsearly` (#6598) is one too.
+// `heuristic-blockbodies` (#6611) is one too.
+// `heuristic-attackblocked` (#6609) is one too.
+// `heuristic-noblockersathome` (#6608) is one too.
 // `heuristic-noplayerchoices` (#3615) is one too.
 // `heuristic-nodrawcount` (#6593) is one too.
 // `heuristic-noengines` (#6595) is one too.
+// `heuristic-noyield` (#6595) is one too.
 // `heuristic-nofinishers` (#6594) is one too.
+// `heuristic-fullaurahost` (#6612) is one too.
+// `heuristic-nolethalsearch` (#6610) is one too.
 // `heuristic-noholdremoval` (#6596) is one too.
+// `heuristic-noholdup` (#6596) is one too.
 // `heuristic-nodiscardorder` (#6592) is one too.
+// `heuristic-noidlecrew` (#6615) is one too.
 func ParseContestant(s string) (SeatSpec, error) {
 	switch s {
 	case PinnedContestant:
@@ -683,18 +754,34 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantRaceSpendsFree}, nil
 	case PumpsEarlyContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantPumpsEarly}, nil
+	case BlockBodiesContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantBlockBodies}, nil
+	case AttackBlockedContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantAttackBlocked}, nil
+	case NoBlockersAtHomeContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBlockersAtHome}, nil
 	case NoPlayerChoicesContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoPlayerChoices}, nil
 	case NoDrawCountContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoDrawCount}, nil
 	case NoEnginesContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoEngines}, nil
+	case NoYieldContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoYield}, nil
 	case NoFinishersContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoFinishers}, nil
+	case FullAuraHostContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFullAuraHost}, nil
+	case NoLethalSearchContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoLethalSearch}, nil
 	case NoHoldRemovalContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoHoldRemoval}, nil
+	case NoHoldUpContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoHoldUp}, nil
 	case NoDiscardOrderContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoDiscardOrder}, nil
+	case NoIdleCrewContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoIdleCrew}, nil
 	case NoResolutionManaContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoResolutionMana}, nil
 	case NoHasteTapContestant:
@@ -962,15 +1049,25 @@ func knownVariant(v string) bool {
 		return true
 	case VariantPumpsEarly:
 		return true
+	case VariantBlockBodies:
+		return true
+	case VariantAttackBlocked:
+		return true
+	case VariantNoBlockersAtHome:
+		return true
 	case VariantNoPlayerChoices:
 		return true
-	case VariantNoDrawCount, VariantNoHoldRemoval:
+	case VariantNoDrawCount, VariantNoHoldRemoval, VariantNoHoldUp:
 		return true
-	case VariantNoEngines:
+	case VariantNoEngines, VariantNoYield:
 		return true
-	case VariantNoFinishers:
+	case VariantNoFinishers, VariantNoLethalSearch:
+		return true
+	case VariantFullAuraHost:
 		return true
 	case VariantNoDiscardOrder:
+		return true
+	case VariantNoIdleCrew:
 		return true
 	}
 	return false
@@ -1676,6 +1773,18 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.HoldTeamPumps = false
 		opt.Heuristic = &h
+	case VariantBlockBodies:
+		h := heuristic.DefaultConfig()
+		h.BlockTradesByCard = false
+		opt.Heuristic = &h
+	case VariantAttackBlocked:
+		h := heuristic.DefaultConfig()
+		h.AttackOpenSeats = false
+		opt.Heuristic = &h
+	case VariantNoBlockersAtHome:
+		h := heuristic.DefaultConfig()
+		h.AttackKeepsBlockers = false
+		opt.Heuristic = &h
 	case VariantNoPlayerChoices:
 		h := heuristic.DefaultConfig()
 		h.PricePlayerChoices = false
@@ -1690,17 +1799,38 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h.PricePlaneswalkerLoyalty = false
 		h.PriceSacOutlets = false
 		opt.Heuristic = &h
+	case VariantNoYield:
+		h := heuristic.DefaultConfig()
+		h.PriceEngineYield = false
+		opt.Heuristic = &h
 	case VariantNoFinishers:
 		h := heuristic.DefaultConfig()
 		h.PriceFinishers = false
+		opt.Heuristic = &h
+	case VariantFullAuraHost:
+		h := heuristic.DefaultConfig()
+		h.ShareAuraBenefit = false
+		opt.Heuristic = &h
+	case VariantNoLethalSearch:
+		h := heuristic.DefaultConfig()
+		h.SearchLethal = false
 		opt.Heuristic = &h
 	case VariantNoHoldRemoval:
 		h := heuristic.DefaultConfig()
 		h.HoldInstantRemoval = false
 		opt.Heuristic = &h
+	case VariantNoHoldUp:
+		h := heuristic.DefaultConfig()
+		h.HoldUpMana = false
+		h.PriceShieldSaves = false
+		opt.Heuristic = &h
 	case VariantNoDiscardOrder:
 		h := heuristic.DefaultConfig()
 		h.OrderDiscards = false
+		opt.Heuristic = &h
+	case VariantNoIdleCrew:
+		h := heuristic.DefaultConfig()
+		h.PriceIdleCrew = false
 		opt.Heuristic = &h
 	}
 	if spec.Tier.NeedsModel() && spec.Deck != "" {

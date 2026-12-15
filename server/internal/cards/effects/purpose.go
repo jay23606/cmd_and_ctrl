@@ -3,6 +3,7 @@ package effects
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/game"
@@ -52,8 +53,13 @@ import (
 //     row of the controller's own (#4191);
 //   - SourceCounters anywhere but an activated row of the controller's
 //     own (#5083);
-//   - TeamPump anywhere but an activated row of the controller's own or
-//     the card (a spell's effect or a permanent's enters effect, #6594),
+//   - a CastPayoff anywhere but a triggered row, one that pays nothing,
+//     or one that names an unknown kind of spell (#6610);
+//   - InstantSorceryExtraTriggers anywhere but the card, or on a card
+//     with no TriggerDoubler (#6610);
+//   - TeamPump anywhere but an activated row of the controller's own,
+//     the card (a spell's effect or a permanent's enters effect, #6594)
+//     or a spell's mode (Akroma's Will, #6610),
 //     one that gives nothing, or one that takes power or toughness away
 //     (#4320); TeamPumpPerCreature without a TeamPump;
 //   - LoseLifeEachOpponentX anywhere but the card (#6594);
@@ -76,6 +82,13 @@ import (
 //     offer, or whose inner purpose is empty, nests another, or
 //     declares what only the card's own slot may (checkConditionalPurposes).
 //   - a negative rider, or one on a triggered row (checkRiders, #4978).
+//   - Fires (#6595) off a triggered row, of an unknown frequency, beside
+//     a payoff that already says when it pays, or on a row that declares
+//     nothing one firing does; EnteringCounters or DrawsAtPower off a
+//     creature_enters row, DrawsAtPower without Draws and
+//     EnteringCounters, LoseLifeThatMuch off a life_gain row;
+//     DoublesPlusOneCounters off the card or on one with no Replacement,
+//     CreatureEntryCounters off the card or on one with no Static.
 
 // purposeSlot says where a Purpose was declared, for the guard's rules.
 type PurposeSlot int
@@ -117,7 +130,7 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.Draws < 0 || p.ControllerLosesLife < 0 || p.Discards < 0 || p.Lands < 0 ||
 		p.Tutors < 0 || p.SelfMillTutor < 0 || p.Tokens < 0 || p.Energy < 0 || p.Sweep.Amount < 0 ||
 		p.ExtraCombat < 0 || p.ExtraTurns < 0 || p.SkipsTurns < 0 || p.DamageToCreature < 0 || p.DamageEachOpponent < 0 || p.LifeGain < 0 ||
-		p.AwakenLand < 0 || p.ExtraLandDrops < 0 || p.LandfallExtraTriggers < 0 || p.ExtraLoyaltyActivations < 0 || p.LandsUntapped < 0 || p.Impulse < 0 || p.CreatureTokens < 0 || p.SourceCounters < 0 {
+		p.AwakenLand < 0 || p.ExtraLandDrops < 0 || p.LandfallExtraTriggers < 0 || p.InstantSorceryExtraTriggers < 0 || p.ExtraLoyaltyActivations < 0 || p.LandsUntapped < 0 || p.Impulse < 0 || p.CreatureTokens < 0 || p.SourceCounters < 0 {
 		fail("has a negative amount")
 	}
 	if p.PileSplit < 0 {
@@ -147,6 +160,9 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	}
 	if p.LandfallExtraTriggers != 0 && slot != PurposeOnCard {
 		fail("sets LandfallExtraTriggers off the card — a landfall doubler is the card's own static (#3146)")
+	}
+	if p.InstantSorceryExtraTriggers != 0 && slot != PurposeOnCard {
+		fail("sets InstantSorceryExtraTriggers off the card — a cast-trigger doubler is the card's own static (#6610)")
 	}
 	if p.ExtraLoyaltyActivations != 0 && slot != PurposeOnCard && slot != PurposeOnActivated {
 		fail("sets ExtraLoyaltyActivations off the card or an activated row of its controller's own — it grants the planeswalkers of whoever resolves it (#4191)")
@@ -181,6 +197,10 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.LifeGainPayoff != nil && slot != PurposeOnTriggered {
 		fail("sets LifeGainPayoff off a triggered row — it is a \"whenever you gain life\" trigger (#4979)")
 	}
+	if p.CastPayoff != nil && slot != PurposeOnTriggered {
+		fail("sets CastPayoff off a triggered row — it is a \"whenever you cast\" trigger (#6610)")
+	}
+	checkCastPayoff(p.CastPayoff, fail)
 	if p.CreatureTokens > p.Tokens {
 		fail("declares more CreatureTokens than Tokens (#3165)")
 	}
@@ -216,6 +236,7 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.TeamPumpPerCreature && p.TeamPump == nil {
 		fail("sets TeamPumpPerCreature without a TeamPump — it says the TeamPump's amounts are per creature (#6594)")
 	}
+	checkFires(p, slot, fail)
 	checkDiscardPayoff(p.DiscardPayoff, fail)
 	checkDiscardPayoff(p.OnOpponentDiscard, fail)
 	checkLandfallPayoff(p.LandfallPayoff, fail)
@@ -229,6 +250,51 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	checkResolutionMana(p.ResolutionMana, slot, fail)
 	if (p.Kicked != nil || p.FaceUp != nil) && slot != PurposeOnCard {
 		fail("sets Kicked or FaceUp off the card — what a kicker or a turn face up adds is the card's own (#3762)")
+	}
+}
+
+// checkFires is the guard for Purpose.Fires and the fields that ride on
+// it (#6595). Fires is a triggered row's, needs something one firing
+// does, and is refused beside a payoff that already says when it pays.
+// EnteringCounters and DrawsAtPower are a creature_enters row's,
+// LoseLifeThatMuch a life_gain row's. DoublesPlusOneCounters and
+// CreatureEntryCounters are the card's own statics.
+func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
+	if p.EnteringCounters < 0 || p.DrawsAtPower < 0 || p.CreatureEntryCounters < 0 {
+		fail("has a negative amount")
+	}
+	if (p.DoublesPlusOneCounters || p.CreatureEntryCounters != 0) && slot != PurposeOnCard {
+		fail("sets DoublesPlusOneCounters or CreatureEntryCounters off the card — each is the card's own static (#6595)")
+	}
+	if p.Fires == "" {
+		if p.EnteringCounters != 0 || p.DrawsAtPower != 0 || p.LoseLifeThatMuch {
+			fail("sets EnteringCounters, DrawsAtPower or LoseLifeThatMuch without Fires — each says what one firing does (#6595)")
+		}
+		return
+	}
+	if slot != PurposeOnTriggered {
+		fail("sets Fires off a triggered row — it is how often a trigger fires (#6595)")
+	}
+	if !p.Fires.Known() {
+		fail(fmt.Sprintf("sets Fires to %q, which is not a known frequency (#6595)", p.Fires))
+	}
+	if p.DeathPayoff || p.DiscardPayoff != nil || p.LandfallPayoff != nil || p.CreatureEnterPayoff != nil || p.LifeGainPayoff != nil {
+		fail("sets Fires beside a payoff that already says when it pays (#6595)")
+	}
+	if (p.EnteringCounters != 0 || p.DrawsAtPower != 0) && p.Fires != game.FiresCreatureEnters {
+		fail("sets EnteringCounters or DrawsAtPower on a row that does not fire on a creature entering (#6595)")
+	}
+	if p.DrawsAtPower != 0 && (p.Draws == 0 || p.EnteringCounters == 0) {
+		fail("sets DrawsAtPower without both Draws and EnteringCounters — it splits the row between the two (#6595)")
+	}
+	if p.LoseLifeThatMuch && p.Fires != game.FiresLifeGain {
+		fail("sets LoseLifeThatMuch on a row that does not fire on its controller gaining life (#6595)")
+	}
+	once := p
+	once.Fires, once.Answers = "", 0
+	once.EnteringCounters, once.DrawsAtPower, once.LoseLifeThatMuch = 0, 0, false
+	if once.IsZero() && p.EnteringCounters == 0 && !p.LoseLifeThatMuch {
+		fail("sets Fires on a row that declares nothing one firing does (#6595)")
 	}
 }
 
@@ -339,8 +405,8 @@ func checkTeamPump(pm *game.Pump, slot PurposeSlot, fail func(string)) {
 	if pm == nil {
 		return
 	}
-	if slot != PurposeOnActivated && slot != PurposeOnCard {
-		fail("sets TeamPump off an activated row of its controller's own or the card — it is what a row, a spell or an enters effect gives the creatures its controller controls, and an any-player row pumps another player's (#4320, #6594)")
+	if slot != PurposeOnActivated && slot != PurposeOnCard && slot != PurposeOnSpellMode {
+		fail("sets TeamPump off an activated row of its controller's own, the card or a spell's mode — it is what a row, a spell or an enters effect gives the creatures its controller controls, and an any-player row pumps another player's (#4320, #6594, #6610)")
 	}
 	if pm.Power < 0 || pm.Toughness < 0 {
 		fail("sets a TeamPump that takes power or toughness away — it is a benefit (#4320)")
@@ -385,6 +451,26 @@ func checkLandfallPayoff(l *game.LandfallPayoff, fail func(string)) {
 	}
 	if *l == (game.LandfallPayoff{}) {
 		fail("is a landfall payoff that pays nothing — leave it nil, or set what each land pays")
+	}
+}
+
+// checkCastPayoff is checkPurpose's half for a declared CastPayoff
+// (#6610): it names a known kind of spell, a mana value that is not
+// negative, and pays something.
+func checkCastPayoff(c *game.CastPayoff, fail func(string)) {
+	if c == nil {
+		return
+	}
+	switch c.Spells {
+	case "", game.CastPayoffNoncreature, game.CastPayoffInstantOrSorcery:
+	default:
+		fail("is a cast payoff on an unknown kind of spell " + strconv.Quote(c.Spells) + " (#6610)")
+	}
+	if c.MinManaValue < 0 || c.DamageEachOpponent < 0 || c.LoseLifeEachOpponent < 0 {
+		fail("has a negative amount")
+	}
+	if c.DamageEachOpponent == 0 && c.LoseLifeEachOpponent == 0 {
+		fail("is a cast payoff that pays nothing — leave it nil, or set what each cast pays")
 	}
 }
 
@@ -446,8 +532,17 @@ func CheckSpecPurposes(spec Spec) {
 		panic(fmt.Sprintf("effects.Register: %q declares ExtraLandDrops %d but AdditionalLandPlays %d: the purpose says what the static does (#2678)",
 			name, n, spec.AdditionalLandPlays))
 	}
+	if spec.Purpose.InstantSorceryExtraTriggers != 0 && len(spec.TriggerDoublers) == 0 {
+		panic(fmt.Sprintf("effects.Register: %q declares InstantSorceryExtraTriggers but has no TriggerDoubler: the purpose says what the static does (#6610)", name))
+	}
 	if spec.Purpose.LandfallExtraTriggers != 0 && len(spec.TriggerDoublers) == 0 {
 		panic(fmt.Sprintf("effects.Register: %q declares LandfallExtraTriggers but has no TriggerDoubler: the purpose says what the static does (#3146)", name))
+	}
+	if spec.Purpose.DoublesPlusOneCounters && len(spec.Replacements) == 0 {
+		panic(fmt.Sprintf("effects.Register: %q declares DoublesPlusOneCounters but has no Replacement: the purpose says what the replacement does (#6595)", name))
+	}
+	if spec.Purpose.CreatureEntryCounters != 0 && len(spec.Static) == 0 {
+		panic(fmt.Sprintf("effects.Register: %q declares CreatureEntryCounters but has no Static: the purpose says what the static does (#6595)", name))
 	}
 	checkTargetPurposes(name, "card", spec.Purpose, spec.Targets, true)
 	CheckConditionalPurposes(spec)
@@ -512,7 +607,7 @@ func CheckConditionalPurposes(spec Spec) {
 			fail("nests Kicked or FaceUp")
 		case p.Targets != nil:
 			fail("declares Targets — a conditional purpose has no clause list of its own")
-		case p.Aura != "" || p.ExtraLandDrops != 0 || p.LandfallExtraTriggers != 0 || p.FlashCleanupSacrifice:
+		case p.Aura != "" || p.ExtraLandDrops != 0 || p.LandfallExtraTriggers != 0 || p.InstantSorceryExtraTriggers != 0 || p.FlashCleanupSacrifice:
 			fail("declares Aura, ExtraLandDrops, LandfallExtraTriggers or FlashCleanupSacrifice, which are the card's own")
 		case p.Answers != 0:
 			// #2877: what a spell answers is declared on the card, as the
@@ -965,6 +1060,16 @@ func LandfallPaying(label string, pays game.LandfallPayoff, effect Effect) game.
 //		game.CreatureEnterPayoff{DamageEachOpponent: 2})
 func CreatureEnterPaying(t game.TriggeredAbility, pays game.CreatureEnterPayoff) game.TriggeredAbility {
 	return TriggerWithPurpose(t, game.Purpose{CreatureEnterPayoff: &pays})
+}
+
+// CastPaying is a "whenever you cast" row with what it pays for each
+// spell of its kind declared (#6610): the purpose the heuristic reads
+// when it looks for a kill this turn. Kessig Flamebreather is
+//
+//	CastPaying(WheneverYouCast(Noncreature(), ...), game.CastPayoff{
+//		Spells: game.CastPayoffNoncreature, DamageEachOpponent: 1})
+func CastPaying(t game.TriggeredAbility, pays game.CastPayoff) game.TriggeredAbility {
+	return TriggerWithPurpose(t, game.Purpose{CastPayoff: &pays})
 }
 
 // LifeGainPaying is a "whenever you gain life" row with what it pays for

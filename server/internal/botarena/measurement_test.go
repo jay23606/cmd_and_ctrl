@@ -65,12 +65,19 @@ func TestParseContestant(t *testing.T) {
 		"heuristic-racefreekills":      {Tier: tiers.Heuristic, Variant: botarena.VariantRaceFreeKills},
 		"heuristic-racespendsfree":     {Tier: tiers.Heuristic, Variant: botarena.VariantRaceSpendsFree},
 		"heuristic-pumpsearly":         {Tier: tiers.Heuristic, Variant: botarena.VariantPumpsEarly},
+		"heuristic-blockbodies":        {Tier: tiers.Heuristic, Variant: botarena.VariantBlockBodies},
+		"heuristic-attackblocked":      {Tier: tiers.Heuristic, Variant: botarena.VariantAttackBlocked},
+		"heuristic-noblockersathome":   {Tier: tiers.Heuristic, Variant: botarena.VariantNoBlockersAtHome},
 		"heuristic-noplayerchoices":    {Tier: tiers.Heuristic, Variant: botarena.VariantNoPlayerChoices},
 		"heuristic-nodrawcount":        {Tier: tiers.Heuristic, Variant: botarena.VariantNoDrawCount},
 		"heuristic-noengines":          {Tier: tiers.Heuristic, Variant: botarena.VariantNoEngines},
+		"heuristic-noyield":            {Tier: tiers.Heuristic, Variant: botarena.VariantNoYield},
 		"heuristic-nofinishers":        {Tier: tiers.Heuristic, Variant: botarena.VariantNoFinishers},
+		"heuristic-fullaurahost":       {Tier: tiers.Heuristic, Variant: botarena.VariantFullAuraHost},
 		"heuristic-noholdremoval":      {Tier: tiers.Heuristic, Variant: botarena.VariantNoHoldRemoval},
+		"heuristic-noholdup":           {Tier: tiers.Heuristic, Variant: botarena.VariantNoHoldUp},
 		"heuristic-nodiscardorder":     {Tier: tiers.Heuristic, Variant: botarena.VariantNoDiscardOrder},
+		"heuristic-noidlecrew":         {Tier: tiers.Heuristic, Variant: botarena.VariantNoIdleCrew},
 	} {
 		got, err := botarena.ParseContestant(in)
 		if err != nil {

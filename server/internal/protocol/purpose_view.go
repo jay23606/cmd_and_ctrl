@@ -102,6 +102,32 @@ type PurposeView struct {
 	// whenever its controller gains life, and says what it pays for each
 	// life-gain event (#4979).
 	LifeGainPayoff *LifeGainPayoffView `json:"life_gain_payoff,omitempty"`
+	// CastPayoff is present on a triggered row that pays out whenever
+	// its controller casts a spell of a kind: what it pays per cast
+	// (#6610).
+	CastPayoff *CastPayoffView `json:"cast_payoff,omitempty"`
+	// Fires is how often a triggered row fires (#6595): "your_upkeep",
+	// "opponent_draw", "combat_damage_to_player", "creature_enters" or
+	// "life_gain", once per event. The row's other amounts are what one
+	// firing does. Not an amount: Priced ignores it.
+	Fires string `json:"fires,omitempty"`
+	// EnteringCounters is the +1/+1 counters a creature_enters row puts
+	// on the creature that fired it (#6595).
+	EnteringCounters int `json:"entering_counters,omitempty"`
+	// DrawsAtPower: a creature_enters row draws its Draws for a creature
+	// with at least this power and puts its EnteringCounters on any
+	// other (#6595).
+	DrawsAtPower int `json:"draws_at_power,omitempty"`
+	// LoseLifeThatMuch: a life_gain row's target opponent loses as much
+	// life as its controller gained (#6595).
+	LoseLifeThatMuch bool `json:"lose_life_that_much,omitempty"`
+	// DoublesPlusOneCounters: on a card, +1/+1 counters put on its
+	// controller's creatures are doubled (#6595).
+	DoublesPlusOneCounters bool `json:"doubles_plus_one_counters,omitempty"`
+	// CreatureEntryCounters: on a card, the +1/+1 counters each nontoken
+	// creature its controller casts can enter with because of it
+	// (#6595): Rhythm of the Wild's riot 1.
+	CreatureEntryCounters int `json:"creature_entry_counters,omitempty"`
 	// Pump is what the row gives its own source until end of turn
 	// (ADR 0130's amendment of 2026-10-07).
 	Pump *PumpView `json:"pump,omitempty"`
@@ -134,6 +160,12 @@ type PurposeView struct {
 	// card of a permanent that doubles them (#3146): Ancient
 	// Greenwarden 1.
 	LandfallExtraTriggers int `json:"landfall_extra_triggers,omitempty"`
+	// InstantSorceryExtraTriggers is how many additional times a
+	// triggered ability of a permanent its controller controls
+	// triggers when an instant or sorcery cast causes it to, on the
+	// card of a permanent that doubles them (#6610): Veyran, Voice of
+	// Duality 1.
+	InstantSorceryExtraTriggers int `json:"instant_sorcery_extra_triggers,omitempty"`
 	// ExtraLoyaltyActivations is how many more times this turn each
 	// planeswalker its controller controls may activate a loyalty
 	// ability (#4191): The Chain Veil's activated row 1.
@@ -237,6 +269,9 @@ func (p *PurposeView) Priced() bool {
 	// cast that pays the kicker and the special action that turns it up
 	// (#3762). On the unkicked cast it is nothing it does.
 	q.Kicked, q.TurnedFaceUp = nil, nil
+	// How often a row fires is not what it does, and a card's counter
+	// statics are read by the permanent's cast price alone (#6595).
+	q.Fires, q.DoublesPlusOneCounters, q.CreatureEntryCounters = "", false, 0
 	return q != PurposeView{}
 }
 
@@ -387,6 +422,21 @@ type LandfallPayoffView struct {
 // control (#3165), in LandfallPayoffView's fields.
 type CreatureEnterPayoffView LandfallPayoffView
 
+// CastPayoffView is game.CastPayoff on the wire: what a row pays its
+// controller for each spell of a kind they cast (#6610).
+type CastPayoffView struct {
+	// Spells is the kind of spell it pays on: "noncreature",
+	// "instant_or_sorcery", or absent for any spell.
+	Spells string `json:"spells,omitempty"`
+	// MinManaValue is the least mana value a spell must have to pay.
+	MinManaValue int `json:"min_mana_value,omitempty"`
+	// DamageEachOpponent is the damage its source deals to each
+	// opponent per cast.
+	DamageEachOpponent int `json:"damage_each_opponent,omitempty"`
+	// LoseLifeEachOpponent is the life each opponent loses per cast.
+	LoseLifeEachOpponent int `json:"lose_life_each_opponent,omitempty"`
+}
+
 // LifeGainPayoffView is game.LifeGainPayoff on the wire: what a row pays
 // its controller for each life-gain event of theirs (#4979), in
 // LandfallPayoffView's fields. Its life_gain is always absent.
@@ -437,46 +487,53 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		return nil
 	}
 	v := &PurposeView{
-		LandEntry:                 p.LandEntry,
-		ReturnsLandOnEntry:        p.ReturnsLandOnEntry,
-		Kicked:                    viewOfPurpose(derefPurpose(p.Kicked)),
-		TurnedFaceUp:              viewOfPurpose(derefPurpose(p.FaceUp)),
-		Draws:                     p.Draws,
-		DrawsIsX:                  p.DrawsIsX,
-		DrawsCounted:              string(p.DrawsCounted),
-		PileSplit:                 p.PileSplit,
-		ControllerLosesLife:       p.ControllerLosesLife,
-		Discards:                  p.Discards,
-		Lands:                     p.Lands,
-		LandsUntapped:             p.LandsUntapped,
-		Tutors:                    p.Tutors,
-		SelfMillTutor:             p.SelfMillTutor,
-		Tokens:                    p.Tokens,
-		CreatureTokens:            p.CreatureTokens,
-		TokensPerControlled:       p.TokensPerControlled,
-		Energy:                    p.Energy,
-		DeathPayoff:               p.DeathPayoff,
-		ExtraCombat:               p.ExtraCombat,
-		ExtraTurns:                p.ExtraTurns,
-		SkipsTurns:                p.SkipsTurns,
-		PreventCombatDamageToSelf: p.PreventCombatDamageToSelf,
-		DamageToCreature:          p.DamageToCreature,
-		DamageEachOpponent:        p.DamageEachOpponent,
-		LoseLifeEachOpponentX:     p.LoseLifeEachOpponentX,
-		LifeGain:                  p.LifeGain,
-		AwakenLand:                p.AwakenLand,
-		ExtraLandDrops:            p.ExtraLandDrops,
-		LandfallExtraTriggers:     p.LandfallExtraTriggers,
-		ExtraLoyaltyActivations:   p.ExtraLoyaltyActivations,
-		Impulse:                   p.Impulse,
-		SourceCounters:            p.SourceCounters,
-		Scry:                      p.Scry,
-		Learn:                     p.Learn,
-		Discover:                  p.Discover,
-		Amass:                     p.Amass,
-		RingTempts:                p.RingTempts,
-		Aura:                      string(p.Aura),
-		FlashCleanupSacrifice:     p.FlashCleanupSacrifice,
+		LandEntry:                   p.LandEntry,
+		ReturnsLandOnEntry:          p.ReturnsLandOnEntry,
+		Kicked:                      viewOfPurpose(derefPurpose(p.Kicked)),
+		TurnedFaceUp:                viewOfPurpose(derefPurpose(p.FaceUp)),
+		Draws:                       p.Draws,
+		DrawsIsX:                    p.DrawsIsX,
+		DrawsCounted:                string(p.DrawsCounted),
+		PileSplit:                   p.PileSplit,
+		ControllerLosesLife:         p.ControllerLosesLife,
+		Discards:                    p.Discards,
+		Lands:                       p.Lands,
+		LandsUntapped:               p.LandsUntapped,
+		Tutors:                      p.Tutors,
+		SelfMillTutor:               p.SelfMillTutor,
+		Tokens:                      p.Tokens,
+		CreatureTokens:              p.CreatureTokens,
+		TokensPerControlled:         p.TokensPerControlled,
+		Energy:                      p.Energy,
+		DeathPayoff:                 p.DeathPayoff,
+		ExtraCombat:                 p.ExtraCombat,
+		ExtraTurns:                  p.ExtraTurns,
+		SkipsTurns:                  p.SkipsTurns,
+		PreventCombatDamageToSelf:   p.PreventCombatDamageToSelf,
+		DamageToCreature:            p.DamageToCreature,
+		DamageEachOpponent:          p.DamageEachOpponent,
+		LoseLifeEachOpponentX:       p.LoseLifeEachOpponentX,
+		LifeGain:                    p.LifeGain,
+		AwakenLand:                  p.AwakenLand,
+		ExtraLandDrops:              p.ExtraLandDrops,
+		LandfallExtraTriggers:       p.LandfallExtraTriggers,
+		InstantSorceryExtraTriggers: p.InstantSorceryExtraTriggers,
+		ExtraLoyaltyActivations:     p.ExtraLoyaltyActivations,
+		Impulse:                     p.Impulse,
+		SourceCounters:              p.SourceCounters,
+		Scry:                        p.Scry,
+		Learn:                       p.Learn,
+		Discover:                    p.Discover,
+		Amass:                       p.Amass,
+		RingTempts:                  p.RingTempts,
+		Aura:                        string(p.Aura),
+		FlashCleanupSacrifice:       p.FlashCleanupSacrifice,
+		Fires:                       string(p.Fires),
+		EnteringCounters:            p.EnteringCounters,
+		DrawsAtPower:                p.DrawsAtPower,
+		LoseLifeThatMuch:            p.LoseLifeThatMuch,
+		DoublesPlusOneCounters:      p.DoublesPlusOneCounters,
+		CreatureEntryCounters:       p.CreatureEntryCounters,
 	}
 	if p.EntryCounters != nil {
 		entries := make([]EntryCounterView, 0, len(*p.EntryCounters))
@@ -524,6 +581,10 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 	if g := p.LifeGainPayoff; g != nil {
 		pay := LifeGainPayoffView(*g)
 		v.LifeGainPayoff = &pay
+	}
+	if c := p.CastPayoff; c != nil {
+		v.CastPayoff = &CastPayoffView{Spells: c.Spells, MinManaValue: c.MinManaValue,
+			DamageEachOpponent: c.DamageEachOpponent, LoseLifeEachOpponent: c.LoseLifeEachOpponent}
 	}
 	if rm := p.ResolutionMana; rm != nil {
 		v.ResolutionMana = &ResolutionManaView{Resolution: rm.Resolution, Mana: rm.Mana}

@@ -551,10 +551,17 @@ opponent's creature as answered, the bot's own at `OwnPermanentTarget`
 with its best creature first. An Aura that declares `purpose.aura`
 (`"benefit"` or `"harm"`, #3309; the prompt carries it as `aura_purpose`)
 is priced by it on a battlefield permanent, in the cast and here: a buff
-(Rancor) is worth the creature's value on the bot's own and costs it on
-an opponent's, a curse (Pacifism) costs the value of the bot's own
-creature and keeps the removal price on an opponent's. `PriceAuraPurpose`
-turns it off. An Aura that declares nothing keeps the old reading.
+(Rancor) is worth a quarter of the creature's value on the bot's own
+and costs all of it on an opponent's, a curse (Pacifism) costs the value
+of the bot's own creature and keeps the removal price on an opponent's.
+`PriceAuraPurpose` turns it off. An Aura that declares nothing keeps the
+old reading. The quarter is #6612's (`ShareAuraBenefit`,
+`heuristic-fullaurahost` turns it off): at the whole value, All That
+Glitters at +1/+1 on Thalia outbid Inspiring Overseer in hand. The
+Aura's own card value prices what it adds, and the share only ranks the
+hosts. The same issue declared `AuraBenefit` on 100 catalog Auras that
+only help their host (Angelic Destiny, Eldrazi Conscription, the
+Runemarks), which had been going on opponents' creatures.
 
 **A flash permanent that is sacrificed at cleanup waits for the main phase**
 (#3712). A card that prints "you may cast this spell as though it had flash;
@@ -2743,6 +2750,114 @@ amendment](decisions/0136-planning-the-turns-mana.md#amendment-2026-10-09-held-i
 #6596 asked. The measurement is in
 [bot-testing.md](bot-testing.md#instant-speed-interaction-6596-s75).
 
+### Mana held up for an instant (#6596, S75)
+
+The turn plan spends this turn's mana on what is worth most now, and an
+instant that is worth more on the opponents' turns had no price in it, so
+the bot tapped out around it: in 30 games Fact or Fiction (64 windows)
+and Teferi's Protection (31) were only ever offered on the bot's own
+turn, and Teferi's Protection was never cast. With `Config.HoldUpMana`
+(on), the bot's own main phase weighs passing with an instant's mana open
+against what that mana would develop (`holdup.go`):
+
+- **Hold cards.** Each instant in hand worth more on the opponents' turns
+  has a value and a chance it is cast before the bot's next untap. A draw
+  instant (Fact or Fiction, Pull from Tomorrow) is its cast price, for
+  sure, since the end step before the bot's turn casts it with the mana
+  left. A counterspell (`target_mode` `stack_spell`) is
+  `holdCounterShare` (0.75) of `CounterValue` less the card, at the chance
+  one of the opponents with cards casts a spell (each misses at 0.7). A
+  shield (below) is what it saves at the threat model's danger signals: a
+  wipe (0.15 when an opponent holds three cards) of the bot's nonland
+  permanents, and a lethal attack (0.4 when an opponent's power, half of it
+  blocked unless evasive, reaches the bot's life) at `shieldLethalSave`.
+  Instant removal keeps its own hold, above, and is no hold card: priced
+  as one it was counted twice beside a sorcery that removes the same
+  creature.
+- **The reserve.** The mana kept open is one hold card's cost, or the best
+  draw's and a reactive card's together (Fact or Fiction and Counterspell,
+  six mana). It is worth the best draw it casts plus each reactive card's
+  chance times what it adds over the draw it would displace.
+- **The comparison.** The window's decision stands when the casts it
+  starts leave the reserve open. Otherwise the best set of this turn's
+  casts with the reserve as a held member (the plan's `bestSet`, the
+  reserve paid last) is weighed against the best set without it, and wins
+  by more than `PassThreshold`. The bot then makes that set's first cast,
+  or passes, with the reason `hold up: 3 mana for Teferi's Protection
+  (+9.70) over <the decision it replaced>`.
+
+A land drop is never held up. This sits beside ADR 0136 §5, which holds
+only ramp and draw members of the plan for the end step; the reserve is
+not a plan member and is never cast from the main phase.
+
+**Shields** (`shield_save.go`, `Config.PriceShieldSaves`, on). A spell
+with no target that declares only `survive`, `protect` or `prevent`
+answers (Teferi's Protection, Flawless Maneuver) is priced by what it
+saves: each of the bot's creatures an opponent's item on the stack would
+remove, at the chance it does (creatures only, since a shield declares no
+scope and Flawless Maneuver covers creatures alone) (`state.threatsTo`, as answers.go prices a
+row), and, for `prevent`, the combat damage the unblocked attackers would
+deal the bot once blockers are declared: `shieldLethalSave` (20) when it
+is lethal or a commander's 21st point, else the life. With nothing to save
+it is priced below passing (`shieldIdle`), whatever it costs, so the end
+step before the bot's turn no longer casts it as leftover mana. Teferi's
+Protection declares `prevent` since #6596: protection from everything
+prevents all damage to its controller.
+
+`BaselineConfig()` turns both off; `heuristic-noholdup` seats today's
+heuristic without them. The measurement is in
+[bot-testing.md](bot-testing.md#mana-held-up-for-an-instant-6596-s75).
+### A kill this turn across several cards (#6610, S75)
+
+Judged positions (#3615) showed the bot missing kills that no single
+card makes and casting a value spell instead: Exsanguinate for 8 with
+Y'shtola's cast trigger, then 12 power into an empty board; Kessig
+Flamebreather and Firebrand Archer, then Lightning Strike doubled by
+Veyran; Akroma's Will making three angels lethal through the one
+blocker. With `Config.SearchLethal` (on), in the bot's own main phase
+with an empty stack, `lethal_search.go` looks for a set of the casts on
+offer (mana-only costs, `planEligible`) that kills an opponent this
+turn, and casts its first piece with the reason `lethal line: <cards>
+kills <seat> (<n> to spare)`:
+
+- burn and life loss a target entry deals an opponent, `damage_each_opponent`
+  and an X drain (`lose_life_each_opponent_x`);
+- the bot's cast payoffs (`purpose.cast_payoff` on a "whenever you cast"
+  row: Kessig Flamebreather, Firebrand Archer, Guttersnipe, Y'shtola),
+  on the battlefield or cast first in the line, once per spell of their
+  kind and once more per `instant_sorcery_extra_triggers` (Veyran) for
+  an instant or sorcery; a creature cast pays the bot's
+  `creature_enter_payoff` rows (Purphoros);
+- before combat, an all-in swing of the whole team at the seat, pumped by
+  the set's team pumps (`team_pump`, now also on a spell's mode: Akroma's
+  Will) and target pumps, with hasty creatures it casts, against the
+  seat's best blocks. That swing counts double strike twice and lets no
+  blocker stop an attacker with protection from one of its colours
+  (`lethalCombat`), which `lethalPush` and the finisher price
+  (`teamLethal`) now also use.
+
+The set must be payable from the bot's sources in the turn plan's mana
+model; a line that needs a mana creature's mana counts that creature
+tapped, not attacking. A sweep of the bot's own creatures in a line
+leaves it no attack, a move aimed at the bot's own permanent (other
+than a pump) is no piece, nor is any move the scorer prices below
+nothing unless it is the damage itself, and infect counts no life. Among the sets that kill, the one that kills the most seats wins,
+then the one with the most damage to spare (Akroma's Will with both
+modes over Boros Charm's 4 to the face), then the fewest cards. A seat
+the attack alone kills is left to the attack. The search is bounded: it
+runs only when every piece together could kill some seat, over at most
+8 cards, 4 moves a card and sets of 4 cards.
+
+In the declare-attackers step, when the attackers already declared kill
+every opponent still in the game (`TrimLethalPush` has secured them all),
+the swing wins the game, and each spare attacker that adds damage
+through the seat's best blocks joins it at the seat with the least to
+spare, with the reason `attack: the swing wins the game, margin at the
+thinnest kill`. `BaselineConfig()` turns both off;
+`heuristic-nolethalsearch` seats today's heuristic without them. The
+measurement is in
+[bot-testing.md](bot-testing.md#a-kill-this-turn-across-several-cards-6610-s75).
+
 ### What you see in the reasons and the trace
 
 The decision's reason names what the plan did:
@@ -2755,6 +2870,7 @@ The decision's reason names what the plan did:
 | `two turns: Explosive Vegetation now, then Arcane Signet → Tatyova, Benthic Druid (+6.19) over Oracle of Mul Daya now, then Explosive Vegetation (+5.36)` | The two-turn comparison: the line taken, then the line it beat. Each total counts next turn at the discount. |
 | `cast idle mana source, leftover mana (+0.00)` | The idle late rock. |
 | `tax: keep the mana for Ornithopter of Paradise (+1.96) over a card for its owner (−0.90)` | A tax declined to keep the plan's next spell ("a token" for a Smothering Tithe). `tax: pay it; …` is the other way round. |
+| `hold up: 3 mana for Teferi's Protection (+9.70) over plan: Puresteel Paladin → Hammer of Nazahn (+4.80), Puresteel Paladin first` | Mana kept open for an instant ([Mana held up for an instant](#mana-held-up-for-an-instant-6596-s75)): the reserve and its value, the decision it replaced, and the cast made first with what is left. With no cast named the bot passes. |
 
 Each move's own price in `Rank` is unchanged, so the candidate list in
 [Show bot reasoning](#show-bot-reasoning) and the decision log reads as
@@ -4531,6 +4647,35 @@ own entry; no own catalog replacement marks an untapped entry. A
 conditional entry leaves the fact absent and gets no speculative entry bonus.
 `heuristic-nolandorder` turns off only this ordering in the arena.
 
+### A block priced by what its cards are worth (#6611, S75)
+
+`decideBlock` priced both sides of a block by `CombatValue`, the body
+alone. A 2/2 Thopter token would not trade with Selfless Spirit (2/1
+flying, a card), a 1/1 Thopter token would not trade with Third Path
+Iconoclast, and Doomed Traveler would not chump a 3/3 Ooze at 21 life
+though its death makes a 1/1 flying Spirit. With
+`Config.BlockTradesByCard` (on, `block_value.go`):
+
+- the attacker a block kills is worth the larger of its body and its
+  board value (`permanentValue`, which counts its ability rows), so
+  killing an engine is worth more than killing its stats;
+- a nontoken blocker the bot loses costs the larger of the two as well,
+  so a utility creature such as Oracle of Mul Daya is not traded for a
+  vanilla body at 37 life;
+- a creature token costs `Config.TokenLossShare` (0.6) of its body: it
+  is no card, and the decks that make tokens make more;
+- a creature with a row that triggers when it dies costs its body less
+  a drawn card (`Weights.Hand`), never below zero: its abilities are
+  cashed, not lost.
+
+The last reads `ability_rows[i].dies`, a flag on the wire since #6611:
+`game.TriggeredAbility.Dies`, set by `effects.WhenThisDies` and
+`effects.WhenThisEntersOrDies` and projected like `exert`. #4316's rule
+stands: a block that kills nothing still has to save more life than the
+blocker costs. `BaselineConfig()` turns it off; `heuristic-blockbodies`
+seats today's heuristic with it off. The measurement is in
+[bot-testing.md](bot-testing.md#blocks-priced-by-their-cards-6611-s75).
+
 ### Late attackers still face the defender's best block (#4316, S75)
 
 With `Config.PriceOutnumberLoss`, outnumbering blockers does not make a
@@ -4699,6 +4844,30 @@ take every free kill: the guess traded a 3/1 for a Tireless Provisioner
 that a 2/4 then ate. `BaselineConfig()` turns it off;
 `heuristic-racespendsfree` seats today's heuristic with it off.
 
+### An attacker goes at a seat it connects with (#6609, S75)
+
+The attack price compares one attacker with one seat at a time. A
+blocker the defender would not block with at a profit left the damage
+at full value, and the threat scale and the focus bonus then sent a 3/1
+into an untapped 4/3 Goreclaw while two other seats had no creature at
+all. The defender gets the choice to trade, chump or take it; an open
+seat gives it none. In the judged positions (#3615) that was 7 of 22
+multiplayer windows, and in 42 all-heuristic games 335 of 1,642 attack
+declarations went at a seat with an untapped creature while another
+legal seat had none.
+
+With `Config.AttackOpenSeats` (on, `attack_open_seat.go`), when an
+attacker has a legal seat where nothing can block it (`couldBlock`, two
+blockers for menace), its attacks at seats that can block it are not
+considered, unless the whole swing kills that seat this turn
+(`lethalPush`). The race and the attrition plan choose their own
+defender and are unchanged. An attack a requirement owes (a Goblin
+Rabblemaster's "attack each combat if able") with no pass on offer goes
+at the seat the attack price likes best (`owedAttack`), not the first
+one listed. `BaselineConfig()` turns it off; `heuristic-attackblocked`
+seats today's heuristic with it off. The measurement is in
+[bot-testing.md](bot-testing.md#attacks-at-an-open-seat-6609-s75).
+
 ### A commander trade on the horizon (#2474)
 
 The full seed-1409 Wurm mirror used to stop on its last board: the
@@ -4774,6 +4943,36 @@ kill in the same turn is still found. While any seat is secured the
 two-turn race and the attrition horizon stay out of it, as they do
 while a push is on. `heuristic-nolethaltrim` turns it off in the arena;
 `BaselineConfig` leaves it off.
+
+### An attacker is charged what it is worth at home (#6608, S75)
+
+The attack price asked what the defender's block does to an attacker,
+never what the attacker leaves behind: one without vigilance is tapped
+through every opponent's turn before the bot untaps. At 2 life facing a
+table of fliers a Mulldrifter swung for 2, and at 5 life a Thopter
+swung while the opponents' fliers waited.
+
+With `Config.AttackKeepsBlockers` (on, `crack_back.go`), an attacker
+without vigilance that joins no kill this turn is charged `keepValue`:
+the crack-back's cost with it tapped less the cost with it home. The
+crack-back pools every opponent's creatures against the bot's creatures
+at home with the race's pessimistic edges (`crackBackPower`): each
+blocker stops one attacker in all, since a chump dies once, and the
+biggest threats are stopped first. What gets through is shared among
+the opponents (each picks one of them to attack). An infect point
+counts as life scaled by the poison budget, so ten poison weighs the
+bot's whole life total. That expected loss is priced on the life curve
+(`lifeLossCost`, `LifeCostValue` not stopped at zero), and each
+opponent whose swing alone would kill the bot adds
+`Config.CrackBackDeath` (8.0) shared among the opponents. The charge is
+taken after the focus bonus, so it weighs the whole attack price. At a
+comfortable total the curve is flat and a 1/1 still swings; it climbs
+steeply as the total falls. An attacker the defender's block kills is
+also lost at its board value (a Zulaport Cutthroat at its engine's
+worth, not its 1/1 body). `BaselineConfig()` turns it off;
+`heuristic-noblockersathome` seats today's heuristic with it off. The
+measurement is in
+[bot-testing.md](bot-testing.md#attackers-kept-home-6608-s75).
 
 ### An attack meets its blockers in damage-step order (#3615, S75)
 
@@ -5094,6 +5293,20 @@ at all (no mana, no tap of anything, no other cost component) keeps its
 usual price the first time in a turn and is priced below passing after
 that, until the turn ends. A row that costs anything is bounded by what
 it costs and is not capped.
+
+**A bot crews a Vehicle only while it can still attack or block with
+it.** Crew is not free (it taps creatures), so the once-a-turn cap above
+does not reach it, and priced at the flat activation price a crew beat
+passing in every window. In an opponent's end step a seat with Thopter
+Fabricator crewed it 26 times, tapping a fresh Thopter each time, until
+the CR 732 breaker named the Crew ability. That stopped a lockstep table
+([#6615](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6615), the
+same shape as #2449, #2500 and #2777). Now a crew is priced below passing
+when the Vehicle is already a creature, or when the turn's plan
+(`turn.upcoming`) has no declare-attackers step left on the bot's turn,
+or no declare-blockers step left on an opponent's
+(`Config.PriceIdleCrew`; `heuristic-noidlecrew` turns it off). A saddle
+and a tap-for-power row share the crew fields and are not affected.
 
 **An X paid in LIFE is priced the same way, one short of the life
 total.** Toxic Deluge is `{2}{B}` with no `{X}` in it — its X is

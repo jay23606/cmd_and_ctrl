@@ -452,6 +452,10 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			if answerOnly && len(st.view.StackItems) == 0 {
 				return valueInResponse, "defensive answer: nothing on the stack to answer"
 			}
+			// #6615: a crew with no attack or block left this turn.
+			if p.cfg.PriceIdleCrew && st.idleCrew(src, row) {
+				return idleCrewValue, "crew: nothing to attack or block with this turn"
+			}
 			// #3615: a toughness-only self pump outside combat with
 			// nothing on the stack at its source (idle_pump.go).
 			if p.cfg.PriceAnswers && p.cfg.PriceIdlePumps && len(cp.Targets) == 0 && st.idleToughnessPump(src, row, p.cfg.RemovalConfidence) {
@@ -798,6 +802,12 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	if p.holdsFlashSacrifice(st, card, cp) {
 		return flashSacrificeDeclined, "cast declined: sacrificed at cleanup, held for the main phase (#3712)"
 	}
+	// #6596: a shield over the bot's side (Teferi's Protection) is worth
+	// what it saves from the stack or from combat, and less than passing
+	// when it saves nothing (shield_save.go).
+	if v, why, ok := p.shieldCastValue(st, card, cp); ok {
+		return v, why
+	}
 	// #3961: Burn at the Stake tapping no creature deals no damage.
 	if tapsNoneForDamage(card, cp) {
 		return tapsNoneDeclined, "cast declined: taps no creature, so it deals no damage"
@@ -883,6 +893,9 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		// #3146: a landfall payoff or doubler is also worth what it will
 		// pay for the lands the bot puts down next (landfall.go).
 		v += p.landfallCastValue(st, card)
+		// #6595: an engine is also worth what its declared rows and
+		// counter statics yield over the next turns (engine_yield.go).
+		v += p.engineYieldValue(st, card)
 		// ADR 0126 §2: the ramp premium is a CAST price only. It is
 		// what one more source is worth to a seat that is short of
 		// mana now, which a card being pitched to a cost is not.

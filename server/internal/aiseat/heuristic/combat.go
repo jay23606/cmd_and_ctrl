@@ -315,6 +315,13 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 	// #3615: one kill at a time, and nothing more at a seat that is
 	// already dead (lethal_push.go).
 	secured := p.trimLethalPush(st, push)
+	// #6610: a swing that already kills every opponent left wins the
+	// game; the spare attackers join it at the thinnest kill.
+	if won := p.winningSwing(st, secured); won != "" {
+		if d, ok := p.marginAttack(st, moves, won); ok {
+			return d, true
+		}
+	}
 
 	// #1409: no kill this turn, but maybe one next turn that nothing
 	// can stop in between. A committed race decides the whole attack —
@@ -332,6 +339,14 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 		}
 	}
 
+	// #6609: an attacker with an open seat goes at an open seat.
+	open := p.openSeats(st, moves)
+	// #6608: what each attacker is worth at home until the bot untaps.
+	var home []*protocol.CardView
+	if p.cfg.AttackKeepsBlockers {
+		home = homeBlockers(st)
+	}
+
 	best, bestVal, bestReason := -1, 0.0, ""
 	for i := range moves {
 		if !plainAttack(moves[i]) {
@@ -344,6 +359,9 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 			continue
 		}
 		if secured[ap.Target] {
+			continue
+		}
+		if !push[ap.Target] && blockedWhileOpen(st, open, atk, ap.Target) {
 			continue
 		}
 		if keepHome > 0 && len(available) <= keepHome && !hasKeyword(atk, "vigilance") && !push[ap.Target] {
@@ -377,6 +395,13 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 		if ap.Target == focus && p.focusApplies(v) {
 			v += p.cfg.FocusBonus
 			reason += " (focus)"
+		}
+		// #6608: last, so it weighs the whole attack price.
+		if !push[ap.Target] {
+			if k := p.keepValue(st, home, atk); k > 0 {
+				v -= k
+				reason += fmt.Sprintf(" (needed at home −%.2f)", k)
+			}
 		}
 		if best < 0 || v > bestVal {
 			best, bestVal, bestReason = i, v, reason
@@ -519,6 +544,10 @@ func (p *Policy) lethalPushAs(st *state, def *SeatEval, as *protocol.CardView) b
 		}
 	}
 
+	if p.cfg.SearchLethal {
+		// #6610: double strike and protection count (lethal_search.go).
+		return lethalCombat(st, def.ID, attackers, blockers) >= def.Life
+	}
 	return unblockedPower(st, def.ID, attackers, blockers) >= def.Life
 }
 
@@ -682,6 +711,11 @@ func (p *Policy) attackValue(st *state, atk *protocol.CardView, def *SeatEval, d
 
 	// What the defender gains by killing the attacker.
 	killed := st.w.CombatValue(atk) + p.commanderDeath(atk)
+	if p.cfg.AttackKeepsBlockers {
+		// #6608: an engine (Zulaport Cutthroat) is lost at its board
+		// value, not its body.
+		killed = max(st.w.CombatValue(atk), st.permanentValue(atk)) + p.commanderDeath(atk)
+	}
 
 	// The defender blocks with whichever creature profits them most.
 	worst := 0.0
@@ -990,7 +1024,7 @@ func (p *Policy) decideBlock(st *state, moves []legal.Move) (aiseat.Decision, bo
 			}
 		}
 		if gangKills(atk, gang) && !gangKills(atk, have) {
-			v += st.w.CombatValue(atk)
+			v += p.blockKillValue(st, atk)
 			if len(have) > 0 {
 				reason = "gang block to kill"
 			}
@@ -999,7 +1033,7 @@ func (p *Policy) decideBlock(st *state, moves []legal.Move) (aiseat.Decision, bo
 		// the group loses whichever of them that damage can kill
 		// (losses), and this block costs what that adds to the loss
 		// the group without it was already taking.
-		v -= st.lossValue(atk, gang) - st.lossValue(atk, have)
+		v -= p.blockLossValue(st, atk, gang) - p.blockLossValue(st, atk, have)
 		// ADR 0221 / #5375: the CR 509.1d block tax (Archangel of
 		// Tithes attacking). The enumerator only offers blocks the seat
 		// can still pay for, so what is left is whether this one is
