@@ -452,6 +452,12 @@ const VariantPumpsEarly = "pumpsearly"
 // PumpsEarlyContestant is an arena name only.
 const PumpsEarlyContestant = string(tiers.Heuristic) + "-" + VariantPumpsEarly
 
+// VariantBlockBodies is today's heuristic pricing a block by its creatures' bodies alone, as before #6611 (Config.BlockTradesByCard false), seated as `heuristic-blockbodies`.
+const VariantBlockBodies = "blockbodies"
+
+// BlockBodiesContestant is an arena name only.
+const BlockBodiesContestant = string(tiers.Heuristic) + "-" + VariantBlockBodies
+
 // VariantAttackBlocked is today's heuristic choosing an attacker's seat
 // without preferring one that cannot block it, as before #6609
 // (Config.AttackOpenSeats false), seated as `heuristic-attackblocked`.
@@ -624,6 +630,7 @@ const PinnedContestant = pinned.Name
 // `heuristic-racefreekills` (#6569) is one too.
 // `heuristic-racespendsfree` (#6597) is one too.
 // `heuristic-pumpsearly` (#6598) is one too.
+// `heuristic-blockbodies` (#6611) is one too.
 // `heuristic-attackblocked` (#6609) is one too.
 // `heuristic-noblockersathome` (#6608) is one too.
 // `heuristic-noplayerchoices` (#3615) is one too.
@@ -738,6 +745,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantRaceSpendsFree}, nil
 	case PumpsEarlyContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantPumpsEarly}, nil
+	case BlockBodiesContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantBlockBodies}, nil
 	case AttackBlockedContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantAttackBlocked}, nil
 	case NoBlockersAtHomeContestant:
@@ -1028,6 +1037,8 @@ func knownVariant(v string) bool {
 	case VariantRaceSpendsFree:
 		return true
 	case VariantPumpsEarly:
+		return true
+	case VariantBlockBodies:
 		return true
 	case VariantAttackBlocked:
 		return true
@@ -1750,6 +1761,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantPumpsEarly:
 		h := heuristic.DefaultConfig()
 		h.HoldTeamPumps = false
+		opt.Heuristic = &h
+	case VariantBlockBodies:
+		h := heuristic.DefaultConfig()
+		h.BlockTradesByCard = false
 		opt.Heuristic = &h
 	case VariantAttackBlocked:
 		h := heuristic.DefaultConfig()
