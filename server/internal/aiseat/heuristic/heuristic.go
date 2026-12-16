@@ -1248,6 +1248,13 @@ type Config struct {
 	// attack at a planeswalker. On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-nowalkerattacks`.
 	AttackPlaneswalkers bool
+	// AttackWide sends a swing of several attackers at a seat with fewer
+	// blockers when no one attacker is worth sending alone, priced by
+	// what connects after the defender's best blocks, less the blocks'
+	// kills and the defence the swing takes away (attack_wide.go,
+	// #6640). Off (the zero value, the baseline and the arena's
+	// `heuristic-nowide`) prices attackers one at a time only.
+	AttackWide bool
 	// AttackFreeBlocks prices the damage a blocker that survives the
 	// block saves the defender at what the attack would have earned, so
 	// an attack a blocker stops for free is worth nothing
@@ -1700,6 +1707,8 @@ func DefaultConfig() Config {
 		AttackKeepsBlockers: true,
 		// #6633: a planeswalker is a target, priced by its loyalty.
 		AttackPlaneswalkers: true,
+		// #6640: a swing wider than the defender's blockers.
+		AttackWide: true,
 		// #6609: a free block stops the attack, a dying attacker pays
 		// its death triggers, and the attrition plan goes at an open
 		// seat.
@@ -1878,6 +1887,7 @@ func BaselineConfig() Config {
 	c.AttackOpenSeats = false
 	c.AttackKeepsBlockers = false
 	c.AttackPlaneswalkers = false
+	c.AttackWide = false
 	c.AttackFreeBlocks = false
 	c.AttackDeathTriggers = false
 	c.AttackTokenTrades = false
