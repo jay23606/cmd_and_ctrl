@@ -2807,6 +2807,42 @@ prevents all damage to its controller.
 `BaselineConfig()` turns both off; `heuristic-noholdup` seats today's
 heuristic without them. The measurement is in
 [bot-testing.md](bot-testing.md#mana-held-up-for-an-instant-6596-s75).
+
+### Draw instants in the end step before the bot's turn (#6593, S75)
+
+On develop every cast of Fact or Fiction, Pull from Tomorrow and Mystic
+Confluence's draws was made in the bot's own main phase, and Fact or
+Fiction was never once offered on an opponent's turn. The turn plan holds
+a draw instant that is one member of several (ADR 0136 §5), and the
+hold-up above holds one when its mana is worth more open. Neither held a
+draw that was the turn's only cast: held or cast, it priced the same, so
+the cast stood and the bot tapped out at sorcery speed.
+
+With `Config.HoldDrawsForEndStep` (on, `eot_draws.go`) an instant that
+draws, targets nothing and costs only mana and the card is cast in the
+end step before the bot's turn. Mana left untapped is still there then
+(CR 502.3), so the cards arrive in time for the bot's next turn either
+way, and meanwhile the mana stays open for a counterspell, held removal
+or a shield, and the cards drawn are not discarded in the bot's own
+cleanup.
+
+- **Its own main phase.** When the decision's only cast this turn is such
+  a draw, the bot passes instead, with the reason `hold for the end step
+  before my turn: <cast> (<the decision it replaced>)`. It casts the draw
+  now when the cards could still be played this turn: the land drop is
+  open with no land in hand, or the draw leaves two mana or more.
+- **Every other instant-speed window** but the end step before its turn,
+  with nothing of an opponent's on the stack, holds the draw like held
+  removal (above). With an opponent's spell on the stack the mana may go
+  to an answer instead. ADR 0126 §5's leftover window casts the draw in
+  the end step before the bot's turn.
+
+A draw with another cost (Unexpected Windfall's discard) or that puts
+lands onto the battlefield is not held. `BaselineConfig()` turns it off;
+`heuristic-noeotdraws` seats today's heuristic without it. The
+measurement is in
+[bot-testing.md](bot-testing.md#draw-instants-in-the-end-step-6593-s75).
+
 ### A kill this turn across several cards (#6610, S75)
 
 Judged positions (#3615) showed the bot missing kills that no single
@@ -2857,6 +2893,43 @@ thinnest kill`. `BaselineConfig()` turns both off;
 `heuristic-nolethalsearch` seats today's heuristic without them. The
 measurement is in
 [bot-testing.md](bot-testing.md#a-kill-this-turn-across-several-cards-6610-s75).
+
+### Death drains (#6610, #6595, S75)
+
+An aristocrats deck kills by sacrificing creatures to its death
+triggers. A judged window (`judged-ebe19919-1539-s0`) had Teysa Karlov on
+the battlefield and Zulaport Cutthroat, Blood Artist and Carrion Feeder
+in hand: cast all three and every sacrifice drains a seat for 4. The bot
+cast Sorin. The catalog now says what one death does on twelve drains
+(`lose_life_each_opponent`, `damage_each_opponent`, `life_gain`, a target
+entry's `life_loss`), Teysa declares `death_extra_triggers` 1, and the
+engine marks a "Sacrifice a creature:" row with no other cost
+`sacrifice_outlet` ([ADR 0241's amendment](decisions/0241-how-often-a-trigger-fires.md#amendment-2026-12-15-what-one-death-does)).
+With `Config.DeathDrains` (on), `death_drain.go`:
+
+- adds a drain to the kill search: with a free outlet on the battlefield
+  or among a line's casts, every creature the bot has after the line dies
+  (fodder first, then payoffs, then doublers and the commander; the
+  outlet never), each death draining through every payoff on the
+  battlefield as it dies, times one plus the doublers. Each opponent
+  loses the each-opponent drains, and the target drains finish the seats
+  closest to dead first. The drain is the other way a line goes: its
+  creatures die instead of attacking, so it is a kill when it ends more
+  seats than the attack alone would;
+- once the battlefield alone drains out more seats than the attack
+  would, sacrifices to the outlet, the cheapest fodder first, with the
+  reason `drain kill: sacrifice for the death triggers …`;
+- aims a drain trigger's target player (Blood Artist) at the opponent
+  closest to dead;
+- prices a drain permanent's cast by one death's drain and life times
+  the deaths it expects over its next two turns (one a turn while it has
+  a creature, plus up to three tokens when it has an outlet), times its
+  doublers, and adds the life those drains gain to Sanguine Bond's
+  `life_gain` firings (`engine_yield.go`).
+
+`BaselineConfig()` turns it off; `heuristic-nodeathdrains` seats today's
+heuristic without it. The measurement is in
+[bot-testing.md](bot-testing.md#death-drains-6610-6595-s75).
 
 ### What you see in the reasons and the trace
 
@@ -4868,6 +4941,36 @@ one listed. `BaselineConfig()` turns it off; `heuristic-attackblocked`
 seats today's heuristic with it off. The measurement is in
 [bot-testing.md](bot-testing.md#attacks-at-an-open-seat-6609-s75).
 
+**Damage toward next turn's kill.** The attack price weighs a point of
+damage by the seat's threat, never by how close it puts the seat to
+dying. With three Goblins and Purphoros on board the bot sent a Goblin
+at an open seat on 14 while another open seat sat on 7: three Goblins
+put that seat on 4, and next turn the Goblins, Patron of the Arts and
+one Purphoros pump connect for 4 past its two blockers. With
+`Config.AttackTowardKill` (on, `attack_next_kill.go`), an attacker that
+nothing at its seat can block earns `Config.NextKillBonus` (3.0), shared
+by the part of the gap it closes, when the attacks still on offer can
+bring that seat within the bot's reach next turn. The reach
+(`nextSwing`) is every creature of the bot's, untapped and no longer
+summoning sick, pumped by its cheapest team-pump row as many times as
+its mana sources pay (at most three), into every creature the seat has.
+A seat dies three ways, and each is a track: life (everything but
+infect), poison (infect and toxic, against the poison it has left) and
+each of the bot's commanders' damage (against what that commander has
+left to deal it). The best track counts. A seat already in reach gets
+nothing more, and the kill this turn is `lethalPush`'s.
+`heuristic-nonextkill` turns it off.
+
+**The race's seat.** The two-turn race went at the first seat in focus
+order that races, so it swung into the focus's blockers while another
+seat raced as soon with nothing in the way. With `Config.RaceBestSeat`
+(on, `race.go`) every seat's race is ranked by the race's own
+`swingKey` (the fewest turns to the kill, the fewest free kills given
+away, the most damage the defender cannot avoid) and the best is sent,
+the focus first on a tie. A race with attackers already declared at
+its seat is finished, not split. `heuristic-racefocusfirst` turns it
+off. `BaselineConfig()` turns both off.
+
 ### A commander trade on the horizon (#2474)
 
 The full seed-1409 Wurm mirror used to stop on its last board: the
@@ -4973,6 +5076,31 @@ worth, not its 1/1 body). `BaselineConfig()` turns it off;
 `heuristic-noblockersathome` seats today's heuristic with it off. The
 measurement is in
 [bot-testing.md](bot-testing.md#attackers-kept-home-6608-s75).
+
+Two switches make that crack-back see what the board does not show
+(`crack_back.go`, #6608's second slice). At 8 poison, Neriv swung while
+the Phyrexian Hydra waited: unpumped, a Goblin chumps the 7/7, but
+Goreclaw's attack trigger makes it an 8/8 trampler.
+
+- `Config.CrackBackAttackPumps` (on) reads each opponent's attack
+  triggers into its attackers (`attackPumped`): a triggered row that
+  declares `fires: self_attacks` and a `team_pump` (Goreclaw, with
+  `team_pump_min_power` 4) pumps every attacker of that opponent at the
+  power floor, one row after another (CR 611.2c). The crack-back has
+  every opponent swing everything, so the row's source attacks too.
+  `heuristic-noattackpumps` turns it off.
+- `Config.CrackBackTrample` (on) lets a blocker at home soak up what it
+  absorbs of a trampler (`crackThrough`). Before, a trampler was
+  through in full unless one blocker held all of it, so a chump in
+  front of an 8/8 counted for nothing. Now the blocks are the
+  maximum-weight matching of `trample.go`'s slots: one blocker to an
+  attacker without trample, a slot each on a trampler, each point priced
+  at the trampler's weight (an infect point at its share of the poison
+  budget). Menace still counts as unblockable. Whether an opponent alone
+  kills the bot is still read the pessimistic way. `heuristic-nocrackbacktrample`
+  turns it off.
+
+`BaselineConfig()` turns both off.
 
 ### An attack meets its blockers in damage-step order (#3615, S75)
 

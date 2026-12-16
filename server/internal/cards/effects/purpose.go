@@ -57,11 +57,16 @@ import (
 //     or one that names an unknown kind of spell (#6610);
 //   - InstantSorceryExtraTriggers anywhere but the card, or on a card
 //     with no TriggerDoubler (#6610);
+//   - DeathExtraTriggers anywhere but the card, or on a card with no
+//     TriggerDoubler (#6610);
+//   - LoseLifeEachOpponent anywhere but a triggered row that says what
+//     one death (DeathPayoff) or one firing (Fires) does (#6610);
 //   - TeamPump anywhere but an activated row of the controller's own,
 //     the card (a spell's effect or a permanent's enters effect, #6594)
-//     or a spell's mode (Akroma's Will, #6610),
+//     or a spell's mode (Akroma's Will, #6610), or a triggered row that
+//     fires as its source attacks (Goreclaw, #6608),
 //     one that gives nothing, or one that takes power or toughness away
-//     (#4320); TeamPumpPerCreature without a TeamPump;
+//     (#4320); TeamPumpPerCreature or TeamPumpMinPower without a TeamPump;
 //   - LoseLifeEachOpponentX anywhere but the card (#6594);
 //   - ResolutionMana anywhere but an activated row of the controller's
 //     own, or one with no resolution or no fixed mana (#4980);
@@ -130,7 +135,7 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.Draws < 0 || p.ControllerLosesLife < 0 || p.Discards < 0 || p.Lands < 0 ||
 		p.Tutors < 0 || p.SelfMillTutor < 0 || p.Tokens < 0 || p.Energy < 0 || p.Sweep.Amount < 0 ||
 		p.ExtraCombat < 0 || p.ExtraTurns < 0 || p.SkipsTurns < 0 || p.DamageToCreature < 0 || p.DamageEachOpponent < 0 || p.LifeGain < 0 ||
-		p.AwakenLand < 0 || p.ExtraLandDrops < 0 || p.LandfallExtraTriggers < 0 || p.InstantSorceryExtraTriggers < 0 || p.ExtraLoyaltyActivations < 0 || p.LandsUntapped < 0 || p.Impulse < 0 || p.CreatureTokens < 0 || p.SourceCounters < 0 {
+		p.AwakenLand < 0 || p.ExtraLandDrops < 0 || p.LandfallExtraTriggers < 0 || p.InstantSorceryExtraTriggers < 0 || p.DeathExtraTriggers < 0 || p.LoseLifeEachOpponent < 0 || p.ExtraLoyaltyActivations < 0 || p.LandsUntapped < 0 || p.Impulse < 0 || p.CreatureTokens < 0 || p.SourceCounters < 0 {
 		fail("has a negative amount")
 	}
 	if p.PileSplit < 0 {
@@ -163,6 +168,12 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	}
 	if p.InstantSorceryExtraTriggers != 0 && slot != PurposeOnCard {
 		fail("sets InstantSorceryExtraTriggers off the card — a cast-trigger doubler is the card's own static (#6610)")
+	}
+	if p.DeathExtraTriggers != 0 && slot != PurposeOnCard {
+		fail("sets DeathExtraTriggers off the card — a death-trigger doubler is the card's own static (#6610)")
+	}
+	if p.LoseLifeEachOpponent != 0 && (slot != PurposeOnTriggered || (!p.DeathPayoff && p.Fires == "")) {
+		fail("sets LoseLifeEachOpponent off a triggered row that says what one death or one firing does (#6610)")
 	}
 	if p.ExtraLoyaltyActivations != 0 && slot != PurposeOnCard && slot != PurposeOnActivated {
 		fail("sets ExtraLoyaltyActivations off the card or an activated row of its controller's own — it grants the planeswalkers of whoever resolves it (#4191)")
@@ -229,12 +240,18 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 		fail("sets AwakenLand off an alternative cost — it is what an awaken offer adds (ADR 0135 §3)")
 	}
 	checkPump(p.Pump, fail)
-	checkTeamPump(p.TeamPump, slot, fail)
+	checkTeamPump(p, slot, fail)
 	if p.LoseLifeEachOpponentX && slot != PurposeOnCard {
 		fail("sets LoseLifeEachOpponentX off the card — it is the announced X of a spell (#6594)")
 	}
 	if p.TeamPumpPerCreature && p.TeamPump == nil {
 		fail("sets TeamPumpPerCreature without a TeamPump — it says the TeamPump's amounts are per creature (#6594)")
+	}
+	if p.TeamPumpMinPower != 0 && p.TeamPump == nil {
+		fail("sets TeamPumpMinPower without a TeamPump — it says which creatures the TeamPump reaches (#6608)")
+	}
+	if p.TeamPumpMinPower < 0 {
+		fail("has a negative amount")
 	}
 	checkFires(p, slot, fail)
 	checkDiscardPayoff(p.DiscardPayoff, fail)
@@ -398,14 +415,20 @@ func checkPump(pm *game.Pump, fail func(string)) {
 // checkTeamPump is checkPurpose's half for a declared TeamPump (#4320):
 // on an activated row of the controller's own or on the card (#6594: a
 // spell's effect, Overrun, or a permanent's enters effect, Craterhoof
-// Behemoth), a pump that gives something (checkPump) and takes nothing
-// away. A row that shrinks the team is not the benefit the bot prices
+// Behemoth), or on a triggered row that fires as its source attacks
+// (#6608: Goreclaw), a pump that gives something (checkPump) and takes
+// nothing away. A row that shrinks the team is not the benefit the bot prices
 // it as.
-func checkTeamPump(pm *game.Pump, slot PurposeSlot, fail func(string)) {
+func checkTeamPump(p game.Purpose, slot PurposeSlot, fail func(string)) {
+	pm := p.TeamPump
 	if pm == nil {
 		return
 	}
-	if slot != PurposeOnActivated && slot != PurposeOnCard && slot != PurposeOnSpellMode {
+	// #6608: an attack trigger's pump ("whenever Goreclaw attacks, each
+	// creature you control with power 4 or greater gets +1/+1") rides on
+	// its triggered row, which says it fires on the attack.
+	attackRow := slot == PurposeOnTriggered && p.Fires == game.FiresSelfAttacks
+	if slot != PurposeOnActivated && slot != PurposeOnCard && slot != PurposeOnSpellMode && !attackRow {
 		fail("sets TeamPump off an activated row of its controller's own, the card or a spell's mode — it is what a row, a spell or an enters effect gives the creatures its controller controls, and an any-player row pumps another player's (#4320, #6594, #6610)")
 	}
 	if pm.Power < 0 || pm.Toughness < 0 {
@@ -535,6 +558,9 @@ func CheckSpecPurposes(spec Spec) {
 	if spec.Purpose.InstantSorceryExtraTriggers != 0 && len(spec.TriggerDoublers) == 0 {
 		panic(fmt.Sprintf("effects.Register: %q declares InstantSorceryExtraTriggers but has no TriggerDoubler: the purpose says what the static does (#6610)", name))
 	}
+	if spec.Purpose.DeathExtraTriggers != 0 && len(spec.TriggerDoublers) == 0 {
+		panic(fmt.Sprintf("effects.Register: %q declares DeathExtraTriggers but has no TriggerDoubler: the purpose says what the static does (#6610)", name))
+	}
 	if spec.Purpose.LandfallExtraTriggers != 0 && len(spec.TriggerDoublers) == 0 {
 		panic(fmt.Sprintf("effects.Register: %q declares LandfallExtraTriggers but has no TriggerDoubler: the purpose says what the static does (#3146)", name))
 	}
@@ -607,7 +633,7 @@ func CheckConditionalPurposes(spec Spec) {
 			fail("nests Kicked or FaceUp")
 		case p.Targets != nil:
 			fail("declares Targets — a conditional purpose has no clause list of its own")
-		case p.Aura != "" || p.ExtraLandDrops != 0 || p.LandfallExtraTriggers != 0 || p.InstantSorceryExtraTriggers != 0 || p.FlashCleanupSacrifice:
+		case p.Aura != "" || p.ExtraLandDrops != 0 || p.LandfallExtraTriggers != 0 || p.InstantSorceryExtraTriggers != 0 || p.DeathExtraTriggers != 0 || p.FlashCleanupSacrifice:
 			fail("declares Aura, ExtraLandDrops, LandfallExtraTriggers or FlashCleanupSacrifice, which are the card's own")
 		case p.Answers != 0:
 			// #2877: what a spell answers is declared on the card, as the

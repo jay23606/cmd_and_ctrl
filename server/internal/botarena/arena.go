@@ -533,6 +533,15 @@ const VariantNoLethalSearch = "nolethalsearch"
 // NoLethalSearchContestant is an arena name only.
 const NoLethalSearchContestant = string(tiers.Heuristic) + "-" + VariantNoLethalSearch
 
+// VariantNoDeathDrains disables only #6610's and #6595's death drains:
+// in the kill search, the outlet's sacrifices, the drain trigger's
+// target and the drain and Sanguine Bond yields (Config.DeathDrains
+// false), seated as `heuristic-nodeathdrains`.
+const VariantNoDeathDrains = "nodeathdrains"
+
+// NoDeathDrainsContestant is an arena name only.
+const NoDeathDrainsContestant = string(tiers.Heuristic) + "-" + VariantNoDeathDrains
+
 // VariantNoHoldRemoval is today's heuristic casting instant removal
 // whenever it clears the bar, as before #6596 (Config.HoldInstantRemoval
 // false), seated as `heuristic-noholdremoval`.
@@ -551,6 +560,14 @@ const VariantNoHoldUp = "noholdup"
 // NoHoldUpContestant is an arena name only.
 const NoHoldUpContestant = string(tiers.Heuristic) + "-" + VariantNoHoldUp
 
+// VariantNoEOTDraws is today's heuristic casting a draw instant whenever
+// it clears the bar, as before #6593's end-step hold
+// (Config.HoldDrawsForEndStep false), seated as `heuristic-noeotdraws`.
+const VariantNoEOTDraws = "noeotdraws"
+
+// NoEOTDrawsContestant is an arena name only.
+const NoEOTDrawsContestant = string(tiers.Heuristic) + "-" + VariantNoEOTDraws
+
 // VariantNoIdleCrew is today's heuristic crewing a Vehicle whenever the
 // flat activation price clears passing, as before #6615
 // (Config.PriceIdleCrew false), seated as `heuristic-noidlecrew`.
@@ -558,6 +575,40 @@ const VariantNoIdleCrew = "noidlecrew"
 
 // NoIdleCrewContestant is an arena name only.
 const NoIdleCrewContestant = string(tiers.Heuristic) + "-" + VariantNoIdleCrew
+
+// VariantNoAttackPumps is today's heuristic with the crack-back blind to
+// an opponent's attack-trigger team pump (Goreclaw's), as before #6608's
+// second slice (Config.CrackBackAttackPumps false), seated as
+// `heuristic-noattackpumps`.
+const VariantNoAttackPumps = "noattackpumps"
+
+// NoAttackPumpsContestant is an arena name only.
+const NoAttackPumpsContestant = string(tiers.Heuristic) + "-" + VariantNoAttackPumps
+
+// VariantNoCrackBackTrample is today's heuristic counting a trampler in
+// the crack-back through in full unless one blocker holds all of it, as
+// before #6608's second slice (Config.CrackBackTrample false), seated as
+// `heuristic-nocrackbacktrample`.
+const VariantNoCrackBackTrample = "nocrackbacktrample"
+
+// NoCrackBackTrampleContestant is an arena name only.
+const NoCrackBackTrampleContestant = string(tiers.Heuristic) + "-" + VariantNoCrackBackTrample
+
+// VariantNoNextKill is today's heuristic pricing an attack's damage
+// without what it does toward next turn's kill, as before #6609's second
+// slice (Config.AttackTowardKill false), seated as `heuristic-nonextkill`.
+const VariantNoNextKill = "nonextkill"
+
+// NoNextKillContestant is an arena name only.
+const NoNextKillContestant = string(tiers.Heuristic) + "-" + VariantNoNextKill
+
+// VariantRaceFocusFirst is today's heuristic sending the two-turn race at
+// the first seat in focus order that races, as before #6609's race slice
+// (Config.RaceBestSeat false), seated as `heuristic-racefocusfirst`.
+const VariantRaceFocusFirst = "racefocusfirst"
+
+// RaceFocusFirstContestant is an arena name only.
+const RaceFocusFirstContestant = string(tiers.Heuristic) + "-" + VariantRaceFocusFirst
 
 // VariantNoDiscardOrder disables only #6592's ordering of the hand for
 // the cleanup discard to hand size (Config.OrderDiscards false), seated
@@ -648,10 +699,14 @@ const PinnedContestant = pinned.Name
 // `heuristic-nofinishers` (#6594) is one too.
 // `heuristic-fullaurahost` (#6612) is one too.
 // `heuristic-nolethalsearch` (#6610) is one too.
+// `heuristic-nodeathdrains` (#6610, #6595) is one too.
 // `heuristic-noholdremoval` (#6596) is one too.
 // `heuristic-noholdup` (#6596) is one too.
+// `heuristic-noeotdraws` (#6593) is one too.
 // `heuristic-nodiscardorder` (#6592) is one too.
 // `heuristic-noidlecrew` (#6615) is one too.
+// `heuristic-noattackpumps` and `heuristic-nocrackbacktrample` (#6608) are too.
+// `heuristic-nonextkill` and `heuristic-racefocusfirst` (#6609) are too.
 func ParseContestant(s string) (SeatSpec, error) {
 	switch s {
 	case PinnedContestant:
@@ -774,14 +829,26 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFullAuraHost}, nil
 	case NoLethalSearchContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoLethalSearch}, nil
+	case NoDeathDrainsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoDeathDrains}, nil
 	case NoHoldRemovalContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoHoldRemoval}, nil
 	case NoHoldUpContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoHoldUp}, nil
+	case NoEOTDrawsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoEOTDraws}, nil
 	case NoDiscardOrderContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoDiscardOrder}, nil
 	case NoIdleCrewContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoIdleCrew}, nil
+	case NoAttackPumpsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoAttackPumps}, nil
+	case NoCrackBackTrampleContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoCrackBackTrample}, nil
+	case NoNextKillContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoNextKill}, nil
+	case RaceFocusFirstContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantRaceFocusFirst}, nil
 	case NoResolutionManaContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoResolutionMana}, nil
 	case NoHasteTapContestant:
@@ -1057,17 +1124,19 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNoPlayerChoices:
 		return true
-	case VariantNoDrawCount, VariantNoHoldRemoval, VariantNoHoldUp:
+	case VariantNoDrawCount, VariantNoHoldRemoval, VariantNoHoldUp, VariantNoEOTDraws:
 		return true
 	case VariantNoEngines, VariantNoYield:
 		return true
-	case VariantNoFinishers, VariantNoLethalSearch:
+	case VariantNoFinishers, VariantNoLethalSearch, VariantNoDeathDrains:
 		return true
 	case VariantFullAuraHost:
 		return true
 	case VariantNoDiscardOrder:
 		return true
 	case VariantNoIdleCrew:
+		return true
+	case VariantNoAttackPumps, VariantNoCrackBackTrample, VariantNoNextKill, VariantRaceFocusFirst:
 		return true
 	}
 	return false
@@ -1815,6 +1884,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.SearchLethal = false
 		opt.Heuristic = &h
+	case VariantNoDeathDrains:
+		h := heuristic.DefaultConfig()
+		h.DeathDrains = false
+		opt.Heuristic = &h
 	case VariantNoHoldRemoval:
 		h := heuristic.DefaultConfig()
 		h.HoldInstantRemoval = false
@@ -1824,6 +1897,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h.HoldUpMana = false
 		h.PriceShieldSaves = false
 		opt.Heuristic = &h
+	case VariantNoEOTDraws:
+		h := heuristic.DefaultConfig()
+		h.HoldDrawsForEndStep = false
+		opt.Heuristic = &h
 	case VariantNoDiscardOrder:
 		h := heuristic.DefaultConfig()
 		h.OrderDiscards = false
@@ -1831,6 +1908,22 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoIdleCrew:
 		h := heuristic.DefaultConfig()
 		h.PriceIdleCrew = false
+		opt.Heuristic = &h
+	case VariantNoAttackPumps:
+		h := heuristic.DefaultConfig()
+		h.CrackBackAttackPumps = false
+		opt.Heuristic = &h
+	case VariantNoCrackBackTrample:
+		h := heuristic.DefaultConfig()
+		h.CrackBackTrample = false
+		opt.Heuristic = &h
+	case VariantNoNextKill:
+		h := heuristic.DefaultConfig()
+		h.AttackTowardKill = false
+		opt.Heuristic = &h
+	case VariantRaceFocusFirst:
+		h := heuristic.DefaultConfig()
+		h.RaceBestSeat = false
 		opt.Heuristic = &h
 	}
 	if spec.Tier.NeedsModel() && spec.Deck != "" {

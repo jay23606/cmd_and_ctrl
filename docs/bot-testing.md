@@ -1539,8 +1539,8 @@ A red night replays exactly with the same command on the tested commit.
 Re-pinning (above) resets the series: say so in the PR that re-pins.
 
 **The strength suite.** `server/internal/aiseat/suite/testdata/strength/`
-holds 310 positions: 161 mined from the decision logs of 32 curated-deck
-games (#3615), 67 from 84 more (#6572, below), 8 hand-labelled (#3615), 4 from the combat pass (#3615, below), 3 hand-built for the choices pass's second round (#3615, below), 1 for counted draws (#6593, below), 3 from the race pass (#6597), 3 team pumps before blocks (#6598, below), 4 finishers that make the kill (#6594, below), 3 multi-card discards to hand size (#6592, below), 52 judged positions (#3615, [below](#judged-positions-3615-s75)) and 1 shield against lethal combat damage (#6596, [below](#mana-held-up-for-an-instant-6596-s75)). All but the judged ones are a window where one answer is right by a rule nobody at the
+holds 355 positions: 161 mined from the decision logs of 32 curated-deck
+games (#3615), 67 from 84 more (#6572, below), 8 hand-labelled (#3615), 4 from the combat pass (#3615, below), 3 hand-built for the choices pass's second round (#3615, below), 1 for counted draws (#6593, below), 3 from the race pass (#6597), 3 team pumps before blocks (#6598, below), 4 finishers that make the kill (#6594, below), 3 multi-card discards to hand size (#6592, below), 96 judged positions (52 in the first set and 44 in the second, #3615, [below](#judged-positions-3615-s75)) 1 shield against lethal combat damage (#6596, [below](#mana-held-up-for-an-instant-6596-s75)) and 1 draw instant held for the end step before the bot's turn (#6593, [below](#draw-instants-in-the-end-step-6593-s75)). All but the judged ones are a window where one answer is right by a rule nobody at the
 table would argue with: block or die; block a commander's 21st point of
 damage; swing for a kill that no block can stop; don't chump-block at
 high life; don't attack into a free kill; never remove your own
@@ -2442,6 +2442,30 @@ worth less than a Goblin's attack at the focus seat.
 The games are noise. The change is kept because it removes judged
 mistakes with no regression.
 
+**Second slice: attack pumps and trample in the crack-back.**
+`Config.CrackBackAttackPumps` and `Config.CrackBackTrample` (see
+[bot.md](bot.md#an-attacker-is-charged-what-it-is-worth-at-home-6608-s75)),
+with Goreclaw's attack trigger declared (`fires: self_attacks`,
+`team_pump`, `team_pump_min_power` 4). The 34 strength positions whose
+frozen views show Goreclaw now carry that declaration, as a live view
+of the same window does (additive). All runs: develop `45c7c1bab` plus
+the change, four seats, `--rotate --lockstep`, turn budget 60,
+2026-12-15 UTC, the dump from `work/s82-cards` with its 35
+`reversible_card` printings flattened.
+
+| run | seeds | result |
+|---|---|---|
+| head to head, both switches on against both off | 2000–2023 | 73 / 71, 50.7% (42.6–58.7), Elo +5 (−52 to +61); same policy won both seatings in 3 deals (2 current, 1 baseline), 69 split |
+| `heuristic` vs `heuristic-pinned`, the change | 1000–1023 | 77 / 67, 53.5% (45.3–61.4), Elo +24 (−32 to +81); both seatings in 29 deals (17 current, 12 pinned) |
+
+`judged-df04bd5c-917-s1` now passes: with the pumped Hydra an 8/8
+infect trampler, Neriv at home soaks 4 of its 8 poison, and the
+Goblins one each. The suite is 297 of 310 (judged 38 of 52), the pin
+214. `judged-df04bd5c-692-s1` still misses: at 31 life and no poison a
+Goblin at home saves one poison of the pumped Hydra's 8, worth less
+than the focus bonus on a Goblin's attack. The games are noise; the
+change is kept for the judged mistake it removes, with no regression.
+
 ## Team pumps before blocks (#6598, S75)
 
 The bot activated Purphoros, God of the Forge's team pump in its first
@@ -2817,6 +2841,24 @@ The games are noise, as every single pass has been. The change is kept
 on the bar earlier passes used: it removes a mistake you can measure
 (335 to 187) and costs nothing measurable.
 
+**Second slice: next turn's kill and the race's seat.**
+`Config.AttackTowardKill` and `Config.RaceBestSeat` (see
+[bot.md](bot.md#an-attacker-goes-at-a-seat-it-connects-with-6609-s75)).
+All runs: develop `45c7c1bab` plus the change, four seats, `--rotate
+--lockstep`, turn budget 60, 2026-12-15 UTC, the same flattened dump.
+
+| run | seeds | result |
+|---|---|---|
+| head to head, both switches on against both off | 2000–2023 | 71 / 73, 49.3% (41.3–57.4), Elo −5 (−61 to +52); same policy won both seatings in 3 deals (1 current, 2 baseline), 69 split |
+| `heuristic` vs `heuristic-pinned`, the change | 1000–1023 | 79 / 65, 54.9% (46.7–62.8), Elo +34 (−23 to +91); both seatings in 27 deals (17 current, 10 pinned) |
+
+`judged-8a6f4471-1143-s0` now passes: the Goblins go at the seat on 7,
+which one Purphoros pump and the Goblins and Patron of the Arts finish
+next turn (reach 4). All seven of the issue's windows pass, and the
+suite is 297 of 310 (judged 39 of 52; develop with #6629 296), the pin 214. The games are
+noise; the change is kept for the judged mistake it removes, with no
+regression.
+
 ## A kill this turn across several cards (#6610, S75)
 
 Six judged windows (#3615) showed the heuristic missing kills no single
@@ -2986,6 +3028,60 @@ names a default deck, which the first set's judges noticed and ignored.
 Sample at least twice the windows you want to keep. About half were
 trivial or arguable.
 
+### The second set (round 5, 2026-12-15 UTC)
+
+The same method, on develop `45c7c1bab` (after round 4's #6616–#6623),
+with new deals: 42 four-seat games, 14 on each curated table (seeds
+9800–9813, 9900–9913, 10000–10013, `--rotate --lockstep`, no stalls).
+305 windows were sampled, at most two per game and area. Ten blind
+judging passes saw the sheet described below, with the oracle text of
+every visible card added. A window was dropped when two of its moves
+shared a label, because a label matcher cannot tell them apart. A window
+whose accepted moves covered the whole list was counted as trivial. A
+second reviewer then re-derived each of the 34 disagreements with the
+bot's move shown, and dropped 14 as arguable. That left **167 judged
+windows** (40 trivial, 98 arguable). Wilson 95% intervals, next to the
+first set:
+
+| area | judged | heuristic | heuristic-pinned | first set: heuristic | first set: pinned |
+|---|---:|---|---|---|---|
+| attack | 33 | 31 (94%, 80–98) | 27 (82%, 66–91) | 25/31 (81%, 64–91) | 25/31 (81%) |
+| block | 19 | 17 (89%, 69–97) | 16 (84%, 62–94) | 22/26 (85%, 66–94) | 22/26 (85%) |
+| cast / sequencing | 36 | 31 (86%, 71–94) | 29 (81%, 65–90) | 24/30 (80%, 63–90) | 23/30 (77%) |
+| targeting | 32 | 28 (88%, 72–95) | 25 (78%, 61–89) | 18/24 (75%, 55–88) | 13/24 (54%) |
+| instant speed / response | 14 | 13 (93%, 69–99) | 12 (86%, 60–96) | 19/20 (95%, 76–99) | 15/20 (75%) |
+| choices | 12 | 10 (83%, 55–95) | 8 (67%, 39–86) | 18/20 (90%, 70–97) | 18/20 (90%) |
+| multiplayer politics | 21 | 17 (81%, 60–92) | 14 (67%, 45–83) | 13/22 (59%, 39–77) | 13/22 (59%) |
+| **all** | **167** | **147 (88%, 82–92)** | **131 (78%, 72–84)** | **139/173 (80%, 74–86)** | **129/173 (75%)** |
+
+The sets are different windows, so the columns are two samples, not a
+before and after. Politics, the first set's weakest area, moved most
+(59% to 81%), after #6609's open-seat preference. The 20 disagreements
+cluster as land-drop order (4, #6625), removal spent where it removes
+little (4, #6626), kills that need a death drain or a cast trigger (3,
+commented on #6610), and an attack at a seat with blockers while
+another is open (2, commented on #6609). Seven are single windows.
+
+**In the suite.** 44 more `judged` positions: the 20 disagreements, with
+the bot's move as a reject and a line in `known-misses.txt` naming the
+issue, the 17 windows only the pin misses, and one agreement per area.
+The suite is 354 positions: today's heuristic passes 319 (all 35 misses
+are judged and known), and the pin passes 222.
+
+**Strength on the same commit.** `boteval strength --seeds 64`, 384
+games, seeds 1000–1063, `--parallel 4`, 42m41s, no stalls:
+
+| run | games | current / pinned wins | current share (95% CI) | Elo (95% CI) |
+|---|---:|---|---|---|
+| develop `d5faa85a8` (first set) | 384 | 212 / 172 | 55.2% (50.2–60.1) | +36 (+1 to +71) |
+| **develop `45c7c1bab`** | **384** | **204 / 180** | **53.1% (48.1–58.1)** | **+22 (−13 to +57)** |
+
+By table: A 62 / 66 (−11), B 65 / 63 (+5), C 77 / 51 (+72). The same
+policy won both seatings of a deal in 70 deals, 41 for today's
+heuristic and 29 for the pin: two-sided binomial p = 0.19. The judged
+agreement rose, but the games cannot tell this commit from the first
+set's.
+
 ## A crew with no combat left (#6615, S75)
 
 `boteval arena --seats heuristic,heuristic-noholdremoval,heuristic,heuristic-noholdremoval
@@ -3069,6 +3165,103 @@ board now sends (additive, as the `help-opp` re-capture was).
 
 The games are noise. The change is kept because it removes the
 judged mistakes with no regression.
+
+## Death drains (#6610, #6595, S75)
+
+`judged-ebe19919-1539-s0` (cast Zulaport Cutthroat, Blood Artist and
+Carrion Feeder with Teysa out; the bot cast Sorin) is the last
+drain-shaped window of #6610. Its flyers already kill the seat at 5, so
+the search left it to the attack; the drain line ends that seat and
+the one at 11. `Config.DeathDrains` (see [bot.md](bot.md#death-drains-6610-6595-s75))
+counts it, and the position passes. The strength suite's frozen views
+carry the new fields (`lose_life_each_opponent`, a drain's target entry,
+`death_extra_triggers`, `sacrifice_outlet`) as a live view of the same
+window does (120 position files, additive).
+
+On the three curated tables, 32 deals each (seeds 1000–1031), two
+seatings, lockstep, develop `45c7c1bab` plus this change, 2026-12-15 UTC,
+decks from the `work/s82-cards` dump with its `reversible_card` printings
+flattened (and their "A // A" names cut to "A"):
+
+| run | games | current / other | share (95% CI) | Elo (95% CI) | pairs won both ways |
+|---|---:|---|---|---|---|
+| against `heuristic-nodeathdrains` | 192 | 103 / 89 | 53.6% (46.6–60.6) | +25 (−24 to +74) | 13: 10 current, 3 other |
+| against `heuristic-pinned` | 192 | 105 / 87 | 54.7% (47.6–61.6) | +33 (−17 to +82) | 29: 19 current, 10 pinned |
+
+Head to head the two aristocrats decks gain most (mono-black 9 / 6,
+orzhov 13 / 11 wins holding the deck) and no deck loses. Against the pin,
+develop measured 106 / 86 on the same deals (#6623), so this is level
+with it. The suite is 296 of 310 (judged 38 of 52), one more than
+develop, with no new misses.
+
+Sanguine Bond (#6595) is not moved: 16 all-heuristic games on table A
+(seeds 9100–9115, rotation, lockstep), cast in 2 of the 6 games it was
+offered, the same 2 of 6 with `heuristic-nodeathdrains`. The life its
+drains gain adds about 1 to its price, short of the creatures it loses
+to.
+
+## Draw instants in the end step (#6593, S75)
+
+`Config.HoldDrawsForEndStep` ([bot.md](bot.md#draw-instants-in-the-end-step-before-the-bots-turn-6593-s75))
+casts a draw instant in the end step before the bot's turn. All runs are
+on develop `45c7c1bab`, 2026-12-15 UTC, with curated decks dealt from the
+`work/s82-cards` dump with its 35 `reversible_card` printings flattened.
+Intervals are Wilson 95% over decided games.
+
+**Where the cards are cast.** The issue's 30 games (`boteval arena
+--rotate --lockstep --block-grace 0`, four `heuristic` seats, seeds
+9100–9109, 9200–9209, 9300–9309, decision logs), once on develop and once
+with the change. No stalls in either.
+
+| card | develop: windows own / opponents', games cast in | with the change: windows own / opponents', games cast in, where |
+|---|---|---|
+| Fact or Fiction | 161 / 0, 3 of 6, all own main phase | 221 / 16, 5 of 7, all own main phase |
+| Pull from Tomorrow | 109 / 13, 4 of 6, all own main phase | 96 / 52, 1 of 4, the end step before its turn |
+| Sphinx's Revelation | not offered | 26 / 13, 1 of 1, the end step before its turn |
+| Counterspell, Mana Drain | 105 / 9, 9 casts, all on opponents' turns | 115 / 15, 13 casts, all on opponents' turns |
+
+The change made 88 holds in those games (48 Pull from Tomorrow, 36
+Sphinx's Revelation, 4 Fact or Fiction). In one game the held Pull from
+Tomorrow (X=9) kept seven mana open: on the opponent's turn the bot cast
+Path to Exile at Legion Warboss and Mana Drain at Strike It Rich, then
+Pull from Tomorrow for X=5 in the end step before its turn. Fact or
+Fiction's held mana went to Mana Drain the same way. Fact or Fiction is
+still cast mostly in the main phase, as one member of a plan with mana
+left after it (ADR 0136 §5) or with two mana or more to spare. The games
+where Pull from Tomorrow was not cast are ones where a wipe, Elspeth or
+Avenger of Zendikar took the mana at sorcery speed.
+
+Flash creatures (Archivist of Oghma, Cathar Commando) are cast in the
+bot's own main phase in both builds. Holding one for the end step gives
+up blocking on the opponents' turns, so they are left alone.
+Counterspells already wait for an opponent's spell.
+
+**Games** (`boteval strength`: two chairs of each policy, every deal in
+both seatings, rotated, lockstep, the same seeded deals for both sides;
+no stalls):
+
+| measure | seeds | games | result | deal pairs won both ways (this / other) |
+|---|---|---:|---|---|
+| head to head against `heuristic-noeotdraws` | 1000–1023 | 144 | 71 / 73, 49.3% (41.3–57.4), Elo −5 | 0 / 1, 71 split |
+| the same | 2000–2023 | 144 | 71 / 73, 49.3% (41.3–57.4), Elo −5 | 0 / 1, 71 split |
+| both batches | | 288 | 142 / 146, 49.3% (43.6–55.1) | 0 / 2 |
+| **against `heuristic-pinned`** | 1000–1023 | 144 | **80 / 64, 55.6% (47.4–63.4), Elo +39** | 16 / 8 |
+| develop against the pin, same deals | 1000–1023 | 144 | 77 / 67, 53.5% (45.3–61.4), Elo +24 | 16 / 11 |
+
+Replayed with decision logs, the first batch's one-sided deal (table A,
+seed 1021) shows no end-step hold at all, so the change did not decide
+it. The games cannot separate the change from noise.
+
+**Strength suite:** 323 of 355 with the round-5 judged positions (develop `964a988ba` 322, the pin 222). One new gated position,
+`eot-draw-18394f08-1200-s1`: seven untapped lands, the land drop made,
+Absorb, An Offer You Can't Refuse and Force of Negation in hand, and
+develop casts Pull from Tomorrow for X=5 in its main phase. The change
+passes; develop and the pin miss it. No other position moved.
+
+The change also stops the spell floor lifting a draw counted on the
+board: Pull from Tomorrow for X=0 (draws nothing, discards one) was
+priced +0.10 and cast with two lands in the end step before the bot's
+turn.
 
 ## Test knobs
 

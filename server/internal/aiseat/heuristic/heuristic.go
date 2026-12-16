@@ -130,6 +130,13 @@ type Config struct {
 	// (holdup.go, #6596). On in DefaultConfig; off in BaselineConfig and
 	// the arena's `heuristic-noholdup`.
 	HoldUpMana bool
+	// HoldDrawsForEndStep casts an instant that draws in the end step
+	// before the bot's turn: its main phase holds one that is the
+	// turn's only cast and taps it out, and the other instant-speed
+	// windows hold it with nothing of an opponent's on the stack
+	// (eot_draws.go, #6593). On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-noeotdraws`.
+	HoldDrawsForEndStep bool
 	// PriceIdleCrew prices crewing a Vehicle below passing when the crew
 	// can pay off nothing this turn: the Vehicle is already a creature,
 	// or no attack (the bot's turn) or block (an opponent's) is left
@@ -659,6 +666,17 @@ type Config struct {
 	// protection from a blocker's colours. On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-nolethalsearch`.
 	SearchLethal bool
+	// DeathDrains counts the bot's death drains (Zulaport Cutthroat,
+	// Blood Artist: a death_payoff row that declares what one death
+	// drains, doubled by Teysa Karlov's death_extra_triggers) in the
+	// kill search when it has, or casts, a free sacrifice outlet; makes
+	// the outlet's sacrifices once the board alone drains a seat out,
+	// fodder first; aims a drain trigger's target at the opponent
+	// closest to dead; and prices a drain permanent's cast, and
+	// Sanguine Bond's, by the deaths it expects over its next turns
+	// (death_drain.go, #6610, #6595). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-nodeathdrains`.
+	DeathDrains bool
 	// PriceStackDoom prices removal at a permanent the stack already
 	// removes at nothing, and counts damage already on its way toward a
 	// damage pick's kill (stack_doom.go, #3615): the second Lightning
@@ -1175,8 +1193,36 @@ type Config struct {
 	// kills is lost at its board value. On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-noblockersathome`.
 	AttackKeepsBlockers bool
+	// AttackTowardKill adds NextKillBonus, shared by the gap each
+	// attacker closes, to an attack nothing at its seat can block when
+	// the attacks on offer bring that seat within what the bot can deal
+	// it on its next turn, by life, poison or one commander's damage
+	// (attack_next_kill.go, #6609). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-nonextkill`.
+	AttackTowardKill bool
+	// NextKillBonus is what setting up next turn's kill is worth.
+	NextKillBonus float64
+	// RaceBestSeat weighs every seat's two-turn race and sends the one
+	// that ends soonest by swingKey, the focus first on a tie, in place
+	// of the first seat in focus order that races (race.go, #6609).
+	// Needs RaceEndsSoonest. On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-racefocusfirst`.
+	RaceBestSeat bool
 	// CrackBackDeath is what a lethal crack-back costs over its life.
 	CrackBackDeath float64
+	// CrackBackAttackPumps reads each opponent's attack-trigger team
+	// pumps (a triggered row that fires as its source attacks and
+	// declares a TeamPump: Goreclaw, Terror of Qal Sisma) into the
+	// crack-back AttackKeepsBlockers prices (crack_back.go, #6608). On
+	// in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noattackpumps`.
+	CrackBackAttackPumps bool
+	// CrackBackTrample lets a blocker the bot keeps home soak up what it
+	// absorbs of a trampler in that crack-back, in place of counting the
+	// trampler through in full unless one blocker holds all of it
+	// (crackThrough, #6608). On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-crackbacktrample`.
+	CrackBackTrample bool
 	// BlockTradesByCard prices a block by what its cards are worth
 	// (block_value.go, #6611): the attacker it kills at the larger of
 	// its body and its board value, a nontoken blocker lost the same
@@ -1429,6 +1475,7 @@ func DefaultConfig() Config {
 		PriceFinishers: true,
 		// #6610: a kill this turn across several cards and combat.
 		SearchLethal:   true,
+		DeathDrains:    true,
 		PriceStackDoom: true,
 		// #3615: a toughness pump with nothing to stop waits.
 		PriceIdlePumps: true,
@@ -1481,6 +1528,9 @@ func DefaultConfig() Config {
 		// mana open for an instant worth more on the opponents' turns.
 		PriceShieldSaves: true,
 		HoldUpMana:       true,
+		// #6593: a draw instant is cast in the end step before the bot's
+		// turn.
+		HoldDrawsForEndStep: true,
 		// #6615: a crew that can neither attack nor block is not taken.
 		PriceIdleCrew: true,
 		// #6592: the cleanup discard is offered cheapest-to-keep first.
@@ -1560,6 +1610,14 @@ func DefaultConfig() Config {
 		// #6608: an attacker is worth what it blocks next turn.
 		AttackKeepsBlockers: true,
 		CrackBackDeath:      8.0,
+		// #6608: the crack-back sees attack-trigger pumps and the
+		// trample a chump blocker soaks up.
+		CrackBackAttackPumps: true,
+		CrackBackTrample:     true,
+		// #6609: damage that sets up next turn's kill.
+		AttackTowardKill: true,
+		NextKillBonus:    3.0,
+		RaceBestSeat:     true,
 		// #6611: a token trades up, an engine is worth killing.
 		BlockTradesByCard: true,
 		TokenLossShare:    0.6,
@@ -1720,6 +1778,10 @@ func BaselineConfig() Config {
 	c.HoldTeamPumps = false
 	c.AttackOpenSeats = false
 	c.AttackKeepsBlockers = false
+	c.CrackBackAttackPumps = false
+	c.CrackBackTrample = false
+	c.AttackTowardKill = false
+	c.RaceBestSeat = false
 	c.BlockTradesByCard = false
 	c.BlockLifeCurve = false
 	c.FreeTrampleOverflow = false
@@ -1780,6 +1842,7 @@ func BaselineConfig() Config {
 	c.PriceTeamPumps = false
 	c.PriceFinishers = false
 	c.SearchLethal = false
+	c.DeathDrains = false
 	c.PriceStackDoom = false
 	c.PriceIdlePumps = false
 	c.PriceUtilityBodies = false
@@ -1807,6 +1870,7 @@ func BaselineConfig() Config {
 	c.HoldInstantRemoval = false
 	c.PriceShieldSaves = false
 	c.HoldUpMana = false
+	c.HoldDrawsForEndStep = false
 	c.PriceIdleCrew = false
 	c.OrderDiscards = false
 	c.DiscardBySources = false
@@ -2187,6 +2251,10 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 		// #6596 (holdup.go): the mana is kept open for an instant worth
 		// more on the opponents' turns than what it develops now.
 		d, plan = d2, nil
+	} else if d2, ok := p.endStepDraw(st, in.Moves, d, plan); ok {
+		// #6593 (eot_draws.go): a draw instant that would tap the bot
+		// out waits for the end step before its turn.
+		d, plan = d2, nil
 	}
 	p.notePlan(st, in.Moves, plan)
 	p.noteHolds(st, in.Moves, plan)
@@ -2222,6 +2290,9 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 	// heldRem is the best instant removal held for an opponent's turn
 	// (hold_removal.go).
 	heldRem, heldRemVal := -1, 0.0
+	// heldDraw is the best draw instant held for the end step before the
+	// bot's turn (eot_draws.go).
+	heldDraw, heldDrawVal := -1, 0.0
 	// #4559 (mana_sink.go): sink is the best mana sink that clears its
 	// bar, taken only when nothing else does. A sink is left out of best,
 	// so the turn plan is weighed against the best development move.
@@ -2245,6 +2316,14 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 			// window's best move either, so no plan is weighed against it.
 			if v > threshold && (heldRem < 0 || v > heldRemVal) {
 				heldRem, heldRemVal = i, v
+			}
+			continue
+		}
+		if p.holdsDraw(st, moves[i]) {
+			// #6593 (eot_draws.go): a draw instant waits for the end
+			// step before the bot's turn, its mana kept open.
+			if v > threshold && (heldDraw < 0 || v > heldDrawVal) {
+				heldDraw, heldDrawVal = i, v
 			}
 			continue
 		}
@@ -2352,6 +2431,9 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 	}
 	if passIdx >= 0 && heldRem >= 0 {
 		return aiseat.Decision{Index: passIdx, Reason: fmt.Sprintf("hold for an opponent's turn: %s (+%.2f)", moves[heldRem].Label, heldRemVal)}, nil
+	}
+	if passIdx >= 0 && heldDraw >= 0 {
+		return aiseat.Decision{Index: passIdx, Reason: fmt.Sprintf("hold for the end step before my turn: %s (+%.2f)", moves[heldDraw].Label, heldDrawVal)}, nil
 	}
 	if passIdx >= 0 && waited >= 0 {
 		return aiseat.Decision{Index: passIdx, Reason: fmt.Sprintf("wait for the main phase: %s %s (+%.2f)", waitedReason, moves[waited].Label, waitedVal)}, nil

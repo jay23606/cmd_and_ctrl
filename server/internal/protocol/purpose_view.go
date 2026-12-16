@@ -82,6 +82,10 @@ type PurposeView struct {
 	// DeathPayoff is set on a triggered row that pays out whenever a
 	// creature its controller controls dies.
 	DeathPayoff bool `json:"death_payoff,omitempty"`
+	// LoseLifeEachOpponent is the life each opponent loses on one
+	// firing of a triggered row: one death of a death_payoff row
+	// (Zulaport Cutthroat 1), or one firing of a `fires` row (#6610).
+	LoseLifeEachOpponent int `json:"lose_life_each_opponent,omitempty"`
 	// DiscardPayoff is present on a triggered row that pays out
 	// whenever its controller discards a card it matches (ADR 0126's
 	// amendment of 2026-10-06).
@@ -107,8 +111,8 @@ type PurposeView struct {
 	// (#6610).
 	CastPayoff *CastPayoffView `json:"cast_payoff,omitempty"`
 	// Fires is how often a triggered row fires (#6595): "your_upkeep",
-	// "opponent_draw", "combat_damage_to_player", "creature_enters" or
-	// "life_gain", once per event. The row's other amounts are what one
+	// "opponent_draw", "combat_damage_to_player", "creature_enters",
+	// "life_gain" or "self_attacks" (#6608), once per event. The row's other amounts are what one
 	// firing does. Not an amount: Priced ignores it.
 	Fires string `json:"fires,omitempty"`
 	// EnteringCounters is the +1/+1 counters a creature_enters row puts
@@ -166,6 +170,11 @@ type PurposeView struct {
 	// card of a permanent that doubles them (#6610): Veyran, Voice of
 	// Duality 1.
 	InstantSorceryExtraTriggers int `json:"instant_sorcery_extra_triggers,omitempty"`
+	// DeathExtraTriggers is how many additional times a triggered
+	// ability of a permanent its controller controls triggers when a
+	// creature dying causes it to, on the card of a permanent that
+	// doubles them (#6610): Teysa Karlov 1.
+	DeathExtraTriggers int `json:"death_extra_triggers,omitempty"`
 	// ExtraLoyaltyActivations is how many more times this turn each
 	// planeswalker its controller controls may activate a loyalty
 	// ability (#4191): The Chain Veil's activated row 1.
@@ -186,6 +195,10 @@ type PurposeView struct {
 	// creature the controller controls as it resolves (#6594): Craterhoof
 	// Behemoth's +X/+X is team_pump {power: 1, toughness: 1} with this.
 	TeamPumpPerCreature bool `json:"team_pump_per_creature,omitempty"`
+	// TeamPumpMinPower: TeamPump reaches only the creatures with at
+	// least this power as it resolves (#6608): Goreclaw, Terror of Qal
+	// Sisma's attack trigger 4.
+	TeamPumpMinPower int `json:"team_pump_min_power,omitempty"`
 	// LoseLifeEachOpponentX: on a spell, each opponent loses X life, X
 	// the cast's announced X (#6594): Exsanguinate.
 	LoseLifeEachOpponentX bool `json:"lose_life_each_opponent_x,omitempty"`
@@ -518,6 +531,8 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		ExtraLandDrops:              p.ExtraLandDrops,
 		LandfallExtraTriggers:       p.LandfallExtraTriggers,
 		InstantSorceryExtraTriggers: p.InstantSorceryExtraTriggers,
+		DeathExtraTriggers:          p.DeathExtraTriggers,
+		LoseLifeEachOpponent:        p.LoseLifeEachOpponent,
 		ExtraLoyaltyActivations:     p.ExtraLoyaltyActivations,
 		Impulse:                     p.Impulse,
 		SourceCounters:              p.SourceCounters,
@@ -549,6 +564,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 	if pm := p.TeamPump; pm != nil {
 		v.TeamPump = &PumpView{Power: pm.Power, Toughness: pm.Toughness, Keywords: append([]string(nil), pm.Keywords...), CantBeBlocked: pm.CantBeBlocked}
 		v.TeamPumpPerCreature = p.TeamPumpPerCreature
+		v.TeamPumpMinPower = p.TeamPumpMinPower
 	}
 	if d := p.DiscardPayoff; d != nil {
 		v.DiscardPayoff = &DiscardPayoffView{
