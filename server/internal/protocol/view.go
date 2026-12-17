@@ -12428,7 +12428,13 @@ func viewOfPendingChoices(g *game.Game) []PendingChoiceView {
 					break
 				}
 				if card, ok := g.LookupCardForEffect(id); ok {
-					v.Options = append(v.Options, viewOfCard(card))
+					cv := viewOfCard(card)
+					// #6634: what the card does, as a hand card
+					// shows it, so a searcher can weigh a land that
+					// enters tapped (land_entry) against one that does
+					// not. Only the chooser is sent the list.
+					cv.Purpose = viewOfPurpose(game.CardPurposeOfPtr(&card))
+					v.Options = append(v.Options, cv)
 				}
 			}
 			// #6216: the cards the searcher may cast while searching.
@@ -13646,6 +13652,21 @@ func uuidStringOrEmpty(u uuid.UUID) string {
 	return u.String()
 }
 
+// stackAlternativeCostPurposes is the key and the declared purpose of
+// each alternative cost a spell on the stack offers (#6657), or nil
+// when none declares one.
+func stackAlternativeCostPurposes(c *game.Card) []AlternativeCostView {
+	var out []AlternativeCostView
+	for _, ac := range game.AlternativeCostsFor(c.OracleID) {
+		pv := viewOfPurpose(ac.Purpose)
+		if pv == nil {
+			continue
+		}
+		out = append(out, AlternativeCostView{Key: ac.Key, Label: ac.Label, Purpose: pv})
+	}
+	return out
+}
+
 func viewOfZone(z *game.Zone, ids *idStrings) ZoneView {
 	if z == nil {
 		return ZoneView{}
@@ -13677,17 +13698,27 @@ func viewOfZone(z *game.Zone, ids *idStrings) ZoneView {
 			cards[i].BattleX, cards[i].BattleY = &x, &y
 		}
 		// #2219: the art tile's ability chips, on the two zones a tile
-		// is drawn in.
+		// is drawn in. #6659: and the command zone, where a seat decides
+		// to cast its commander as it decides from the hand: without
+		// them a bot priced every commander's cast as a bare body.
+		command := z.Kind == game.ZoneCommand
 		if onBattlefield {
 			cards[i].AbilityRows = viewOfBattlefieldAbilityRowsPtr(c)
-		} else if z.Kind == game.ZoneHand {
+		} else if z.Kind == game.ZoneHand || command {
 			cards[i].AbilityRows = viewOfAbilityRowsPtr(c)
 		}
 		// ADR 0126 §6: what the card does, where a seat decides to
-		// cast it (the hand), prices it as a permanent (the
-		// battlefield) or sees it coming (the stack).
-		if onBattlefield || z.Kind == game.ZoneHand || z.Kind == game.ZoneStack {
+		// cast it (the hand and, #6659, the command zone), prices it as
+		// a permanent (the battlefield) or sees it coming (the stack).
+		if onBattlefield || z.Kind == game.ZoneHand || command || z.Kind == game.ZoneStack {
 			cards[i].Purpose = viewOfPurpose(game.CardPurposeOfPtr(c))
+		}
+		// #6657: and, on the stack, what each alternative cost's cast
+		// does, so a seat can read an overloaded Damn or Cyclonic Rift
+		// (StackItemView.AltCost names the one claimed) as the wipe it
+		// is. Only the key and the purpose: the cast is already made.
+		if z.Kind == game.ZoneStack && cards[i].AlternativeCosts == nil {
+			cards[i].AlternativeCosts = stackAlternativeCostPurposes(c)
 		}
 	}
 	owner := ""

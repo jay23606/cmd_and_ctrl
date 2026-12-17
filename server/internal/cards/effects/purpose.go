@@ -59,6 +59,9 @@ import (
 //     with no TriggerDoubler (#6610);
 //   - DeathExtraTriggers anywhere but the card, or on a card with no
 //     TriggerDoubler (#6610);
+//   - DeathPayoffAnyCreature without DeathPayoff, and
+//     DoublesTeamCounters anywhere but an activated row of the
+//     controller's own (#6595);
 //   - LoseLifeEachOpponent anywhere but a triggered row that says what
 //     one death (DeathPayoff) or one firing (Fires) does (#6610);
 //   - TeamPump anywhere but an activated row of the controller's own,
@@ -193,6 +196,12 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.DeathPayoff && slot != PurposeOnTriggered {
 		fail("sets DeathPayoff off a triggered row")
 	}
+	if p.DeathPayoffAnyCreature && !p.DeathPayoff {
+		fail("sets DeathPayoffAnyCreature without DeathPayoff — it widens a death payoff to every creature's death (#6595)")
+	}
+	if p.DoublesTeamCounters && slot != PurposeOnActivated {
+		fail("sets DoublesTeamCounters off an activated row of its controller's own — it doubles the counters on the activator's creatures (#6595)")
+	}
 	if p.DiscardPayoff != nil && slot != PurposeOnTriggered {
 		fail("sets DiscardPayoff off a triggered row")
 	}
@@ -277,15 +286,18 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 // LoseLifeThatMuch a life_gain row's. DoublesPlusOneCounters and
 // CreatureEntryCounters are the card's own statics.
 func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
-	if p.EnteringCounters < 0 || p.DrawsAtPower < 0 || p.CreatureEntryCounters < 0 {
+	if p.EnteringCounters < 0 || p.DrawsAtPower < 0 || p.CreatureEntryCounters < 0 || p.DrawerLosesLife < 0 {
 		fail("has a negative amount")
 	}
 	if (p.DoublesPlusOneCounters || p.CreatureEntryCounters != 0) && slot != PurposeOnCard {
 		fail("sets DoublesPlusOneCounters or CreatureEntryCounters off the card — each is the card's own static (#6595)")
 	}
 	if p.Fires == "" {
-		if p.EnteringCounters != 0 || p.DrawsAtPower != 0 || p.LoseLifeThatMuch {
-			fail("sets EnteringCounters, DrawsAtPower or LoseLifeThatMuch without Fires — each says what one firing does (#6595)")
+		if p.PerOpponent {
+			fail("sets PerOpponent without Fires — it says one firing repeats for each opponent (#6659)")
+		}
+		if p.EnteringCounters != 0 || p.DrawsAtPower != 0 || p.LoseLifeThatMuch || p.DrawerLosesLife != 0 {
+			fail("sets EnteringCounters, DrawsAtPower, LoseLifeThatMuch or DrawerLosesLife without Fires — each says what one firing does (#6595)")
 		}
 		return
 	}
@@ -307,10 +319,13 @@ func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
 	if p.LoseLifeThatMuch && p.Fires != game.FiresLifeGain {
 		fail("sets LoseLifeThatMuch on a row that does not fire on its controller gaining life (#6595)")
 	}
+	if p.DrawerLosesLife != 0 && p.Fires != game.FiresOpponentDraw {
+		fail("sets DrawerLosesLife on a row that does not fire on an opponent drawing (#6626)")
+	}
 	once := p
-	once.Fires, once.Answers = "", 0
-	once.EnteringCounters, once.DrawsAtPower, once.LoseLifeThatMuch = 0, 0, false
-	if once.IsZero() && p.EnteringCounters == 0 && !p.LoseLifeThatMuch {
+	once.Fires, once.Answers, once.PerOpponent = "", 0, false
+	once.EnteringCounters, once.DrawsAtPower, once.LoseLifeThatMuch, once.DrawerLosesLife = 0, 0, false, 0
+	if once.IsZero() && p.EnteringCounters == 0 && !p.LoseLifeThatMuch && p.DrawerLosesLife == 0 {
 		fail("sets Fires on a row that declares nothing one firing does (#6595)")
 	}
 }

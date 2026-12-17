@@ -56,6 +56,9 @@ import (
 // gains gain.
 type drainRow struct {
 	each, target, gain int
+	// any is a row that also fires on another player's creature's
+	// death (Blood Artist, #6595).
+	any bool
 }
 
 // deathDrainRows is the death_payoff rows of c that drain or gain life,
@@ -71,7 +74,7 @@ func deathDrainRows(c *protocol.CardView) []drainRow {
 		if r.Kind != "triggered" || pp == nil || !pp.DeathPayoff {
 			continue
 		}
-		d := drainRow{each: pp.LoseLifeEachOpponent + pp.DamageEachOpponent, gain: pp.LifeGain}
+		d := drainRow{each: pp.LoseLifeEachOpponent + pp.DamageEachOpponent, gain: pp.LifeGain, any: pp.DeathPayoffAnyCreature}
 		if e := entryAt(pp, 0); e != nil {
 			d.target = e.LifeLoss + e.Damage
 		}
@@ -112,6 +115,9 @@ type drainBody struct {
 	rows     []drainRow
 	extra    int
 	outlet   bool
+	// ping is what one sacrifice to it deals its target, for an outlet
+	// that pings (Goblin Bombardment, pinger.go).
+	ping int
 	// commander is kept back with the doublers.
 	commander bool
 	value     float64
@@ -139,6 +145,7 @@ func (st *state) bodyOf(c *protocol.CardView) drainBody {
 		rows:      deathDrainRows(c),
 		extra:     deathExtraTriggers(c),
 		outlet:    hasSacrificeOutlet(c),
+		ping:      outletPing(c),
 		commander: c.IsCommander,
 		value:     st.permanentValue(c),
 	}
@@ -162,8 +169,17 @@ func drainOut(bodies []drainBody) (each, target int) {
 		}
 		return x.value < y.value
 	})
+	// #6610: an outlet that pings deals its target its ping for each
+	// creature sacrificed to it.
+	ping := 0
+	for i := range bodies {
+		if bodies[i].outlet {
+			ping = max(ping, bodies[i].ping)
+		}
+	}
 	dead := make([]bool, len(bodies))
 	for _, d := range order {
+		target += ping
 		mult := 1
 		for i := range bodies {
 			if !dead[i] {
@@ -208,7 +224,7 @@ func (st *state) drainBoard() (bodies []drainBody, outlet bool) {
 func (st *state) drainsInReach(bodies []drainBody, outlet bool) bool {
 	rows := false
 	for i := range bodies {
-		rows = rows || len(bodies[i].rows) > 0
+		rows = rows || len(bodies[i].rows) > 0 || bodies[i].ping > 0
 	}
 	if st.seat != nil {
 		for i := range st.seat.Hand.Cards {
@@ -282,6 +298,11 @@ func (p *Policy) drainSacrifice(st *state, moves []legal.Move, b lethalBoard) (a
 	for i := range moves {
 		_, c, ok := st.freeOutletSacrifice(moves[i])
 		if !ok {
+			continue
+		}
+		// #6610: an outlet that pings aims at the seat the drain kills
+		// first.
+		if ts := decode[activateParams](moves[i].Params).Targets; len(ts) > 0 && (ts[0].Kind != "player" || ts[0].ID != dp.target) {
 			continue
 		}
 		d := byID[c.InstanceID]
@@ -399,6 +420,33 @@ func (st *state) expectedDeaths(c *protocol.CardView) float64 {
 	return n
 }
 
+// expectedOpponentDeaths is how many of the opponents' creatures the bot
+// expects to die over its next engineTurns turns, for a drain that sees
+// every creature's death (#6595): one a turn while they have a creature,
+// as cautious as expectedDeaths. Zero unless Config.DeathsAnyCreature.
+func (st *state) expectedOpponentDeaths(cfg Config) float64 {
+	if !cfg.DeathsAnyCreature {
+		return 0
+	}
+	n := 0
+	for _, b := range st.bf {
+		if b.Controller != st.me && b.Controller != "" && isCreature(b) {
+			n++
+		}
+	}
+	return float64(min(n, engineTurns))
+}
+
+// rowDeaths is the deaths drain row r sees over the window: own, plus
+// the opponents' for a row that sees every creature's death, times the
+// doublers.
+func (st *state) rowDeaths(cfg Config, r drainRow, own float64, mult int) float64 {
+	if r.any {
+		own += st.expectedOpponentDeaths(cfg)
+	}
+	return own * float64(mult)
+}
+
 // deathMultiplier is one plus the death-trigger doublers the bot
 // controls, with c cast.
 func (st *state) deathMultiplier(c *protocol.CardView) int {
@@ -422,18 +470,16 @@ func (st *state) deathDrainYield(cfg Config, c *protocol.CardView) float64 {
 	if len(rows) == 0 {
 		return 0
 	}
-	deaths := st.expectedDeaths(c) * float64(st.deathMultiplier(c))
-	if deaths <= 0 {
-		return 0
-	}
-	var once float64
+	own, mult := st.expectedDeaths(c), st.deathMultiplier(c)
+	var v float64
 	for _, r := range rows {
-		once += cfg.DamageToOpponent * float64(r.each*len(st.opps)+r.target)
+		once := cfg.DamageToOpponent * float64(r.each*len(st.opps)+r.target)
 		if r.gain > 0 && st.myEval != nil {
 			once += float64(r.gain) * st.w.MarginalLife(st.myEval.Life)
 		}
+		v += once * st.rowDeaths(cfg, r, own, mult)
 	}
-	return once * deaths
+	return v
 }
 
 // deathLifeGain is the life-gain events and the life the bot's death
@@ -442,13 +488,11 @@ func (st *state) deathLifeGain(cfg Config, c *protocol.CardView) (events, life f
 	if !cfg.DeathDrains {
 		return 0, 0
 	}
-	deaths := st.expectedDeaths(c) * float64(st.deathMultiplier(c))
-	if deaths <= 0 {
-		return 0, 0
-	}
+	own, mult := st.expectedDeaths(c), st.deathMultiplier(c)
 	add := func(src *protocol.CardView) {
 		for _, r := range deathDrainRows(src) {
 			if r.gain > 0 {
+				deaths := st.rowDeaths(cfg, r, own, mult)
 				events += deaths
 				life += deaths * float64(r.gain)
 			}

@@ -336,6 +336,16 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if v, ok := st.drainTargetValue(p.cfg, ch, targets); ok {
 			return v, "drain the opponent closest to dead"
 		}
+		// #6626: a divided damage share is worth its target only where it
+		// kills (keep_answers.go).
+		if v, ok := st.dividedDamageValue(p.cfg, ch, targets, cp.Distribution); ok {
+			return v, "pick target: divided damage where it kills"
+		}
+		// #6679: the bot's own trigger, by what its row declares it does
+		// to the pick (trigger_targets.go).
+		if v, ok := p.triggerTargetValue(st, ch, targets); ok {
+			return v, "pick target: what the trigger does to it"
+		}
 		return st.targetsValue(p.cfg, targets), "pick target"
 
 	case choiceSacrifice:
@@ -371,7 +381,9 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		}
 		var v float64
 		for _, id := range cp.CardIDs {
-			v += st.searchValue(p.cfg, lookup(id))
+			c := lookup(id)
+			// #6634: and how a land enters (search_entry.go).
+			v += st.searchValue(p.cfg, c) + p.searchEntryValue(st, c)
 		}
 		// #3053: a search for a stated quality may find nothing even
 		// against one match, so "find nothing" is on the menu for every
@@ -814,6 +826,14 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if kind == choicePayUnless {
 			// #3615: Smothering Tithe in the bot's own draw step, before
 			// any plan (tax_before_main.go).
+			// #6635: the bot's own upkeep cost (upkeep_cost.go).
+			if decline, why, ok := p.ownUpkeepCost(st, ch); ok {
+				yes := cp.Apply != nil && *cp.Apply
+				if yes == decline {
+					return 0.25, why
+				}
+				return 1, why
+			}
 			if decline, why, ok := p.taxBeforeMain(st, ch); ok {
 				yes := cp.Apply != nil && *cp.Apply
 				if yes == decline {
@@ -958,7 +978,13 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 			return v, "give up the least"
 		}
 
-	case choiceReplacementOrder, choiceTriggerOrder:
+	case choiceTriggerOrder:
+		// #6676: producers before what reads them (trigger_order.go).
+		if v, why, ok := p.triggerOrderValue(st, cp.Order); ok {
+			return v, why
+		}
+		return 0.5, "declared order"
+	case choiceReplacementOrder:
 		// Either canonical order is as good as the other at this
 		// level; take the declared one.
 		return 0.5, "declared order"

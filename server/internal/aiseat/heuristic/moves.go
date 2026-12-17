@@ -501,6 +501,16 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 				}
 				v += tv
 			}
+			// A crew before attackers is worth the crewed Vehicle's
+			// attack (crew_attack.go), in place of ActivateBase.
+			if cv, ok := p.crewAttackValue(st, src, row); ok {
+				v, reason, purposed = cv, "activate (crew to attack)", true
+			}
+			// #6595: a doubling of the +1/+1 counters on the bot's
+			// creatures (team_counters.go), in place of ActivateBase.
+			if cv, ok := p.teamCountersValue(st, src, row); ok {
+				v, reason, purposed = cv, "activate (double the team's counters)", true
+			}
 			// #4980: the mana the run's last resolution returns, which
 			// the bot's hand can spend (resolution_mana.go).
 			if rmOK {
@@ -899,6 +909,9 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		// ADR 0126 §2: the ramp premium is a CAST price only. It is
 		// what one more source is worth to a seat that is short of
 		// mana now, which a card being pitched to a cost is not.
+		// #6658 (wipe_reserve.go): a wipe spent now is not kept for
+		// the board the opponents' hands still hold.
+		v -= st.wipeReserve(p.cfg, ps.sweeps)
 		if r := p.rampPremium(st, card); r > 0 {
 			v += r
 			reason = "cast mana source"
@@ -1408,6 +1421,12 @@ func (st *state) cardTargetValue(cfg Config, id string) float64 {
 			// counter_relevance.go: already countered, or aimed only
 			// at another opponent.
 			return 0
+		}
+		if cfg.PriceCounterThreat {
+			// counter_threat.go: by what the spell would do to the bot.
+			if v, ok := st.counterThreat(cfg, c); ok {
+				return v
+			}
 		}
 		return cfg.CounterValue
 	}

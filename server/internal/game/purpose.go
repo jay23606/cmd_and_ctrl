@@ -36,7 +36,9 @@ type Purpose struct {
 
 	// LandEntry is projected from a land's own catalog replacements:
 	// "tapped" for an unconditional self-tap, "untapped" for no entry
-	// replacements, empty for unknown/conditional entry (#4317).
+	// replacements, "pay_life" when its only own replacement is "you may
+	// pay N life; if you don't, it enters tapped" (#6625), empty for
+	// other unknown/conditional entry (#4317).
 	// It is not a prediction of other permanents' replacement effects.
 	LandEntry string
 	// ReturnsLandOnEntry declares the printed mandatory return of a
@@ -126,6 +128,12 @@ type Purpose struct {
 	// creature its controller controls dies: Blood Artist, Zulaport
 	// Cutthroat (ADR 0126 §7). Refused on every other slot.
 	DeathPayoff bool
+	// DeathPayoffAnyCreature: a DeathPayoff row that also fires when a
+	// creature another player controls dies, "whenever [this or]
+	// another creature dies" (#6595): Blood Artist, Falkenrath Noble.
+	// Its amounts are still what one death does. Refused without
+	// DeathPayoff.
+	DeathPayoffAnyCreature bool
 	// DiscardPayoff is set on a TRIGGERED row that pays out whenever
 	// its controller discards a card it matches: Mary Read and Anne
 	// Bonny's Treasure for an Island, Pirate or Vehicle card, Marauding
@@ -188,6 +196,12 @@ type Purpose struct {
 	// LandfallPayoff, CreatureEnterPayoff, LifeGainPayoff), and on a row
 	// that declares nothing one firing does.
 	Fires TriggerFrequency
+	// PerOpponent: one firing does its amounts once for each opponent
+	// of its controller (#6659): Adeline, Resplendent Cathar's attack
+	// trigger is {Fires: you_attack, Tokens: 1, CreatureTokens: 1,
+	// PerOpponent: true}, a Human for each opponent. Refused without
+	// Fires.
+	PerOpponent bool
 	// EnteringCounters is the +1/+1 counters a creature_enters row puts
 	// on the creature whose entering fired it (#6595): Tribute to the
 	// World Tree 2. Refused unless Fires is creature_enters.
@@ -205,6 +219,10 @@ type Purpose struct {
 	// Bond. No printed number would be true. Refused unless Fires is
 	// life_gain.
 	LoseLifeThatMuch bool
+	// DrawerLosesLife: on an opponent_draw row, the opponent whose draw
+	// fired it loses this much life (#6626): Sheoldred, the Apocalypse 2.
+	// Refused unless Fires is opponent_draw.
+	DrawerLosesLife int
 
 	// The fields below were added for exert (ADR 0130 §9 and its
 	// amendment of 2026-10-07). The heuristic reads them on a row the
@@ -316,6 +334,13 @@ type Purpose struct {
 	// Replacement, which is the engine's own field for the effect; the
 	// heuristic prices the card by the counters the bot expects to put.
 	DoublesPlusOneCounters bool
+	// DoublesTeamCounters: the row doubles the +1/+1 counters on each
+	// creature its controller controls, once, as it resolves (#6595):
+	// Bristly Bill, Spine Sower's "{3}{G}{G}: Double the number of
+	// +1/+1 counters on each creature you control." The amount is the
+	// board's, so it is a flag the reader counts from the view. Refused
+	// off an activated row of its controller's own.
+	DoublesTeamCounters bool
 	// CreatureEntryCounters is the +1/+1 counters each nontoken creature
 	// its controller casts can enter with because of this permanent
 	// (#6595): Rhythm of the Wild's riot 1 (the creature may take haste
@@ -535,12 +560,16 @@ const (
 	// The row's TeamPump is what its controller's attackers get, and
 	// the bot reads an opponent's into the attack it expects back.
 	FiresSelfAttacks TriggerFrequency = "self_attacks"
+	// FiresYouAttack: once each combat its controller attacks with any
+	// creature (#6659; Adeline, Resplendent Cathar's "whenever you
+	// attack", CR 508.1).
+	FiresYouAttack TriggerFrequency = "you_attack"
 )
 
 // Known reports whether f is one of the declared frequencies.
 func (f TriggerFrequency) Known() bool {
 	switch f {
-	case FiresYourUpkeep, FiresOpponentDraw, FiresCombatDamageToPlayer, FiresCreatureEnters, FiresLifeGain, FiresSelfAttacks:
+	case FiresYourUpkeep, FiresOpponentDraw, FiresCombatDamageToPlayer, FiresCreatureEnters, FiresLifeGain, FiresSelfAttacks, FiresYouAttack:
 		return true
 	}
 	return false
@@ -1041,10 +1070,19 @@ func CardPurposeOfPtr(c *Card) Purpose {
 		if len(d.Replacements) == 0 {
 			p.LandEntry = "untapped"
 		}
+		payLife := len(d.Replacements) > 0
 		for _, r := range d.Replacements {
 			if r.SelfEntersTapped {
 				p.LandEntry = "tapped"
 			}
+			if r.EntryLifeCost <= 0 || !r.SelfReplacement || r.ActiveWhen != (Designation{}) {
+				payLife = false
+			}
+		}
+		if payLife && p.LandEntry == "" {
+			// Its only own replacement is "you may pay N life; if you
+			// don't, it enters tapped" (the shocklands, #6625).
+			p.LandEntry = "pay_life"
 		}
 	}
 	return p
@@ -1073,6 +1111,7 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		Energy:                      p.Energy + o.Energy,
 		Sweep:                       p.Sweep,
 		DeathPayoff:                 p.DeathPayoff || o.DeathPayoff,
+		DeathPayoffAnyCreature:      p.DeathPayoffAnyCreature || o.DeathPayoffAnyCreature,
 		DiscardPayoff:               p.DiscardPayoff,
 		OnOpponentDiscard:           p.OnOpponentDiscard,
 		LandfallPayoff:              p.LandfallPayoff,
@@ -1098,9 +1137,9 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 	}
 	// #6595: a split card has no triggered rows and no statics; the
 	// first half's declaration, else the second's.
-	out.Fires, out.EnteringCounters, out.DrawsAtPower, out.LoseLifeThatMuch = p.Fires, p.EnteringCounters, p.DrawsAtPower, p.LoseLifeThatMuch
+	out.Fires, out.EnteringCounters, out.DrawsAtPower, out.LoseLifeThatMuch, out.DrawerLosesLife = p.Fires, p.EnteringCounters, p.DrawsAtPower, p.LoseLifeThatMuch, p.DrawerLosesLife
 	if out.Fires == "" {
-		out.Fires, out.EnteringCounters, out.DrawsAtPower, out.LoseLifeThatMuch = o.Fires, o.EnteringCounters, o.DrawsAtPower, o.LoseLifeThatMuch
+		out.Fires, out.EnteringCounters, out.DrawsAtPower, out.LoseLifeThatMuch, out.DrawerLosesLife = o.Fires, o.EnteringCounters, o.DrawsAtPower, o.LoseLifeThatMuch, o.DrawerLosesLife
 	}
 	out.DoublesPlusOneCounters = p.DoublesPlusOneCounters || o.DoublesPlusOneCounters
 	out.CreatureEntryCounters = p.CreatureEntryCounters + o.CreatureEntryCounters

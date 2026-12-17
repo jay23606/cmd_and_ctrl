@@ -2,7 +2,7 @@
 
 **Status:** Accepted · 2026-12-15 · S75 — Agents at the table: a current seat, quieter turns, sharper bots (#6595).
 **Numbering:** checked on 2026-12-15 after fetching every remote branch (2,091 refs) and listing `docs/decisions/` on each, as [README.md](README.md#picking-a-number) says. The highest number on any branch was 0240 (`feat/s82-gap12-log-flume`), so this is **0241**.
-**Amendments:** 2026-12-15, [what one death does](#amendment-2026-12-15-what-one-death-does) (#6610, #6595).
+**Amendments:** 2026-12-15, [what one death does](#amendment-2026-12-15-what-one-death-does) (#6610, #6595); 2026-12-16, [every creature's death and a counter doubling](#amendment-2026-12-16-every-creatures-death-and-a-counter-doubling) (#6595); 2026-12-16, [an attack trigger per opponent, and the commander's rows](#amendment-2026-12-16-an-attack-trigger-per-opponent-and-the-commanders-rows) (#6659).
 **Builds on:** ADR 0126 §6 (a declared `Purpose`, catalog data the engine never reads), ADR 0033 §3 (a policy reads the view), #3072 and #3146 (landfall payoffs and `landfallCastValue`), #3165 (creature-enter payoffs), #4979 (lifegain payoffs).
 
 ## Context
@@ -38,3 +38,28 @@ The catalog already says what some triggered rows pay per event (`LandfallPayoff
 3. **The engine marks a sacrifice outlet.** An activated ability row whose whole cost is "Sacrifice a creature" or "Sacrifice another creature", perhaps with life, and nothing limiting it, carries `sacrifice_outlet` (`game.AbilityRow.SacrificeOutlet`), read off the cost, so the catalog declares nothing: Carrion Feeder, Viscera Seer, Woe Strider, Spawning Pit, Warren Soultrader, Yawgmoth. It is on the row a card in hand shows, so a line can count an outlet it has not cast yet.
 4. **The heuristic** (`Config.DeathDrains`, `aiseat/heuristic/death_drain.go`) counts, in the kill search, the drains of sacrificing every creature the bot has after a line through a free outlet (fodder first, the outlet never), aims a drain trigger at the opponent closest to dead, makes the outlet's sacrifices when the board alone drains out more seats than the attack would, and prices a drain's cast, and Sanguine Bond's `life_gain` firings, by the deaths it expects (one a turn while it has a creature, plus its tokens with an outlet). The arena seats it off as `heuristic-nodeathdrains`.
 5. As decision 7: nothing here is game state, so `SnapshotSchemaVersion` does not move. The strength suite's frozen views carry the new fields, additively, as a live view of the same window does.
+
+## Amendment 2026-12-16: every creature's death and a counter doubling
+
+**Context.** After the first amendment Sanguine Bond was still cast in 2 of 6 games offered (#6595): its `life_gain` yield counted the life the drains gain from the bot's own creatures' deaths only, though Blood Artist, Falkenrath Noble and Syr Konrad fire on every creature's death. And Bristly Bill, Spine Sower's "{3}{G}{G}: Double the number of +1/+1 counters on each creature you control" declared only that it answers with a pump, so it was priced at the flat activation price and never used in 45 windows of 24 logged games, some with five or more counters on the bot's creatures.
+
+**Decisions.**
+
+1. **A death payoff may see every creature's death.** `DeathPayoffAnyCreature` (`death_payoff_any_creature`) on a `DeathPayoff` row whose trigger is "whenever [this or] another creature dies": Blood Artist, Falkenrath Noble, Syr Konrad. The row's amounts are still what one death does. Refused without `DeathPayoff`.
+2. **A one-shot counter doubling.** `DoublesTeamCounters` (`doubles_team_counters`) on an activated row of its controller's own whose effect is doubling the +1/+1 counters on each creature its controller controls: Bristly Bill. The amount is the board's, so it is a flag the reader counts from the view. Refused anywhere else. It is not `DoublesPlusOneCounters` (decision 4), a replacement that doubles every later placement.
+3. **Neither is what `Priced` counts.** A reader that drops its proxy price for a declared purpose still sees Bristly Bill's row as declaring only its answer, so a Config that leaves the new price off prices it as before.
+4. **The heuristic** counts, for a row with decision 1, the opponents' creatures it expects to die over its next turns (one a turn while they have one, as cautious as its own) beside its own, in the drain's yield and in Sanguine Bond's (`Config.DeathsAnyCreature`); and prices a decision 2 row by the counters on its creatures, times its counter doublers, at a creature's Power and Toughness weights, below passing with none (`Config.PriceTeamCounters`, `team_counters.go`). The arena seats both off as `heuristic-noengines6`.
+5. As decision 7: nothing here is game state.
+
+## Amendment 2026-12-16: an attack trigger per opponent, and the commander's rows
+
+**Context.** A commander is cast from the command zone, and the wire stamped `ability_rows` and `purpose` on the hand, the battlefield and the stack only. So every commander's declared rows were invisible when the bot decided to cast it, and it was priced as a bare body: Tatyova's landfall payoff, Purphoros's creature-enter damage, Syr Konrad's drain, Teysa's and Veyran's doubling (#6659). Adeline, Resplendent Cathar declared nothing at all. Her value is "whenever you attack, for each opponent, create a 1/1 Human tapped and attacking", and her `*` power reads 0 off the battlefield. In 32 logged four-seat games she waited one to three turns after she was castable in 9 of 16 seat-games, and 6 blind-judged windows rejected the card cast instead of her.
+
+**Decisions.**
+
+1. **The command zone carries `ability_rows` and `purpose`** as the hand does (`protocol.viewOfZone`). A commander there is public (CR 903.6), so nothing is hidden by it.
+2. **A new frequency, `you_attack`** (`game.FiresYouAttack`): once each combat its controller attacks with any creature (CR 508.1). It differs from `self_attacks`, which needs the source itself to attack.
+3. **`PerOpponent`** (`per_opponent`): one firing does the row's amounts once for each opponent of its controller. Adeline's trigger is `{fires: you_attack, tokens: 1, creature_tokens: 1, per_opponent: true}`. Refused without `Fires` (`checkFires`), and a row with nothing else declared is still refused.
+4. **The heuristic** multiplies one firing by the live opponents and prices `you_attack` like `combat_damage_to_player`: on half of its next turns, once it has or is casting a creature (`firingRowYield`). It reads the command zone's rows for its own commander's cast (`Config.PriceCommandZoneRows`). The arena seats that off as `heuristic-nocommanderrows`.
+5. As decision 7: nothing here is game state. The strength suite's frozen judged views of round 7 carry the command zone's rows, additively, as a live view of the same window does.
+

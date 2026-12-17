@@ -8,6 +8,20 @@ import (
 )
 
 func (p *Policy) landDropValue(st *state, m legal.Move) (float64, string) {
+	v, why := p.landDropOrder(st, m)
+	// Only on the drop's ordinary price: a bounce land held back for the
+	// turn's casts (PassThreshold + bounceAfterCasts) keeps its place.
+	if p.cfg.OrderLandDrops && p.cfg.LandDropColours && v >= p.cfg.LandValue-1 {
+		if c := st.castSource(decode[castParams](m.Params).InstanceID); c != nil {
+			if b := st.landDropColourFit(c); b != 0 {
+				v += b
+			}
+		}
+	}
+	return v, why
+}
+
+func (p *Policy) landDropOrder(st *state, m legal.Move) (float64, string) {
 	v := p.cfg.LandValue
 	if !p.cfg.OrderLandDrops {
 		return v, "land drop"
@@ -30,8 +44,14 @@ func (p *Policy) landDropValue(st *state, m legal.Move) (float64, string) {
 			// rather than changing the keep/mulligan or landfall policy.
 			return v - 1, "land drop: bounce land has no other land to return"
 		}
+		if p.cfg.LandDropByTurnMana && bounceCostsACast(st) {
+			return p.cfg.PassThreshold + bounceAfterCasts, "land drop: bounce land after the casts its returned land would pay for"
+		}
 	}
-	if landEntersUntapped(c) && p.landUnlocksSpell(st, c) {
+	if p.cfg.LandDropByTurnMana && p.idleTapland(st, m, c) {
+		return v + 0.25, "land drop: this turn's mana goes unused, the tapped land now"
+	}
+	if landEntersUntapped(c) && (p.landUnlocksSpell(st, c) || p.cfg.LandDropByTurnMana && p.landUnlocksCommander(st, c)) {
 		for _, other := range st.landChoices {
 			if other.Kind != legal.KindLand || other.Source == m.Source {
 				continue
@@ -72,14 +92,7 @@ func (p *Policy) landUnlocksSpell(st *state, land *protocol.CardView) (unlocks b
 	}
 	mm := p.manaModel(st)
 	before := st.manaAvailable(mm)
-	view := *st.view
-	view.Battlefield.Cards = append(append([]protocol.CardView(nil), st.view.Battlefield.Cards...), *land)
-	added := &view.Battlefield.Cards[len(view.Battlefield.Cards)-1]
-	added.Controller, added.Tapped = st.me, false
-	added.SummoningSick = isCreature(added) && !hasKeyword(added, "haste")
-	future := *st
-	future.view = &view
-	after := future.manaAvailable(mm)
+	after := st.withUntappedLand(land).manaAvailable(mm)
 	for i := range st.seat.Hand.Cards {
 		card := &st.seat.Hand.Cards[i]
 		if isLand(card) || card.ManaCost == "" || card.AdditionalCost != nil || strings.Contains(card.ManaCost, "{X}") {
@@ -95,4 +108,98 @@ func (p *Policy) landUnlocksSpell(st *state, land *protocol.CardView) (unlocks b
 		}
 	}
 	return false
+}
+
+// withUntappedLand is st with land on the battlefield, the bot's and
+// untapped: the mana it would have after the drop.
+func (st *state) withUntappedLand(land *protocol.CardView) *state {
+	view := *st.view
+	view.Battlefield.Cards = append(append([]protocol.CardView(nil), st.view.Battlefield.Cards...), *land)
+	added := &view.Battlefield.Cards[len(view.Battlefield.Cards)-1]
+	added.Controller, added.Tapped = st.me, false
+	added.SummoningSick = isCreature(added) && !hasKeyword(added, "haste")
+	future := *st
+	future.view = &view
+	return &future
+}
+
+// #6654: between land drops the price was the same for every untapped
+// land, so the move order chose: a Mountain over the Forest a green hand
+// needed, Rogue's Passage over a Forest, Treasure Vault over an Island,
+// Silent Clearing over Scrubland. landDropColourFit is a tie-break under
+// the sequencing prices above (each +0.25), never above them.
+
+// Scale and cap of the colour tie-break, and what a land whose every
+// coloured mana costs life gives up (Silent Clearing, Mana Confluence).
+const (
+	landDropColourScale = 0.05
+	landDropColourCap   = 0.20
+	landDropLifeCost    = 0.03
+	// landDropPipCap caps one colour's demand: past three pips the hand
+	// needs that colour, and more pips say nothing more.
+	landDropPipCap = 3
+)
+
+// landDropColourFit is landColorFit's reading for a land the bot would
+// PLAY rather than search for: each colour the land makes is worth the
+// pips the hand and commander ask for in it (at most landDropPipCap)
+// over one plus the sources already making it, and an unasked colour
+// landColorUnneeded. A land that makes no colour itself but fetches one
+// (Evolving Wilds, Prismatic Vista: no mana row, a row declaring lands)
+// is worth the best single colour. The sum is scaled and capped, less
+// landDropLifeCost when each coloured mana row costs life.
+func (st *state) landDropColourFit(c *protocol.CardView) float64 {
+	if c == nil || !isLand(c) || st.seat == nil {
+		return 0
+	}
+	need, have := st.handColorNeed(), st.colorSources()
+	worth := func(k string) float64 {
+		if need[k] == 0 {
+			return landColorUnneeded
+		}
+		return float64(min(need[k], landDropPipCap)) / float64(1+have[k])
+	}
+	var fit float64
+	colours := producedColors(c)
+	for k := range colours {
+		fit += worth(k)
+	}
+	if len(colours) == 0 && len(c.ManaAbilities) == 0 && fetchesLand(c) {
+		for _, k := range []string{"W", "U", "B", "R", "G"} {
+			fit = max(fit, worth(k))
+		}
+	}
+	v := min(landDropColourScale*fit, landDropColourCap)
+	if len(colours) > 0 && colouredManaCostsLife(c) {
+		v -= landDropLifeCost
+	}
+	return v
+}
+
+// fetchesLand reports whether one of the land's ability rows declares
+// lands it puts onto the battlefield (a fetch).
+func fetchesLand(c *protocol.CardView) bool {
+	for i := range c.AbilityRows {
+		if pu := c.AbilityRows[i].Purpose; pu != nil && pu.Lands > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// colouredManaCostsLife reports whether every tap mana row of the land
+// that makes a colour also costs life.
+func colouredManaCostsLife(c *protocol.CardView) bool {
+	seen := false
+	for i := range c.ManaAbilities {
+		ab := &c.ManaAbilities[i]
+		if !ab.TapCost || ab.SacrificeCost || !strings.ContainsAny(ab.Produced, "WUBRG") {
+			continue
+		}
+		if ab.LifeCost == 0 {
+			return false
+		}
+		seen = true
+	}
+	return seen
 }

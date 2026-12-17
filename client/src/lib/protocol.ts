@@ -5236,7 +5236,7 @@ export interface PurposeView {
   /** Reliable fixed/X own-entry clauses; other replacements are not predicted. */
   entry_counters?: { kind: string; amount?: number; amount_is_x?: boolean }[];
   // #4317: own catalog entry only; conditional entries remain absent.
-  land_entry?: "tapped" | "untapped";
+  land_entry?: "tapped" | "untapped" | "pay_life";
   returns_land_on_entry?: boolean;
   // #3309: on an Aura card, what it does to the permanent it enchants.
   aura?: "benefit" | "harm" | string;
@@ -5271,6 +5271,9 @@ export interface PurposeView {
   energy?: number;
   sweep?: SweepView;
   death_payoff?: boolean;
+  // #6595: the death_payoff row also fires on another player's
+  // creature's death (Blood Artist, Falkenrath Noble).
+  death_payoff_any_creature?: boolean;
   // #6610: the life each opponent loses on one firing of a triggered
   // row (one death of a death_payoff row: Zulaport Cutthroat 1).
   lose_life_each_opponent?: number;
@@ -5319,6 +5322,9 @@ export interface PurposeView {
   // #5083: on an activated row of its controller's own, the +1/+1
   // counters it puts on its own source, to stay (Hangarback Walker 1).
   source_counters?: number;
+  // #6595: an activated row that doubles the +1/+1 counters on each
+  // creature its controller controls (Bristly Bill, Spine Sower).
+  doubles_team_counters?: boolean;
   // #4320: on an activated row of its controller's own, or (#6594) on the
   // card, or (#6610) on a spell's mode, what it gives each creature its controller controls until end
   // of turn, with no target (Purphoros, God of the Forge's {2}{R} row:
