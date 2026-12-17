@@ -72,8 +72,11 @@ import (
 //     fires as its source attacks (Goreclaw, #6608),
 //     one that gives nothing, or one that takes power or toughness away
 //     (#4320); TeamPumpPerCreature or TeamPumpMinPower without a TeamPump;
-//   - LoseLifeEachOpponentX anywhere but the card (#6594), and
-//     CounterRefundsMana anywhere but the card (#6657);
+//   - LoseLifeEachOpponentX anywhere but the card (#6594),
+//     DevotionDrain anywhere but the card, beside it, or
+//     naming a letter outside WUBRG (#6724), and
+//     CounterRefundsMana or CounterUnlessPays anywhere but the card
+//     (#6657, #6717), and a CounterUnlessPays below zero;
 //   - ResolutionMana anywhere but an activated row of the controller's
 //     own, or one with no resolution or no fixed mana (#4980);
 //   - a Sweep with an unknown class or verb, an amount on a verb that
@@ -153,6 +156,9 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	}
 	if p.DrawsIsX && p.DrawsCounted != "" {
 		fail("sets both DrawsIsX and DrawsCounted (#6593)")
+	}
+	if p.EachPlayerDrawsX && (p.Draws != 0 || p.DrawsIsX || p.DrawsCounted != "") {
+		fail("sets EachPlayerDrawsX beside another draw of its controller's — the X it draws is the draw (#6714)")
 	}
 	if (p.DrawsIsX || p.DrawsCounted != "") && p.Draws != 0 {
 		fail("sets Draws beside DrawsIsX or DrawsCounted — a counted or X draw has no printed number (#6593)")
@@ -262,8 +268,25 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.LoseLifeEachOpponentX && slot != PurposeOnCard {
 		fail("sets LoseLifeEachOpponentX off the card — it is the announced X of a spell (#6594)")
 	}
+	if d := p.DevotionDrain; d != "" {
+		if slot != PurposeOnCard {
+			fail("sets DevotionDrain off the card — it is a permanent's enters drain (#6724)")
+		}
+		if strings.Trim(d, "WUBRG") != "" {
+			fail("names a DevotionDrain colour outside WUBRG (#6724)")
+		}
+		if p.LoseLifeEachOpponentX {
+			fail("sets both LoseLifeEachOpponentX and DevotionDrain (#6724)")
+		}
+	}
 	if p.CounterRefundsMana && slot != PurposeOnCard {
 		fail("sets CounterRefundsMana off the card — it is the refund of a counterspell (#6657)")
+	}
+	if p.CounterUnlessPays != 0 && slot != PurposeOnCard {
+		fail("sets CounterUnlessPays off the card — it is the tax of a pay-unless counterspell (#6717)")
+	}
+	if p.CounterUnlessPays < 0 {
+		fail("sets CounterUnlessPays below zero — it is the generic mana the countered spell's controller pays (#6717)")
 	}
 	if p.TeamPumpPerCreature && p.TeamPump == nil {
 		fail("sets TeamPumpPerCreature without a TeamPump — it says the TeamPump's amounts are per creature (#6594)")

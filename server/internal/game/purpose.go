@@ -47,6 +47,17 @@ type Purpose struct {
 	// enters tapped depends on the board. The reader counts its
 	// controller's other lands: at most N, it enters untapped.
 	LandEntryOtherLandsAtMost int
+	// LandEntryUnlessLandTypes is projected from a land's own "enters
+	// tapped unless you control a <type> or a <type>" (the checklands
+	// and the Castles): the land types, space-separated ("Island
+	// Swamp"), with LandEntry left empty. The reader looks at its
+	// controller's lands: one of those types, and it enters untapped.
+	LandEntryUnlessLandTypes string
+	// LandEntryOtherLandsAtLeast is projected from a land's own "enters
+	// tapped unless you control N or more other lands" (the slowlands):
+	// N, with LandEntry left empty. The reader counts its controller's
+	// other lands: at least N, it enters untapped.
+	LandEntryOtherLandsAtLeast int
 	// CreatureAtDevotion is projected from a God's own devotion gate
 	// (#6659): "as long as your devotion to <colours> is less than N,
 	// this isn't a creature". Nil for every other card. The reader
@@ -76,6 +87,12 @@ type Purpose struct {
 	// it does for TokensPerControlled. Declared on the card or a spell's
 	// mode only.
 	DrawsCounted DrawCount
+	// EachPlayerDrawsX is set when each player, its controller among
+	// them, draws the announced X (#6714): Folio of Fancies' "{X}{X},
+	// {T}: Each player draws X cards". Draws is then zero. A reader
+	// prices its controller's X as its own draw and each opponent's X as
+	// a gift. Declared on the card, a spell's mode or an activated row.
+	EachPlayerDrawsX bool
 	// PileSplit is how many cards it reveals for an opponent to separate
 	// into two piles, one of which its controller puts into their hand
 	// (#6593): Fact or Fiction 5. Not a draw (CR 121.1): the cards go to
@@ -294,6 +311,14 @@ type Purpose struct {
 	// printed number, so it is a flag the reader multiplies by the cast's
 	// X. Refused off the card.
 	LoseLifeEachOpponentX bool
+	// DevotionDrain is set on a permanent whose enters
+	// effect makes each opponent lose X life, X its controller's
+	// devotion (CR 700.5) to these colour letters, counted with the
+	// permanent itself on the battlefield (#6724): Gray Merchant of
+	// Asphodel "B". The amount is no printed number, so it names what
+	// the reader counts. Refused off the card and on a letter outside
+	// WUBRG.
+	DevotionDrain string
 	// CounterRefundsMana is set on a counterspell whose controller later
 	// adds mana equal to the countered spell's mana value (#6657): Mana
 	// Drain's "At the beginning of your next main phase, add an amount
@@ -301,6 +326,13 @@ type Purpose struct {
 	// target's, so it is a flag the reader multiplies by that spell's
 	// mana value. Refused off the card.
 	CounterRefundsMana bool
+	// CounterUnlessPays is N on a counterspell that counters its target
+	// unless that spell's controller pays {N} (#6717): Spell Pierce's 2,
+	// Mana Leak's 3. It is a hard counter only while the caster cannot
+	// pay, so the heuristic spends it then rather than keeping it for a
+	// later spell its caster will have the mana to save. Refused off the
+	// card, and below zero.
+	CounterUnlessPays int
 
 	// AwakenLand is the N of "Awaken N—[cost]" (CR 702.113a, ADR 0135
 	// §3, owner decision 6): the +1/+1 counters the cast puts on a land
@@ -1041,6 +1073,11 @@ const (
 	// esper-control deck.
 	SweepCreaturesManaValue3OrLess SweepMatch = "creatures_mana_value_3_or_less"
 	SweepCreaturesManaValue4OrMore SweepMatch = "creatures_mana_value_4_or_greater"
+	// Elspeth, Sun's Champion's −3 and Retribution of the Meek: the
+	// creatures with power 4 or greater as it resolves. Added for the
+	// wide superfriends and tokens decks (#3615 round 11); before it
+	// they declared every creature, partial.
+	SweepCreaturesPower4OrMore SweepMatch = "creatures_power_4_or_greater"
 	// Aetherize: the creatures attacking as it resolves, whoever
 	// controls them. Attacking is combat state (Card.AttackingTarget),
 	// not a characteristic, so outside combat the class is empty.
@@ -1065,12 +1102,20 @@ const (
 	// SweepCountDomain counts the basic land types among the lands its
 	// controller controls (CR 207.2c, domain).
 	SweepCountDomain SweepCount = "domain"
+	// SweepCountCardTypesInYourGraveyard counts the card types among the
+	// cards in its controller's graveyard (Deluge of Doom, round 11 of
+	// #3615).
+	SweepCountCardTypesInYourGraveyard SweepCount = "card_types_in_your_graveyard"
+	// SweepCountPermanentCardsInYourGraveyard counts the permanent cards
+	// in its controller's graveyard (Terror Tide's fathomless descent).
+	SweepCountPermanentCardsInYourGraveyard SweepCount = "permanent_cards_in_your_graveyard"
 )
 
 // SweepCounts lists every SweepCount. The registration guard reads it.
 var SweepCounts = []SweepCount{
 	SweepCountSubtypeYouControl, SweepCountTargetPower,
 	SweepCountArtifactCreaturesYouControl, SweepCountDomain,
+	SweepCountCardTypesInYourGraveyard, SweepCountPermanentCardsInYourGraveyard,
 }
 
 // SweepMatches lists every SweepMatch, in declaration order. The
@@ -1079,7 +1124,7 @@ var SweepMatches = []SweepMatch{
 	SweepCreatures, SweepNonlandPermanents, SweepArtifacts, SweepEnchantments,
 	SweepArtifactsAndEnchantments, SweepAllPermanents,
 	SweepCreaturesManaValue3OrLess, SweepCreaturesManaValue4OrMore,
-	SweepAttackingCreatures,
+	SweepAttackingCreatures, SweepCreaturesPower4OrMore,
 }
 
 // SweepHow is how a sweep removes what it matches.
@@ -1159,6 +1204,10 @@ func CardPurposeOfPtr(c *Card) Purpose {
 		if len(d.Replacements) == 1 && d.Replacements[0].ActiveWhen == (Designation{}) {
 			// #6654: a fastland's only replacement.
 			p.LandEntryOtherLandsAtMost = d.Replacements[0].SelfUntappedWithOtherLandsAtMost
+			// A checkland's or a Castle's only replacement.
+			p.LandEntryUnlessLandTypes = d.Replacements[0].SelfUntappedWithLandTypes
+			// A slowland's only replacement.
+			p.LandEntryOtherLandsAtLeast = d.Replacements[0].SelfUntappedWithOtherLandsAtLeast
 		}
 		for _, r := range d.Replacements {
 			if r.SelfEntersTapped {
@@ -1189,6 +1238,7 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		DrawsIsX:                    p.DrawsIsX || o.DrawsIsX,
 		DrawsCounted:                p.DrawsCounted,
 		PileSplit:                   p.PileSplit + o.PileSplit,
+		EachPlayerDrawsX:            p.EachPlayerDrawsX || o.EachPlayerDrawsX,
 		ControllerLosesLife:         p.ControllerLosesLife + o.ControllerLosesLife,
 		Discards:                    p.Discards + o.Discards,
 		Lands:                       p.Lands + o.Lands,

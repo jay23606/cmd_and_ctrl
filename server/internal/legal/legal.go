@@ -725,6 +725,14 @@ type Options struct {
 	// second scorer that could disagree with the first.
 	OrderTargets TargetOrder
 
+	// FullestTargetSets, with OrderTargets, also offers a multi-target
+	// clause's fullest set on each side of the table ahead of the
+	// per-source cap (#6716, fullestSets in cast.go): Lord Windgrace's
+	// "up to six target nonland permanents" is offered six opposing
+	// permanents, not only single picks. False, the default and what
+	// every non-bot caller passes, enumerates as before.
+	FullestTargetSets bool
+
 	// OrderCostFuel prices the cards a CARD-SHAPED COST would eat —
 	// the blue card Force of Will pitches, the five cards an Uro
 	// escapes with — so the payment the enumerator offers first is the
@@ -795,6 +803,21 @@ type Options struct {
 	// the same are locked together or not at all (a held card's reserve).
 	KeepManaSources ManaKeepOrder
 
+	// OfferX names more X values to announce for a cast whose X is paid
+	// in life and whose mana cost has no {X} (#6711: Toxic Deluge). The
+	// enumerator announces the largest X the life allows and stops there,
+	// so a policy that wants X=5 at 34 life was handed X=33. Each value it
+	// returns inside the move's open X range is offered as one more move,
+	// the same cast at the same price with another x_value, out of the
+	// budget the target walk left, as the all-life and full delve
+	// payments are (#1013).
+	//
+	// Nil, the default and what every non-bot caller passes, offers the
+	// one announcement as before. A sixth hook rather than OrderTargets
+	// because it asks for moves the enumerator would not make, not an
+	// order among those it would.
+	OfferX XOffer
+
 	// Source asks for one card's moves only (ADR 0122 §6.2): every move
 	// whose card is this instance, and every block on or by it. Naming
 	// a card also lifts every count cap — MaxExpansionPerSource, MaxX
@@ -834,6 +857,11 @@ type DiscardOrder func(c TargetCandidate) float64
 // instant's colours are worth keeping for every cast but its own, and
 // only as far as the cast's own mana leaves room for them.
 type ManaKeepOrder func(cast ManaKeepCast, c TargetCandidate) float64
+
+// XOffer names the X values worth announcing for `card`, a cast whose X is
+// paid in life, inside the open range lo..hi (Options.OfferX, #6711).
+// Values outside the range, and the one already announced, are ignored.
+type XOffer func(card uuid.UUID, lo, hi int) []int
 
 // ManaKeepCast is the cast a ManaKeepOrder is asked about.
 type ManaKeepCast struct {
@@ -1137,6 +1165,21 @@ type enumerator struct {
 	// #4734), read on first use by answerWindow: the moves of one
 	// enumeration share it.
 	window *answerWindow
+	// sources is the pass's mana-source memo (#6736), made on first use
+	// by canAutoTap: every payment probe of one enumeration shares one
+	// gather of the seat's mana sources.
+	sources *game.ManaSourceMemo
+}
+
+// canAutoTap is game.AutoTapTopUpForEffectExcluding through the pass's
+// mana-source memo (#6736). The enumeration holds g's read lock from
+// start to end and writes nothing, so a gather made for the first
+// probe is the gather every later probe of the pass would make.
+func (e *enumerator) canAutoTap(cost game.ParsedCost, x int, spend game.ManaSpendContext, excluded map[uuid.UUID]bool) bool {
+	if e.sources == nil {
+		e.sources = game.NewManaSourceMemo(e.g)
+	}
+	return e.g.AutoTapTopUpForEffectExcludingMemo(e.sources, e.seat, cost, x, spend, excluded)
 }
 
 // abilitySpend is the spend context of the activated ability row being

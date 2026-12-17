@@ -419,6 +419,23 @@ func (g *Game) autoTapTopUpWithLocked(
 	prefer ManaSourceKinds,
 	triggerMana bool,
 ) (tapPlan, ParsedCost, bool) {
+	return g.autoTapTopUpMemoLocked(controller, cost, xValue, ctx, excluded, prefer, triggerMana, nil)
+}
+
+// autoTapTopUpMemoLocked is autoTapTopUpWithLocked reading its source
+// gathers through `memo` (#6736; nil for none).
+//
+// Caller must hold g.mu.
+func (g *Game) autoTapTopUpMemoLocked(
+	controller uuid.UUID,
+	cost ParsedCost,
+	xValue int,
+	ctx ManaSpendContext,
+	excluded map[uuid.UUID]bool,
+	prefer ManaSourceKinds,
+	triggerMana bool,
+	memo *ManaSourceMemo,
+) (tapPlan, ParsedCost, bool) {
 	// #6227: "You can't spend mana to cast this spell" — no source
 	// could pay, so there is no plan to make and nothing to exclude it
 	// from. The floating pool answers on its own, and under NoMana it
@@ -452,6 +469,7 @@ func (g *Game) autoTapTopUpWithLocked(
 	// autotap_wish.go for the bound.
 	wish := g.autoTapWishFor(controller, ctx, prefer)
 	wish.noTriggerMana = !triggerMana
+	wish.sources = memo
 	p := g.playerByIDLocked(controller)
 	if p == nil {
 		plan, ok := g.autoTapWishedLocked(controller, cost, xValue, excluded, wish)
@@ -465,7 +483,17 @@ func (g *Game) autoTapTopUpWithLocked(
 	// run is written out for them (#3909).
 	cost = cost.unfolded()
 	for _, short := range poolShortfalls(p.ManaPool, cost, xValue, ctx) {
-		if plan, ok := g.autoTapWishedLocked(controller, short, 0, excluded, wish); ok {
+		if plan, ok, dear := g.autoTapWishedDearLocked(controller, short, 0, excluded, wish); ok {
+			// #6779: the plan spends a Treasure, life or the like, and
+			// the costed planner is asked only when no plan exists, so a
+			// Signet that could pay instead was never considered. Ask it
+			// with every dear candidate left out, and keep its plan when
+			// the payment would fund the cost with it.
+			if dear {
+				if cplan, cok := g.autoTapCostedKeepingLocked(p, cost, xValue, excluded, wish, cheapSource); cok && g.planFundsLocked(p, cplan, cost, cost, xValue, ctx) {
+					return cplan, cost, true
+				}
+			}
 			return plan, short, true
 		}
 	}
@@ -496,6 +524,22 @@ func (g *Game) AutoTapTopUpForEffectExcluding(
 	excluded map[uuid.UUID]bool,
 ) bool {
 	_, _, ok := g.autoTapTopUpLocked(controller, cost, xValue, spend, excluded, 0)
+	return ok
+}
+
+// AutoTapTopUpForEffectExcludingMemo is AutoTapTopUpForEffectExcluding
+// with the pass's source memo (#6736): the same answer, with the seat's
+// mana sources gathered once per pass instead of once per question. A
+// nil memo is AutoTapTopUpForEffectExcluding.
+func (g *Game) AutoTapTopUpForEffectExcludingMemo(
+	memo *ManaSourceMemo,
+	controller uuid.UUID,
+	cost ParsedCost,
+	xValue int,
+	spend ManaSpendContext,
+	excluded map[uuid.UUID]bool,
+) bool {
+	_, _, ok := g.autoTapTopUpMemoLocked(controller, cost, xValue, spend, excluded, 0, true, memo)
 	return ok
 }
 

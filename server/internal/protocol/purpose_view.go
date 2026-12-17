@@ -36,6 +36,14 @@ type PurposeView struct {
 	// control N or fewer other lands" (#6654), N; land_entry is then
 	// empty, since the board decides.
 	LandEntryOtherLandsAtMost int `json:"land_entry_other_lands_at_most,omitempty"`
+	// LandEntryUnlessLandTypes: a checkland's "enters tapped unless you
+	// control an Island or a Swamp", the land types space-separated
+	// ("Island Swamp"); land_entry is then empty, since the board
+	// decides.
+	LandEntryUnlessLandTypes string `json:"land_entry_unless_land_types,omitempty"`
+	// LandEntryOtherLandsAtLeast: a slowland's "enters tapped unless you
+	// control two or more other lands", N; land_entry is then empty.
+	LandEntryOtherLandsAtLeast int `json:"land_entry_other_lands_at_least,omitempty"`
 	// CreatureAtDevotion: a God's "isn't a creature" below this devotion
 	// (#6659), its colour letters and threshold.
 	CreatureAtDevotion *DevotionGateView `json:"creature_at_devotion,omitempty"`
@@ -53,6 +61,9 @@ type PurposeView struct {
 	// the non-Human creatures its controller controls). Draws is then
 	// zero.
 	DrawsCounted string `json:"draws_counted,omitempty"`
+	// EachPlayerDrawsX: each player, its controller among them, draws the
+	// X the move announces (#6714, Folio of Fancies). Draws is then zero.
+	EachPlayerDrawsX bool `json:"each_player_draws_x,omitempty"`
 	// PileSplit is how many cards it reveals for an opponent to split
 	// into two piles, one of which goes to its controller's hand: Fact
 	// or Fiction 5 (#6593).
@@ -226,9 +237,16 @@ type PurposeView struct {
 	// LoseLifeEachOpponentX: on a spell, each opponent loses X life, X
 	// the cast's announced X (#6594): Exsanguinate.
 	LoseLifeEachOpponentX bool `json:"lose_life_each_opponent_x,omitempty"`
+	// DevotionDrain: as it enters, each opponent loses X life, X its
+	// controller's devotion to these colour letters with it on the
+	// battlefield (#6724): Gray Merchant of Asphodel "B".
+	DevotionDrain string `json:"devotion_drain,omitempty"`
 	// CounterRefundsMana: on a counterspell, its controller later adds
 	// mana equal to the countered spell's mana value (#6657): Mana Drain.
 	CounterRefundsMana bool `json:"counter_refunds_mana,omitempty"`
+	// CounterUnlessPays: on a counterspell, the {N} the countered spell's
+	// controller may pay to keep it (#6717): Spell Pierce 2.
+	CounterUnlessPays int `json:"counter_unless_pays,omitempty"`
 	// ResolutionMana is the mana an activated row of the controller's
 	// own adds on one numbered resolution of it this turn (#4980):
 	// Soulbright Seeker's {Resolution: 3, Mana: "{R}{R}{R}{R}"}. Such a
@@ -553,6 +571,8 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 	v := &PurposeView{
 		LandEntry:                   p.LandEntry,
 		LandEntryOtherLandsAtMost:   p.LandEntryOtherLandsAtMost,
+		LandEntryUnlessLandTypes:    p.LandEntryUnlessLandTypes,
+		LandEntryOtherLandsAtLeast:  p.LandEntryOtherLandsAtLeast,
 		ReturnsLandOnEntry:          p.ReturnsLandOnEntry,
 		Kicked:                      viewOfPurpose(derefPurpose(p.Kicked)),
 		TurnedFaceUp:                viewOfPurpose(derefPurpose(p.FaceUp)),
@@ -560,6 +580,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		DrawsIsX:                    p.DrawsIsX,
 		DrawsCounted:                string(p.DrawsCounted),
 		PileSplit:                   p.PileSplit,
+		EachPlayerDrawsX:            p.EachPlayerDrawsX,
 		ControllerLosesLife:         p.ControllerLosesLife,
 		Discards:                    p.Discards,
 		Lands:                       p.Lands,
@@ -579,7 +600,9 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		DamageToCreature:            p.DamageToCreature,
 		DamageEachOpponent:          p.DamageEachOpponent,
 		LoseLifeEachOpponentX:       p.LoseLifeEachOpponentX,
+		DevotionDrain:               p.DevotionDrain,
 		CounterRefundsMana:          p.CounterRefundsMana,
+		CounterUnlessPays:           p.CounterUnlessPays,
 		LifeGain:                    p.LifeGain,
 		AwakenLand:                  p.AwakenLand,
 		ExtraLandDrops:              p.ExtraLandDrops,

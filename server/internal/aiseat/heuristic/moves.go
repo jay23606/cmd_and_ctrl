@@ -54,6 +54,11 @@ const suicideValue = eliminatedStrength
 // inside each branch of the switch would be four copies of the same
 // arithmetic and a fifth one forgotten.
 func (p *Policy) valueOf(st *state, m legal.Move) (float64, string) {
+	if p.repeatsOwnStackItem(st, m) {
+		// #6750 (own_stack.go): the same activation is already on the
+		// stack.
+		return restackedValue, "the same activation is already on the stack"
+	}
 	v, reason := p.payoffOf(st, m)
 	// #4979: a lifelink grant's counters (lifegain_payoff.go).
 	v += p.lifelinkGrantPayoff(st, m)
@@ -437,11 +442,32 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		curveRow := false
 		// ADR 0126's amendment of 2026-10-08: a pick the row's purpose
 		// declares an entry for is priced by what the row does to it.
-		targetV, targetsPriced := p.pricedTargetsHarm(st, cp.Targets, func(t targetRef) bool {
+		rowTargets := cp.Targets
+		// #6699: a row that only destroys does nothing to an
+		// indestructible permanent (destroy_targets.go).
+		if p.cfg.PriceDestroyIndestructible && !across && src != nil {
+			if row := rowAt(src, cp.AbilityIndex); row != nil && destroyOnlyLabel(row.Label) {
+				rowTargets = st.dropIndestructible(rowTargets)
+			}
+		}
+		// #6715: a Beneficial clause's pick that helps an opponent
+		// (beneficial_pick.go).
+		var benefitV float64
+		if p.cfg.PriceBeneficialRows && !across {
+			bsrc := src
+			if bsrc == nil {
+				bsrc = st.graveyard[cp.SourceCardID]
+			}
+			var opposing []targetRef
+			rowTargets, opposing = st.splitBeneficialOpposing(bsrc, cp.AbilityIndex, rowTargets)
+			benefitV = st.beneficialPickValue(p.cfg, opposing, nil)
+		}
+		targetV, targetsPriced := p.pricedTargetsHarm(st, rowTargets, func(t targetRef) bool {
 			return rowHarmful(src, cp.AbilityIndex, t)
 		}, func(t targetRef) *protocol.TargetPurposeView {
 			return entryAtX(rowEntryFor(src, cp.AbilityIndex, t), cp.XValue, p.cfg.PriceXPumps)
 		}, nil, src)
+		targetV += benefitV
 		if !across {
 			var ps purposeSet
 			ps.add(rowPurpose(src, cp.AbilityIndex))
@@ -1431,7 +1457,7 @@ func (st *state) cardTargetValue(cfg Config, id string) float64 {
 		if c.Controller == st.me {
 			return cfg.OwnPermanentTarget
 		}
-		if cfg.PriceStackDoom && st.doomedOnStack(c, cfg.PriceStackRemoval) {
+		if cfg.PriceStackDoom && st.doomedOnStack(c, cfg.PriceStackRemoval, cfg.AbilitiesOnStack) {
 			// stack_doom.go: the stack already removes it.
 			return 0
 		}

@@ -52,6 +52,10 @@ func (p *Policy) landDropOrder(st *state, m legal.Move) (float64, string) {
 		}
 	}
 	if p.cfg.LandDropByTurnMana && p.idleTapland(st, m, c) {
+		if p.cfg.IdleTaplandBeforeShock && p.landEntry(st, c) != "pay_life" {
+			// Before an idle shockland too, whatever the colours.
+			return v + 0.25 + taplandOverShock, "land drop: this turn's mana goes unused, the tapped land now"
+		}
 		return v + 0.25, "land drop: this turn's mana goes unused, the tapped land now"
 	}
 	if p.landEntersUntapped(st, c) && (p.landUnlocksSpell(st, c) || p.cfg.LandDropByTurnMana && p.landUnlocksCommander(st, c)) {
@@ -215,13 +219,48 @@ func (p *Policy) landEntry(st *state, c *protocol.CardView) string {
 	if c == nil || c.Purpose == nil {
 		return ""
 	}
-	if c.Purpose.LandEntry != "" || !p.cfg.LandDropColours || c.Purpose.LandEntryOtherLandsAtMost <= 0 {
+	if c.Purpose.LandEntry != "" || !p.cfg.LandDropColours {
+		return c.Purpose.LandEntry
+	}
+	if types := c.Purpose.LandEntryUnlessLandTypes; types != "" && p.cfg.CheckLandEntry {
+		// A checkland (#6775): untapped while the bot controls a land of
+		// one of the types it names.
+		if st.controlsLandTyped(c.InstanceID, strings.Fields(types)) {
+			return "untapped"
+		}
+		return "tapped"
+	}
+	if n := c.Purpose.LandEntryOtherLandsAtLeast; n > 0 && p.cfg.CheckLandEntry {
+		// A slowland (#6775): untapped once the bot controls n others.
+		if st.myLands(c.InstanceID) >= n {
+			return "untapped"
+		}
+		return "tapped"
+	}
+	if c.Purpose.LandEntryOtherLandsAtMost <= 0 {
 		return c.Purpose.LandEntry
 	}
 	if st.myLands(c.InstanceID) <= c.Purpose.LandEntryOtherLandsAtMost {
 		return "untapped"
 	}
 	return "tapped"
+}
+
+// controlsLandTyped reports whether the bot controls a land, other than
+// the one with instance ID except, whose type line names one of types
+// (a shockland or a Triome counts as its basic types).
+func (st *state) controlsLandTyped(except string, types []string) bool {
+	for _, c := range st.bf {
+		if c.Controller != st.me || !isLand(c) || c.InstanceID == except {
+			continue
+		}
+		for _, t := range types {
+			if typeLineWord(c.TypeLine, t) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // myLands counts the lands the bot controls, other than the one with
@@ -248,6 +287,13 @@ func (p *Policy) fastlandWhileUntapped(st *state, c *protocol.CardView) bool {
 	n := c.Purpose.LandEntryOtherLandsAtMost
 	return n > 0 && st.myLands(c.InstanceID) <= n
 }
+
+// taplandOverShock is what a land that only ever enters tapped adds
+// over an idle shockland on a turn whose mana buys nothing
+// (Config.IdleTaplandBeforeShock): more than the colour tie-break's cap
+// (landDropColourCap), so a shockland of the colour the hand wants
+// still waits for the turn it can enter untapped.
+const taplandOverShock = 0.25
 
 // fastlandFirst is what fastlandWhileUntapped adds to a land drop: less
 // than a colour the hand lacks (landDropColourFit), more than a tie.
