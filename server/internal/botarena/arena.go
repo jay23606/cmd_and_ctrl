@@ -1027,6 +1027,13 @@ const VariantNoPowerSweeps = "nopowersweeps"
 // NoPowerSweepsContestant is an arena name only.
 const NoPowerSweepsContestant = string(tiers.Heuristic) + "-" + VariantNoPowerSweeps
 
+// VariantUpkeepActivations is today's heuristic spending mana on an activation in its own upkeep or draw step, as before #6700
+// (Config.ActivationsWaitForMain false), seated as `heuristic-upkeepactivations`.
+const VariantUpkeepActivations = "upkeepactivations"
+
+// UpkeepActivationsContestant is an arena name only.
+const UpkeepActivationsContestant = string(tiers.Heuristic) + "-" + VariantUpkeepActivations
+
 // VariantNoAttackPumps is today's heuristic with the crack-back blind to
 // an opponent's attack-trigger team pump (Goreclaw's), as before #6608's
 // second slice (Config.CrackBackAttackPumps false), seated as
@@ -1234,6 +1241,7 @@ const PinnedContestant = pinned.Name
 // `heuristic-notriggerorder` (#6676) is one too.
 // `heuristic-notriggertargets` (#6679) is one too.
 // `heuristic-freexlife` (#6711) is one too.
+// `heuristic-upkeepactivations` (#6700) is one too.
 // `heuristic-castonownstack` (#6696) is one too.
 // `heuristic-flatcounters` (#6717) is one too.
 // `heuristic-nopairblocks` and `heuristic-noblockpunish` (#6701) are too.
@@ -1485,6 +1493,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantRampBeforeSweep}, nil
 	case FreeXLifeContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFreeXLife}, nil
+	case UpkeepActivationsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantUpkeepActivations}, nil
 	case CastOnOwnStackContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantCastOnOwnStack}, nil
 	case FlatCountersContestant:
@@ -1861,6 +1871,8 @@ func knownVariant(v string) bool {
 	case VariantNoTriggerTargets:
 		return true
 	case VariantFreeXLife:
+		return true
+	case VariantUpkeepActivations:
 		return true
 	case VariantCastOnOwnStack:
 		return true
@@ -2841,6 +2853,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantFreeXLife:
 		h := heuristic.DefaultConfig()
 		h.PriceXLifeSweeps = false
+		opt.Heuristic = &h
+	case VariantUpkeepActivations:
+		h := heuristic.DefaultConfig()
+		h.ActivationsWaitForMain = false
 		opt.Heuristic = &h
 	case VariantCastOnOwnStack:
 		h := heuristic.DefaultConfig()
