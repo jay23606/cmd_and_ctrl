@@ -3308,6 +3308,18 @@ amendment](decisions/0136-planning-the-turns-mana.md#amendment-2026-10-09-held-i
 heuristic without it. The measurement is in
 [bot-testing.md](bot-testing.md#flash-creatures-held-for-the-opponents-turns-6680-s75).
 
+**The land drop is not held** (#6787, `LandBeforeHold`, `land_hold.go`).
+A hold for the end step turns the decision into a pass: `flashToEndStep`
+holds a flash creature, and the turn plan holds members it would rather
+cast at instant speed. The land drop was never that decision and was
+dropped with it, so in main phase 2 the bot passed its turn with a land in
+hand (Ancient Stone Idol held six times on the mkc precon table, a
+Mountain at +8.01 unplayed). In the turn's last main phase a pass now
+plays the land drop priced highest first, when it clears the pass
+threshold; the hold is decided again with the land's mana.
+`BaselineConfig()` turns it off; `heuristic-holdland` seats today's
+heuristic without it.
+
 ### A plus loyalty ability in the end step (#6681, S75)
 
 A loyalty ability may be activated once per turn (CR 606.3), so the
