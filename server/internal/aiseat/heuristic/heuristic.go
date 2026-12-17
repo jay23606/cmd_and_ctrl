@@ -1219,6 +1219,15 @@ type Config struct {
 	// `heuristic-nosparemana`) charges the rock's whole board value (1.00
 	// untapped), and a card (1.20) never cleared PassThreshold beside it.
 	PriceSpareManaSources bool
+	// IdleRockPastWaits lets a move that cannot be made in that window
+	// stop vetoing the idle rock (idle_rock_waits.go, #6754): one that
+	// waits for the end step (an instant, an activation with no
+	// sorcery-speed clause) only keeps its mana, and one that is not made
+	// this turn at all is ignored. Off, Syr Konrad's +0.20 mill or
+	// Trostani's populate kept Arcane Signet in hand with the mana for
+	// both open. On in DefaultConfig; off in BaselineConfig and the
+	// arena's `heuristic-rockvetoed`.
+	IdleRockPastWaits bool
 	// SpareManaKeep is the least mana a turn the bot's other sources must
 	// still make for a rock to be spare under PriceSpareManaSources.
 	SpareManaKeep int
@@ -2034,6 +2043,9 @@ func DefaultConfig() Config {
 		// #4980: Soulbright Seeker's third resolution, priced by the
 		// mana it returns when the hand can spend it.
 		PriceResolutionMana: true,
+		// #6754: a move that waits for the end step keeps its mana and
+		// no more.
+		IdleRockPastWaits: true,
 		// #5085: a spare mana rock costs what is left of it, so Mind
 		// Stone is cashed in for a card late and kept early.
 		PriceSpareManaSources: true,
@@ -2447,6 +2459,7 @@ func BaselineConfig() Config {
 	c.PriceResolutionMana = false
 	// #5085: every sacrificed mana rock cost its board value.
 	c.PriceSpareManaSources = false
+	c.IdleRockPastWaits = false
 	c.SpareManaKeep = 0
 	c.SpareManaSourceCost = 0
 	// #4976: a pump of the announced X was a benefit with no amount.
