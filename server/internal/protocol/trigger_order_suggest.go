@@ -19,7 +19,7 @@ import (
 // Each trigger is read from its source's ability row (matched by label,
 // for the declared purpose), its label ("Tatyova — gain 1 life and draw a
 // card (landfall)") and the printed effect clause after its condition
-// when the view carries one. An ordering is priced by the pairs it puts
+// when the view carries one, without the abilities it quotes (#6751). An ordering is priced by the pairs it puts
 // the right way round:
 //
 //   - a token or creature maker before what counts the board or pumps
@@ -43,16 +43,25 @@ type TriggerTraits struct {
 	MakesCreatures bool
 	MakesCounters  bool
 	CountsBoard    bool
-	ReadsPower     bool
-	Draws          bool
-	Discards       bool
-	LandFromHand   bool
-	Filters        bool
-	GainsLife      int
-	LosesLife      int
-	ReadsLife      bool
-	CausesDeaths   bool
-	CountsDeaths   bool
+	// CountsCreatures narrows CountsBoard to creatures (#6799): "for
+	// each attacking creature" counts no Treasure.
+	CountsCreatures bool
+	// CountsSubtype narrows it further to one creature type, "a +1/+1
+	// counter on each Vampire you control" (#6766), and Creates is what
+	// a maker's text says it creates, so only a Vampire maker comes
+	// first.
+	CountsSubtype string
+	Creates       string
+	ReadsPower    bool
+	Draws         bool
+	Discards      bool
+	LandFromHand  bool
+	Filters       bool
+	GainsLife     int
+	LosesLife     int
+	ReadsLife     bool
+	CausesDeaths  bool
+	CountsDeaths  bool
 }
 
 // TriggerTraitsOf reads a pending trigger from its declared row purpose
@@ -73,7 +82,7 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 		t.LosesLife = pu.ControllerLosesLife
 		t.CausesDeaths = pu.Sweep != nil
 	}
-	text := strings.ToLower(item.Label + " " + triggerEffectText(item.AbilityText))
+	text := strings.ToLower(item.Label + " " + withoutQuotedAbilities(triggerEffectText(item.AbilityText)))
 	has := func(s ...string) bool {
 		for _, x := range s {
 			if !strings.Contains(text, x) {
@@ -91,17 +100,29 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	if has("+1/+1 counter") && !has("remove") {
 		t.MakesCounters = true
 	}
-	if has("for each creature") || has("for each artifact") || has("for each token") ||
-		has("for each other creature") || has("number of creatures") || has("number of artifacts") ||
-		has("creatures you control get") || has("each creature you control") {
+	if counts, creatures := boardCount(text); counts {
+		t.CountsCreatures = creatures && !t.CountsBoard
 		t.CountsBoard = true
+	}
+	if t.CountsCreatures {
+		t.CountsSubtype = countedSubtype(text)
+	}
+	if i := strings.Index(text, "create"); i >= 0 && t.MakesTokens {
+		t.Creates = text[i:]
 	}
 	if has("equal to its power") || has("equal to that creature's power") || has("equal to the greatest power") ||
 		has("equal to its toughness") {
 		t.ReadsPower = true
 	}
-	if (has("draw ") || has("draws ")) && !has("opponent draws") && !has("player draws") {
+	// "Each player draws" includes the controller (#6766); "target
+	// player draws" may not.
+	if (has("draw ") || has("draws ")) && !has("opponent draws") && (!has("player draws") || has("each player draws")) {
 		t.Draws = true
+	}
+	if has("connive") {
+		// Connive is a draw, then a discard, whether or
+		// not its reminder text is printed (#6766).
+		t.Draws, t.Discards = true, true
 	}
 	if has("discard") && !has("opponent discards") && !has("player discards") && !has("each opponent") {
 		t.Discards = true
@@ -133,6 +154,60 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	return t
 }
 
+// boardCount reports whether a trigger reads how many creatures,
+// artifacts or tokens are on the battlefield, so one that makes them
+// should resolve first, and whether it counts only creatures (#6799).
+// "For each creature card in your graveyard" counts cards, not the
+// board, and "for each creature destroyed this way" counts what the
+// trigger itself did: a token made first is only one more thing for it
+// to destroy.
+func boardCount(text string) (counts, creaturesOnly bool) {
+	creatures := strings.Contains(text, "for each attacking creature") || strings.Contains(text, "number of creatures") ||
+		strings.Contains(text, "creatures you control get") || strings.Contains(text, "each creature you control") ||
+		// "A +1/+1 counter on each Vampire you control" (#6766).
+		strings.Contains(text, "+1/+1 counter on each")
+	others := strings.Contains(text, "for each token") || strings.Contains(text, "number of artifacts")
+	if !strings.Contains(text, " this way") {
+		creatures = creatures || countsKind(text, "for each creature") || countsKind(text, "for each other creature")
+		others = others || countsKind(text, "for each artifact")
+	}
+	return creatures || others, creatures && !others
+}
+
+// countedSubtype is the creature type a "+1/+1 counter on each <type>"
+// counts, "vampire" (#6766), or "" when it counts every creature.
+func countedSubtype(text string) string {
+	const key = "+1/+1 counter on each "
+	i := strings.Index(text, key)
+	if i < 0 {
+		return ""
+	}
+	word := text[i+len(key):]
+	if j := strings.IndexAny(word, " ,."); j >= 0 {
+		word = word[:j]
+	}
+	switch word {
+	case "", "creature", "other", "attacking", "nontoken", "token":
+		return ""
+	}
+	return word
+}
+
+// countsKind reports whether text has "for each <kind>" not followed by
+// " card" (a card in a graveyard or a library is not on the board).
+func countsKind(text, phrase string) bool {
+	for rest := text; ; {
+		i := strings.Index(rest, phrase)
+		if i < 0 {
+			return false
+		}
+		rest = rest[i+len(phrase):]
+		if !strings.HasPrefix(rest, " card") {
+			return true
+		}
+	}
+}
+
 // TriggerPrecedence is how much a should resolve before b, for a
 // controller at life.
 func TriggerPrecedence(a, b TriggerTraits, life int) float64 {
@@ -152,6 +227,14 @@ type triggerOrderRule struct {
 
 var triggerOrderRules = []triggerOrderRule{
 	{"tokens before what counts them", func(a, b TriggerTraits, _ int) float64 {
+		if b.CountsSubtype != "" {
+			// #6766: a Saproling gets no counter "on each Plant".
+			return b2f(a.MakesCreatures && strings.Contains(a.Creates, b.CountsSubtype))
+		}
+		if b.CountsCreatures {
+			// #6799: a Treasure is not counted as a creature.
+			return b2f(a.MakesCreatures && b.CountsBoard)
+		}
 		return b2f((a.MakesTokens || a.MakesCreatures) && b.CountsBoard)
 	}},
 	{"counters before what reads power", func(a, b TriggerTraits, _ int) float64 {
@@ -321,6 +404,34 @@ func triggerEffectText(s string) string {
 		}
 	}
 	return s
+}
+
+// withoutQuotedAbilities drops the quoted abilities from a printed
+// clause (#6751): an investigate's reminder 'It's an artifact with "{2},
+// Sacrifice this token: Draw a card."' says what the Clue does later,
+// not what the trigger does now, so the trigger is not a draw or a
+// sacrifice, a Food maker is not a life gain, and a Blood maker is not a
+// discard. The rest of a reminder stays: connive's "(Draw a card, then
+// discard a card. …)" is what the trigger does.
+func withoutQuotedAbilities(s string) string {
+	if !strings.ContainsAny(s, "\"“") {
+		return s
+	}
+	var b strings.Builder
+	quoted := false
+	for _, r := range s {
+		switch {
+		case r == '"':
+			quoted = !quoted
+		case r == '“':
+			quoted = true
+		case r == '”':
+			quoted = false
+		case !quoted:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // hasPowerToughness reports whether text names a creature's size, "1/1",
