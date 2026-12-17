@@ -871,6 +871,18 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-nolethaltrim`.
 	TrimLethalPush bool
+	// PushLeastPower credits an attacker in the push only with the
+	// damage the seat still needs, less PushOverkill per point past it,
+	// and gives it no focus bonus, so the smallest attacker that makes
+	// the kill goes and the bigger ones are left for a second kill this
+	// turn (push_least.go, #6773). Needs PushByKill. Off sent a 15/13 at
+	// a seat on 2 that a 2/2 killed, and the open seat on 24 the rest
+	// would have killed lived. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-pushbiggest`.
+	PushLeastPower bool
+	// PushOverkill is what PushLeastPower charges per point of an
+	// attacker's damage past what the seat still needs.
+	PushOverkill float64
 	// PriceCounterRelevance prices countering an opponent's spell at
 	// nothing when a counter from another seat already targets it, or
 	// when its every target belongs to a seat that is neither the bot
@@ -1859,6 +1871,9 @@ func DefaultConfig() Config {
 		PriceIdlePumps: true,
 		// #3615: a utility creature is worth its rows.
 		PriceUtilityBodies: true,
+		// #6773: the least power that makes the kill.
+		PushLeastPower: true,
+		PushOverkill:   0.05,
 		// #3615: one all-in kill at a time, and no overkill.
 		TrimLethalPush: true,
 		// #3615: no counter for a spell that spares the bot.
@@ -2321,6 +2336,8 @@ func BaselineConfig() Config {
 	c.PriceIdlePumps = false
 	c.PriceUtilityBodies = false
 	c.TrimLethalPush = false
+	c.PushLeastPower = false
+	c.PushOverkill = 0
 	c.PriceCounterRelevance = false
 	c.KeepWipeReserve = 0
 	c.PriceCounterThreat = false
