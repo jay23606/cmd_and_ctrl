@@ -413,6 +413,15 @@ const VariantNoCommanderFirst = "nocommanderfirst"
 // NoCommanderFirstContestant is an arena name only.
 const NoCommanderFirstContestant = string(tiers.Heuristic) + "-" + VariantNoCommanderFirst
 
+// VariantNoCommanderRows reads the bot's own commander without the
+// ability rows and purpose the command zone carries, as before #6659
+// (Config.PriceCommandZoneRows false), seated as
+// `heuristic-nocommanderrows`.
+const VariantNoCommanderRows = "nocommanderrows"
+
+// NoCommanderRowsContestant is an arena name only.
+const NoCommanderRowsContestant = string(tiers.Heuristic) + "-" + VariantNoCommanderRows
+
 // VariantNoStrikeOrder reads an attack's blockers as striking at once,
 // as before #3615 (Config.AttackStrikeOrder false), seated as
 // `heuristic-nostrikeorder`.
@@ -958,6 +967,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoThreatDamage}, nil
 	case NoCommanderFirstContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoCommanderFirst}, nil
+	case NoCommanderRowsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoCommanderRows}, nil
 	case NoBlockCurveContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBlockCurve}, nil
 	case NoStrikeOrderContestant:
@@ -1304,6 +1315,8 @@ func knownVariant(v string) bool {
 	case VariantNoUntapPicks:
 		return true
 	case VariantNoCommanderFirst:
+		return true
+	case VariantNoCommanderRows:
 		return true
 	case VariantNoBlockCurve:
 		return true
@@ -2044,6 +2057,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoCommanderFirst:
 		h := heuristic.DefaultConfig()
 		h.CommanderFirstCastBonus = 0
+		opt.Heuristic = &h
+	case VariantNoCommanderRows:
+		h := heuristic.DefaultConfig()
+		h.PriceCommandZoneRows = false
 		opt.Heuristic = &h
 	case VariantNoBlockCurve:
 		h := heuristic.DefaultConfig()
