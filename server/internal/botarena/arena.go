@@ -979,6 +979,13 @@ const VariantRampBeforeSweep = "rampbeforesweep"
 // RampBeforeSweepContestant is an arena name only.
 const RampBeforeSweepContestant = string(tiers.Heuristic) + "-" + VariantRampBeforeSweep
 
+// VariantSingleTargets is today's heuristic offered an "up to N targets" clause without its fullest set, as before #6716
+// (Config.FullestTargetSets false), seated as `heuristic-singletargets`.
+const VariantSingleTargets = "singletargets"
+
+// SingleTargetsContestant is an arena name only.
+const SingleTargetsContestant = string(tiers.Heuristic) + "-" + VariantSingleTargets
+
 // NoSweepPlanContestant is an arena name only.
 const NoSweepPlanContestant = string(tiers.Heuristic) + "-" + VariantNoSweepPlan
 
@@ -1248,6 +1255,7 @@ const PinnedContestant = pinned.Name
 // `heuristic-nopowersweeps` (#6788) is one too.
 // `heuristic-nosweepplan` (#6710) is one too.
 // `heuristic-rampbeforesweep` (#6722) is one too.
+// `heuristic-singletargets` (#6716) is one too.
 // `heuristic-nosweepdrains` (#6712) is one too.
 // `heuristic-nosweepcounts` (#6703) is one too.
 // `heuristic-noattackpumps` and `heuristic-nocrackbacktrample` (#6608) are too.
@@ -1491,6 +1499,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoSweepPlan}, nil
 	case RampBeforeSweepContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantRampBeforeSweep}, nil
+	case SingleTargetsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantSingleTargets}, nil
 	case FreeXLifeContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFreeXLife}, nil
 	case UpkeepActivationsContestant:
@@ -1885,6 +1895,8 @@ func knownVariant(v string) bool {
 	case VariantNoSweepPlan:
 		return true
 	case VariantRampBeforeSweep:
+		return true
+	case VariantSingleTargets:
 		return true
 	case VariantNoSweepDrains:
 		return true
@@ -2885,6 +2897,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantRampBeforeSweep:
 		h := heuristic.DefaultConfig()
 		h.PlanSweepsPaidFirst = false
+		opt.Heuristic = &h
+	case VariantSingleTargets:
+		h := heuristic.DefaultConfig()
+		h.FullestTargetSets = false
 		opt.Heuristic = &h
 	case VariantNoSweepDrains:
 		h := heuristic.DefaultConfig()
