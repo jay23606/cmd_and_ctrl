@@ -1252,6 +1252,13 @@ type Config struct {
 	// pumps from combat to the first main phase, so it ships off and the
 	// arena's `heuristic-xpumps` turns it on (docs/bot-testing.md).
 	PriceXPumps bool
+	// OfferXLifeSteps asks the enumerator to announce a sweep whose X is
+	// paid in life (Toxic Deluge) at each creature toughness on the board
+	// as well as the largest X (xlife_offer.go, aiseat.XOfferer, #6711),
+	// so the move price can pick the smallest X that does the job. Off
+	// (the baseline and the arena's `heuristic-maxxlife`) only the
+	// largest X is offered, as before.
+	OfferXLifeSteps bool
 	// PlanTurnMana turns on ADR 0136's turn plan: in its own main phase
 	// with an empty stack, the bot picks the set of casts this turn's
 	// mana buys the most with, and makes that set's first move. Off (the
@@ -2062,6 +2069,9 @@ func DefaultConfig() Config {
 		SpareManaSourceCost:   0.50,
 		// #4976: PriceXPumps stays off (no gain in the arena);
 		// `heuristic-xpumps` turns it on.
+		// #6711: a sweep whose X is paid in life is offered at each
+		// toughness on the board.
+		OfferXLifeSteps: true,
 
 		FuelFloor:  0.05,
 		FuelIdle:   0.30,
@@ -2474,6 +2484,7 @@ func BaselineConfig() Config {
 	c.SpareManaSourceCost = 0
 	// #4976: a pump of the announced X was a benefit with no amount.
 	c.PriceXPumps = false
+	c.OfferXLifeSteps = false
 	// #4978: riders priced at nothing.
 	c.PriceRiders = false
 	// #2693: the mulligan counted lands only.
