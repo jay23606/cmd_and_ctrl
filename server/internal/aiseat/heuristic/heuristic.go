@@ -800,6 +800,13 @@ type Config struct {
 	// gain by blocking (lifelink_blocks.go, #6727). On in DefaultConfig;
 	// off in BaselineConfig and the arena's `heuristic-nolifelinkblocks`.
 	LifelinkBlocks bool
+	// ReadLockedLife reads a seat's locked life total (PlayerView
+	// LifeTotalLocked) as one that can't lose to life, and its
+	// protection from everything as no damage at all, so the bot does
+	// not attack it (locked_life.go, #6762). Off, the bot swung all-in
+	// at a player under Teferi's Protection. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-attacklocked`.
+	ReadLockedLife bool
 	// KillTracksNow counts a kill this turn by commander damage or
 	// poison in the all-in push, the trim and the winning swing
 	// (kill_tracks.go, #6728). On in DefaultConfig; off in
@@ -1834,6 +1841,8 @@ func DefaultConfig() Config {
 		// #6610: a kill this turn across several cards and combat.
 		SearchLethal: true,
 		PingKills:    true,
+		// #6762: a locked life total and protection from everything.
+		ReadLockedLife: true,
 		// #6727: a lifelink blocker's gain counts against a kill.
 		LifelinkBlocks: true,
 		// #6728, #6726: the all-in push.
@@ -2301,6 +2310,7 @@ func BaselineConfig() Config {
 	c.SearchLethal = false
 	c.PingKills = false
 	c.LifelinkBlocks = false
+	c.ReadLockedLife = false
 	c.KillTracksNow = false
 	c.PushByKill = false
 	c.FirstStrikeTeam = false
@@ -2565,6 +2575,7 @@ func (p *Policy) newState(in aiseat.Input) *state {
 		firstStrikeTeam: p.cfg.FirstStrikeTeam,
 	}
 	st.evals = st.w.Evaluate(*v)
+	p.markLockedSeats(st)
 	st.attach = newAttachIndex(v.Battlefield.Cards)
 	for i := range v.Battlefield.Cards {
 		c := &v.Battlefield.Cards[i]
