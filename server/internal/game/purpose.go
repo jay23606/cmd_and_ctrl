@@ -41,6 +41,18 @@ type Purpose struct {
 	// other unknown/conditional entry (#4317).
 	// It is not a prediction of other permanents' replacement effects.
 	LandEntry string
+	// LandEntryOtherLandsAtMost is projected from a land's own
+	// "enters tapped unless you control N or fewer other lands" (the
+	// fastlands, #6654): N, with LandEntry left empty, since whether it
+	// enters tapped depends on the board. The reader counts its
+	// controller's other lands: at most N, it enters untapped.
+	LandEntryOtherLandsAtMost int
+	// CreatureAtDevotion is projected from a God's own devotion gate
+	// (#6659): "as long as your devotion to <colours> is less than N,
+	// this isn't a creature". Nil for every other card. The reader
+	// counts its controller's devotion: below N, the God is an
+	// enchantment, not a creature.
+	CreatureAtDevotion *DevotionGate
 	// ReturnsLandOnEntry declares the printed mandatory return of a
 	// land its controller controls, on a bounce land's card purpose.
 	ReturnsLandOnEntry bool
@@ -282,6 +294,13 @@ type Purpose struct {
 	// printed number, so it is a flag the reader multiplies by the cast's
 	// X. Refused off the card.
 	LoseLifeEachOpponentX bool
+	// CounterRefundsMana is set on a counterspell whose controller later
+	// adds mana equal to the countered spell's mana value (#6657): Mana
+	// Drain's "At the beginning of your next main phase, add an amount
+	// of {C} equal to that spell's mana value." The amount is the
+	// target's, so it is a flag the reader multiplies by that spell's
+	// mana value. Refused off the card.
+	CounterRefundsMana bool
 
 	// AwakenLand is the N of "Awaken N—[cost]" (CR 702.113a, ADR 0135
 	// §3, owner decision 6): the +1/+1 counters the cast puts on a land
@@ -341,6 +360,14 @@ type Purpose struct {
 	// board's, so it is a flag the reader counts from the view. Refused
 	// off an activated row of its controller's own.
 	DoublesTeamCounters bool
+	// TeamBaseX: the row sets each creature its controller controls to
+	// base power and toughness X/X until end of turn, X the activation's
+	// announced X (#6693): Mirror Entity's "{X}: Until end of turn,
+	// creatures you control have base power and toughness X/X". It is no
+	// TeamPump, which adds printed amounts: X/X shrinks a creature bigger
+	// than X, and the reader prices each creature by X less its power.
+	// Refused off an activated row of its controller's own.
+	TeamBaseX bool
 	// CreatureEntryCounters is the +1/+1 counters each nontoken creature
 	// its controller casts can enter with because of this permanent
 	// (#6595): Rhythm of the Wild's riot 1 (the creature may take haste
@@ -885,6 +912,13 @@ type LandfallPayoff struct {
 // resolution.
 type CreatureEnterPayoff LandfallPayoff
 
+// DevotionGate is Purpose.CreatureAtDevotion (#6659): the colour letters
+// of the devotion a God counts ("W", "BR") and the printed threshold.
+type DevotionGate struct {
+	Colors    string
+	Threshold int
+}
+
 // ResolutionMana is Purpose.ResolutionMana: the mana a row adds on one
 // numbered resolution of it this turn (#4980). Printed amounts, like
 // every amount in a Purpose.
@@ -945,6 +979,28 @@ type Sweep struct {
 	// (Earthquake, Toxic Deluge, Crypt Rats). Amount is then zero, and
 	// a reader takes the X the move names.
 	AmountIsX bool
+	// AmountCounted is set when the amount is a count taken as it
+	// resolves, and names what is counted (#6703), as Purpose.DrawsCounted
+	// does for a draw: SweepCountSubtypeYouControl for "where X is the
+	// number of Vampires you control" (Olivia's Wrath) or "for each Swamp
+	// you control" (Mutilate), SweepCountTargetPower for "it deals damage
+	// equal to its power to each other creature" (Showstopping Surprise),
+	// SweepCountArtifactCreaturesYouControl (Battle of Wolf 359) and
+	// SweepCountDomain (Planar Despair). Amount is then what is added to
+	// the count ("1 plus the number of basic land types", Drag to the
+	// Bottom), usually zero, and AmountIsX is false: no X is announced.
+	AmountCounted SweepCount
+	// CountSubtype is the subtype SweepCountSubtypeYouControl counts
+	// ("Vampire", "Swamp"). Empty for every other count.
+	CountSubtype string
+	// SparesSubtype names a subtype the sweep spares: Olivia's Wrath's
+	// "each non-Vampire creature" spares "Vampire" (#6703). A sweep that
+	// spares nothing else then needs no Partial.
+	SparesSubtype string
+	// SparesTarget is set when the sweep spares the creature it targets:
+	// Showstopping Surprise's target "deals damage equal to its power to
+	// each other creature" (#6703).
+	SparesTarget bool
 	// OpponentsOnly is set when only permanents its controller's
 	// opponents control are removed: "creatures your opponents
 	// control", "you don't control", and "target player controls",
@@ -992,6 +1048,30 @@ const (
 	// mono-blue-artifacts decks (#3615).
 	SweepAttackingCreatures SweepMatch = "attacking_creatures"
 )
+
+// SweepCount is Sweep.AmountCounted: what a counted sweep's amount
+// counts (#6703).
+type SweepCount string
+
+const (
+	// SweepCountSubtypeYouControl counts the permanents its controller
+	// controls with Sweep.CountSubtype.
+	SweepCountSubtypeYouControl SweepCount = "subtype_you_control"
+	// SweepCountTargetPower is the power of the creature it targets.
+	SweepCountTargetPower SweepCount = "target_power"
+	// SweepCountArtifactCreaturesYouControl counts the artifact
+	// creatures its controller controls.
+	SweepCountArtifactCreaturesYouControl SweepCount = "artifact_creatures_you_control"
+	// SweepCountDomain counts the basic land types among the lands its
+	// controller controls (CR 207.2c, domain).
+	SweepCountDomain SweepCount = "domain"
+)
+
+// SweepCounts lists every SweepCount. The registration guard reads it.
+var SweepCounts = []SweepCount{
+	SweepCountSubtypeYouControl, SweepCountTargetPower,
+	SweepCountArtifactCreaturesYouControl, SweepCountDomain,
+}
 
 // SweepMatches lists every SweepMatch, in declaration order. The
 // registration guard and the wire documentation read it.
@@ -1066,11 +1146,20 @@ func CardPurposeOfPtr(c *Card) Purpose {
 	if len(counters) > 0 {
 		p.EntryCounters = &counters
 	}
+	for i := range d.Static {
+		if s := &d.Static[i]; s.DevotionGateThreshold > 0 {
+			p.CreatureAtDevotion = &DevotionGate{Colors: s.DevotionGateColors, Threshold: s.DevotionGateThreshold}
+		}
+	}
 	if c.PrintedIsLand() {
 		if len(d.Replacements) == 0 {
 			p.LandEntry = "untapped"
 		}
 		payLife := len(d.Replacements) > 0
+		if len(d.Replacements) == 1 && d.Replacements[0].ActiveWhen == (Designation{}) {
+			// #6654: a fastland's only replacement.
+			p.LandEntryOtherLandsAtMost = d.Replacements[0].SelfUntappedWithOtherLandsAtMost
+		}
 		for _, r := range d.Replacements {
 			if r.SelfEntersTapped {
 				p.LandEntry = "tapped"

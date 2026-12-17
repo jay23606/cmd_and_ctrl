@@ -134,6 +134,13 @@ type Config struct {
 	// something on the stack. On in DefaultConfig; off in BaselineConfig
 	// and the arena's `heuristic-noholdremoval`.
 	HoldInstantRemoval bool
+	// HoldRemovalThroughStack keeps held instant removal held through an
+	// opponent's spell or ability on the stack unless that item targets
+	// the removal's pick (stack_hold.go, #6691). Off releases it for
+	// anything of an opponent's on the stack, as #6596 did. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-removalonstack`.
+	HoldRemovalThroughStack bool
 	// KeepAnswers keeps the only instant answers in hand for a real
 	// threat (keep_answers.go, #6626): an instant that removes an opposing
 	// permanent priced below KeepAnswerThreat, shared among the instant
@@ -170,6 +177,12 @@ type Config struct {
 	// (flash_hold.go, #6680). On in DefaultConfig; off in BaselineConfig
 	// and the arena's `heuristic-noflashhold`.
 	HoldFlashCreatures bool
+	// SinkWaitsForStack holds an untargeted mana sink while anything is
+	// on the stack and nothing there threatens the bot's permanents
+	// (sink_stack.go, #6692). Off takes it whenever nothing else clears
+	// the bar, as #4559 did. On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-sinkonstack`.
+	SinkWaitsForStack bool
 	// PriceIdleCrew prices crewing a Vehicle below passing when the crew
 	// can pay off nothing this turn: the Vehicle is already a creature,
 	// or no attack (the bot's turn) or block (an opponent's) is left
@@ -188,6 +201,13 @@ type Config struct {
 	// On in DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-noloyaltyeot`.
 	LoyaltyInEndStep bool
+	// PriceTeamBaseX prices a row that sets the bot's creatures to base
+	// X/X until end of turn (Mirror Entity, Purpose.TeamBaseX) by the
+	// combat it changes after blocks, creature by creature
+	// (team_base_x.go, #6693). Off prices it by the {X} proxy. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nobasex`.
+	PriceTeamBaseX bool
 
 	// LandValue prices the once-a-turn land drop. Above every
 	// ordinary cast on purpose — land first, then spend.
@@ -213,6 +233,12 @@ type Config struct {
 	// `heuristic-nocommanderrows`) the bot reads its commander as the
 	// bare body it saw before the wire sent them.
 	PriceCommandZoneRows bool
+	// PriceGodDevotion prices the cast of a God whose devotion gate is
+	// not met as the enchantment it enters as, not the creature its
+	// printed type line names (#6659, god_devotion.go): Heliod,
+	// Sun-Crowned with three white pips out is no 5/5. Off (the arena's
+	// `heuristic-nogoddevotion`) the printed body is priced.
+	PriceGodDevotion bool
 	// ActivateBase is the flat value of using an activated ability.
 	ActivateBase float64
 
@@ -747,6 +773,28 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-nopings`.
 	PingKills bool
+	// LifelinkBlocks counts, in every check that asks whether a swing
+	// kills a seat, the life that seat's untapped lifelink creatures
+	// gain by blocking (lifelink_blocks.go, #6727). On in DefaultConfig;
+	// off in BaselineConfig and the arena's `heuristic-nolifelinkblocks`.
+	LifelinkBlocks bool
+	// KillTracksNow counts a kill this turn by commander damage or
+	// poison in the all-in push, the trim and the winning swing
+	// (kill_tracks.go, #6728). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-nokilltracks`.
+	KillTracksNow bool
+	// PushByKill prices an attacker at a seat in the all-in push by
+	// LethalBonus and the damage it adds past the seat's blocks, not by
+	// what blocking it saves a seat that dies anyway (push_value.go,
+	// #6726). On in DefaultConfig; off in BaselineConfig and the
+	// arena's `heuristic-nopushbykill`.
+	PushByKill bool
+	// FirstStrikeTeam credits a first-strike blocker with holding a
+	// trampler in full, in the trample bound of a kill check, only when
+	// the first strikers that could block it can kill it together
+	// (trample.go, #6729). On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-nofirststriketeam`.
+	FirstStrikeTeam bool
 	// DeathDrains counts the bot's death drains (Zulaport Cutthroat,
 	// Blood Artist: a death_payoff row that declares what one death
 	// drains, doubled by Teysa Karlov's death_extra_triggers) in the
@@ -826,6 +874,25 @@ type Config struct {
 	// baseline and the arena's `heuristic-notriggertargets`) prices it as
 	// targetsValue does, every opposing permanent removed.
 	PriceTriggerTargets bool
+	// PriceSweepDrains charges a sweep the life the opponents' declared
+	// death drains take from the bot when the creatures it kills die,
+	// and refuses one whose drains would kill it (sweep_drains.go,
+	// #6712). Off (the baseline and the arena's
+	// `heuristic-nosweepdrains`) a sweep is priced without them.
+	PriceSweepDrains bool
+	// PlanKeepsSweeps keeps a declared sweep whole in the turn plan
+	// (plan_sweep.go, #6710): a creature the sweep would remove is cast
+	// after it, not before (Mulldrifter, then Damnation, killed the bot's
+	// own Mulldrifter), and the two-turn rock comparison never puts a
+	// sweep off to next turn, whose board it cannot price. Off (the
+	// baseline and the arena's `heuristic-nosweepplan`) orders the plan
+	// as before.
+	PlanKeepsSweeps bool
+	// PriceXLifeSweeps charges a sweep whose X is paid in life (Toxic
+	// Deluge) the life it pays, and refuses one that would leave the bot
+	// below LifeFloor (xlife_sweep.go, #6711). Off (the baseline and the
+	// arena's `heuristic-freexlife`) the X life is free, as before.
+	PriceXLifeSweeps bool
 	// PriceAttackerSweeps reads an "attacking creatures" sweep
 	// (Aetherize) as the creatures attacking now, which is none outside
 	// combat (#3615). Off, the arena's `heuristic-noattackersweeps`, it
@@ -937,6 +1004,13 @@ type Config struct {
 	// #6593). On in DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-nodrawcount`.
 	PriceDrawRoom bool
+	// CountSweeps prices a sweep whose amount the catalog declares as a
+	// count (Olivia's Wrath's Vampires, Showstopping Surprise's target's
+	// power) by that count on this board (sweep_count.go, #6703). Off,
+	// such a sweep reads the X the move announces, which is none, and
+	// removes nothing. On in DefaultConfig; off in BaselineConfig and the
+	// arena's `heuristic-nosweepcounts`.
+	CountSweeps bool
 	// PricePlaneswalkerLoyalty prices a planeswalker's cast with its
 	// printed loyalty as counters, as the board prices it once it
 	// resolves (engine_value.go, #6595). Off, the card in hand had no
@@ -1561,6 +1635,7 @@ func DefaultConfig() Config {
 		// #3615: the first cast is worth more than a recast.
 		CommanderFirstCastBonus: 1.50,
 		PriceCommandZoneRows:    true,
+		PriceGodDevotion:        true,
 		ActivateBase:            0.50,
 		RampPerMana:             1.00,
 		RampWantCap:             7,
@@ -1666,10 +1741,17 @@ func DefaultConfig() Config {
 		// #6594: Overrun and Craterhoof are priced by the kill they make.
 		PriceFinishers: true,
 		// #6610: a kill this turn across several cards and combat.
-		SearchLethal:   true,
-		PingKills:      true,
+		SearchLethal: true,
+		PingKills:    true,
+		// #6727: a lifelink blocker's gain counts against a kill.
+		LifelinkBlocks: true,
+		// #6728, #6726: the all-in push.
+		KillTracksNow:  true,
+		PushByKill:     true,
 		DeathDrains:    true,
 		PriceStackDoom: true,
+		// #6729: a first striker holds a trampler only if they can kill it.
+		FirstStrikeTeam: true,
 		// #3615: a toughness pump with nothing to stop waits.
 		PriceIdlePumps: true,
 		// #3615: a utility creature is worth its rows.
@@ -1685,6 +1767,12 @@ func DefaultConfig() Config {
 		OrderTriggers: true,
 		// #6679: a trigger's target by what its row declares.
 		PriceTriggerTargets: true,
+		// #6712: a wipe into Syr Konrad or Cruel Celebrant pays the drains.
+		PriceSweepDrains: true,
+		// #6710: a wipe before the bot's own bodies, and never deferred.
+		PlanKeepsSweeps: true,
+		// #6711: Toxic Deluge's life is a price.
+		PriceXLifeSweeps: true,
 		// #3615: Aetherize answers an attack, not a board.
 		PriceAttackerSweeps: true,
 		// #3615: no removal at what it cannot remove.
@@ -1718,6 +1806,8 @@ func DefaultConfig() Config {
 		// cards, and a card past the hand-size room by a quarter.
 		PriceCountedDraws: true,
 		PriceDrawRoom:     true,
+		// #6703: a counted sweep is priced by its count.
+		CountSweeps: true,
 		// #6595: a planeswalker's loyalty and an Altar's outlet.
 		PricePlaneswalkerLoyalty: true,
 		PriceSacOutlets:          true,
@@ -1728,8 +1818,11 @@ func DefaultConfig() Config {
 		DeathsAnyCreature: true,
 		// #6596: instant removal waits for an opponent's turn.
 		HoldInstantRemoval: true,
-		KeepAnswers:        true,
-		KeepAnswerThreat:   keepAnswerThreat,
+		// #6691: an opponent's stack item releases it only when the item
+		// targets its pick.
+		HoldRemovalThroughStack: true,
+		KeepAnswers:             true,
+		KeepAnswerThreat:        keepAnswerThreat,
 		// #6596: a shield is priced by its save, and the main phase keeps
 		// mana open for an instant worth more on the opponents' turns.
 		PriceShieldSaves: true,
@@ -1739,12 +1832,16 @@ func DefaultConfig() Config {
 		HoldDrawsForEndStep: true,
 		// #6680: a flash creature waits for the opponents' turns.
 		HoldFlashCreatures: true,
+		// #6692: a mana sink waits for the stack to resolve.
+		SinkWaitsForStack: true,
 		// #6615: a crew that can neither attack nor block is not taken.
 		PriceIdleCrew: true,
 		// A crew before attackers is priced by the Vehicle's attack.
 		PriceCrewAttacks: true,
 		// #6681: a plus loyalty ability is used in the end step.
 		LoyaltyInEndStep: true,
+		// #6693: Mirror Entity's X/X is priced after blocks.
+		PriceTeamBaseX: true,
 		// #6592: the cleanup discard is offered cheapest-to-keep first.
 		OrderDiscards: true,
 		// #6677, #6678: a cast is paid from the sources least worth keeping.
@@ -1908,6 +2005,7 @@ func BaselineConfig() Config {
 	c.LandDropColours = false
 	c.CommanderFirstCastBonus = 0
 	c.PriceCommandZoneRows = false
+	c.PriceGodDevotion = false
 	// §2, mana sources (PR 3).
 	c.Weights.ManaPerExtra = 0
 	c.RampPerMana = 0
@@ -2086,6 +2184,10 @@ func BaselineConfig() Config {
 	c.PriceFinishers = false
 	c.SearchLethal = false
 	c.PingKills = false
+	c.LifelinkBlocks = false
+	c.KillTracksNow = false
+	c.PushByKill = false
+	c.FirstStrikeTeam = false
 	c.DeathDrains = false
 	c.PriceStackDoom = false
 	c.PriceIdlePumps = false
@@ -2096,6 +2198,9 @@ func BaselineConfig() Config {
 	c.PriceCounterThreat = false
 	c.OrderTriggers = false
 	c.PriceTriggerTargets = false
+	c.PriceSweepDrains = false
+	c.PlanKeepsSweeps = false
+	c.PriceXLifeSweeps = false
 	c.PriceAttackerSweeps = false
 	c.PriceWastedTargets = false
 	c.PriceOwnRemoval = false
@@ -2112,20 +2217,24 @@ func BaselineConfig() Config {
 	c.PricePlayerChoices = false
 	c.PriceCountedDraws = false
 	c.PriceDrawRoom = false
+	c.CountSweeps = false
 	c.PricePlaneswalkerLoyalty = false
 	c.PriceSacOutlets = false
 	c.PriceEngineYield = false
 	c.PriceTeamCounters = false
 	c.DeathsAnyCreature = false
 	c.HoldInstantRemoval = false
+	c.HoldRemovalThroughStack = false
 	c.KeepAnswers = false
 	c.PriceShieldSaves = false
 	c.HoldUpMana = false
 	c.HoldDrawsForEndStep = false
 	c.HoldFlashCreatures = false
+	c.SinkWaitsForStack = false
 	c.PriceIdleCrew = false
 	c.PriceCrewAttacks = false
 	c.LoyaltyInEndStep = false
+	c.PriceTeamBaseX = false
 	c.OrderDiscards = false
 	c.KeepManaSources = false
 	c.DiscardBySources = false
@@ -2298,6 +2407,12 @@ type state struct {
 	// while cantBlockValue prices a "can't block this turn" (#4977,
 	// cant_block.go). Nil everywhere else.
 	noBlock map[string]bool
+	// lifelinkBlocks is Config.LifelinkBlocks for the free functions
+	// that ask whether a swing kills a seat (lifelink_blocks.go).
+	lifelinkBlocks bool
+	// firstStrikeTeam is Config.FirstStrikeTeam for trampleBound
+	// (trample.go, #6729).
+	firstStrikeTeam bool
 	// countersAt counts the cards the bot can cast at each opponent's
 	// spell on the stack in this window (counter_threat.go).
 	countersAt map[string]int
@@ -2316,6 +2431,10 @@ func (p *Policy) newState(in aiseat.Input) *state {
 		graveyard:   map[string]*protocol.CardView{},
 		turn:        v.Turn.Seq,
 		step:        v.Turn.Step,
+		// #6727 (lifelink_blocks.go).
+		lifelinkBlocks: p.cfg.LifelinkBlocks,
+		// #6729 (trample.go).
+		firstStrikeTeam: p.cfg.FirstStrikeTeam,
 	}
 	st.evals = st.w.Evaluate(*v)
 	st.attach = newAttachIndex(v.Battlefield.Cards)
@@ -2573,6 +2692,9 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 	// so the turn plan is weighed against the best development move.
 	sink, sinkVal, sinkReason := -1, 0.0, ""
 	anySink, anySinkVal, anySinkReason := -1, 0.0, ""
+	// heldSink is the best mana sink waiting for the stack to resolve
+	// (sink_stack.go).
+	heldSink, heldSinkVal := -1, 0.0
 	vals := make([]float64, len(moves))
 	st.generalVals = vals
 	for i := range moves {
@@ -2620,6 +2742,17 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 			// the spells that want the mana.
 			if v > threshold && (waited < 0 || v > waitedVal) {
 				waited, waitedVal, waitedReason = i, v, reason
+			}
+			continue
+		}
+		if isSink && p.sinkWaitsForStack(st, moves[i]) {
+			// #6692 (sink_stack.go): priority comes back once the stack
+			// resolves, with the same sink on offer.
+			if heldSink < 0 || v > heldSinkVal {
+				heldSink, heldSinkVal = i, v
+			}
+			if anySink < 0 || v > anySinkVal {
+				anySink, anySinkVal, anySinkReason = i, v, reason
 			}
 			continue
 		}
@@ -2725,6 +2858,9 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 	}
 	if passIdx >= 0 && heldFlash >= 0 {
 		return aiseat.Decision{Index: passIdx, Reason: fmt.Sprintf("hold for an opponent's turn: %s (+%.2f)", moves[heldFlash].Label, heldFlashVal)}, nil
+	}
+	if passIdx >= 0 && heldSink >= 0 && heldSinkVal > 0 {
+		return aiseat.Decision{Index: passIdx, Reason: fmt.Sprintf("wait for the stack to resolve: %s (+%.2f)", moves[heldSink].Label, heldSinkVal)}, nil
 	}
 	if passIdx >= 0 && waited >= 0 {
 		return aiseat.Decision{Index: passIdx, Reason: fmt.Sprintf("wait for the main phase: %s %s (+%.2f)", waitedReason, moves[waited].Label, waitedVal)}, nil

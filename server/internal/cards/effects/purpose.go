@@ -62,6 +62,8 @@ import (
 //   - DeathPayoffAnyCreature without DeathPayoff, and
 //     DoublesTeamCounters anywhere but an activated row of the
 //     controller's own (#6595);
+//   - TeamBaseX anywhere but an activated row of the controller's own,
+//     or beside a TeamPump (#6693);
 //   - LoseLifeEachOpponent anywhere but a triggered row that says what
 //     one death (DeathPayoff) or one firing (Fires) does (#6610);
 //   - TeamPump anywhere but an activated row of the controller's own,
@@ -70,7 +72,8 @@ import (
 //     fires as its source attacks (Goreclaw, #6608),
 //     one that gives nothing, or one that takes power or toughness away
 //     (#4320); TeamPumpPerCreature or TeamPumpMinPower without a TeamPump;
-//   - LoseLifeEachOpponentX anywhere but the card (#6594);
+//   - LoseLifeEachOpponentX anywhere but the card (#6594), and
+//     CounterRefundsMana anywhere but the card (#6657);
 //   - ResolutionMana anywhere but an activated row of the controller's
 //     own, or one with no resolution or no fixed mana (#4980);
 //   - a Sweep with an unknown class or verb, an amount on a verb that
@@ -202,6 +205,12 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.DoublesTeamCounters && slot != PurposeOnActivated {
 		fail("sets DoublesTeamCounters off an activated row of its controller's own — it doubles the counters on the activator's creatures (#6595)")
 	}
+	if p.TeamBaseX && slot != PurposeOnActivated {
+		fail("sets TeamBaseX off an activated row of its controller's own — it sets the activator's creatures to X/X (#6693)")
+	}
+	if p.TeamBaseX && p.TeamPump != nil {
+		fail("sets TeamBaseX beside a TeamPump — X/X replaces base power and toughness, a TeamPump adds to them (#6693)")
+	}
 	if p.DiscardPayoff != nil && slot != PurposeOnTriggered {
 		fail("sets DiscardPayoff off a triggered row")
 	}
@@ -252,6 +261,9 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	checkTeamPump(p, slot, fail)
 	if p.LoseLifeEachOpponentX && slot != PurposeOnCard {
 		fail("sets LoseLifeEachOpponentX off the card — it is the announced X of a spell (#6594)")
+	}
+	if p.CounterRefundsMana && slot != PurposeOnCard {
+		fail("sets CounterRefundsMana off the card — it is the refund of a counterspell (#6657)")
 	}
 	if p.TeamPumpPerCreature && p.TeamPump == nil {
 		fail("sets TeamPumpPerCreature without a TeamPump — it says the TeamPump's amounts are per creature (#6594)")
@@ -538,13 +550,25 @@ func checkSweep(s game.Sweep, fail func(string)) {
 		fail(fmt.Sprintf("sweeps in an unknown way %q", s.How))
 	}
 	sized := s.How == game.SweepDamage || s.How == game.SweepMinus
+	counted := s.AmountCounted != ""
 	switch {
-	case sized && s.Amount == 0 && !s.AmountIsX:
-		fail(fmt.Sprintf("sweeps by %s with no amount — set Amount, or AmountIsX for an X", s.How))
+	case sized && s.Amount == 0 && !s.AmountIsX && !counted:
+		fail(fmt.Sprintf("sweeps by %s with no amount — set Amount, AmountIsX for an X, or AmountCounted for a count", s.How))
 	case sized && s.Amount != 0 && s.AmountIsX:
 		fail("sets both Amount and AmountIsX")
-	case !sized && (s.Amount != 0 || s.AmountIsX):
+	case !sized && (s.Amount != 0 || s.AmountIsX || counted):
 		fail(fmt.Sprintf("gives an amount to a %s sweep, which has none", s.How))
+	}
+	// #6703: a counted amount is not an X, and names a count the reader
+	// knows; only the subtype count names a subtype.
+	if counted && s.AmountIsX {
+		fail("sets both AmountIsX and AmountCounted — a counted sweep announces no X (#6703)")
+	}
+	if counted && !slices.Contains(game.SweepCounts, s.AmountCounted) {
+		fail(fmt.Sprintf("counts an unknown amount %q (#6703)", s.AmountCounted))
+	}
+	if (s.AmountCounted == game.SweepCountSubtypeYouControl) != (s.CountSubtype != "") {
+		fail("sets CountSubtype without AmountCounted subtype_you_control, or that count without a subtype (#6703)")
 	}
 }
 

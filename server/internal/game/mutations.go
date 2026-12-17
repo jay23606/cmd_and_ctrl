@@ -2479,7 +2479,17 @@ func (g *Game) castSpellLocked(playerID, cardID uuid.UUID, params CastSpellParam
 	// S82 GAP12: how the announced loyalty splits across the cost, the
 	// first way the pool or the auto-tapper can fund (loyalty_as_mana.go).
 	params = g.chooseLoyaltyVariantLocked(p, card, params)
+	// #6698, CR 601.2f: the total cost is locked in before any mana
+	// ability is activated (601.2g) and paid after (601.2h), so the
+	// auto-tap's sacrifice of a Treasure that an affinity or a "{1} less
+	// for each artifact" counted cannot raise it. Taken before the
+	// auto-tap and paid below; a cost that does not parse is left to the
+	// payment's own refusal.
+	var lockedIn *ParsedCost
 	if params.AutoTap {
+		if cost, err := g.effectiveCostLocked(p, card, params); err == nil {
+			lockedIn = &cost
+		}
 		if err := g.applyAutoTapLocked(p, card, params); err != nil {
 			return err
 		}
@@ -2492,7 +2502,7 @@ func (g *Game) castSpellLocked(playerID, cardID uuid.UUID, params CastSpellParam
 	// spends the pool; an insufficient permissive pool or a forced cast
 	// warns and keeps paper tracking without touching the pool. A cost the
 	// parser can't read rejects in every mode (#289).
-	paid, paper, err := g.applyCastCostLocked(p, card, params, cardID)
+	paid, paper, err := g.applyCastCostLocked(p, card, params, cardID, lockedIn)
 	if err != nil {
 		return err
 	}
@@ -3325,10 +3335,16 @@ func (g *Game) castSpellLocked(playerID, cardID uuid.UUID, params CastSpellParam
 // paying: CastSpell refuses that earlier with ErrNoManaCost (CR
 // 118.6). An UNPARSEABLE cost rejects the cast outright, before any
 // of the three outcomes above. Caller must hold g.mu.
-func (g *Game) applyCastCostLocked(p *Player, card Card, params CastSpellParams, cardID uuid.UUID) (PaidCost, paperNote, error) {
+//
+// lockedIn, when not nil, is the total cost CastSpell determined before
+// its auto-tap (#6698, CR 601.2f), paid in place of one worked out now.
+func (g *Game) applyCastCostLocked(p *Player, card Card, params CastSpellParams, cardID uuid.UUID, lockedIn *ParsedCost) (PaidCost, paperNote, error) {
 	var paid PaidCost
 	var note paperNote
 	cost, err := g.effectiveCostLocked(p, card, params)
+	if err == nil && lockedIn != nil {
+		cost = *lockedIn
+	}
 	if err != nil {
 		// #289: this used to return nil, silently making the card
 		// FREE. Split and adventure cards import a joined cost
@@ -7920,6 +7936,7 @@ func (g *Game) drainPendingTriggersAPNAPLocked() bool {
 	// WHOLE queue until every ordering prompt is answered, so the
 	// APNAP placement below still sees all seats at once.
 	held := false
+	var selfOrdered []Event
 	for seat, items := range bySeat {
 		p := g.Seats[seat]
 		// ADR 0167 §4: the preference read is the answerer's. While
@@ -7933,6 +7950,15 @@ func (g *Game) drainPendingTriggersAPNAPLocked() bool {
 		}
 		ask, why := g.triggerOrderAskWhyLocked(items, pref)
 		if !ask {
+			// #6697: the game orders this batch itself; it is logged
+			// once the whole drain places it.
+			if open := unorderedCount(items); open >= 2 {
+				call := TriggersOrderedIndependent
+				if pref == TriggerOrderNever {
+					call = TriggersOrderedNever
+				}
+				selfOrdered = append(selfOrdered, Event{Kind: EventTriggersOrdered, Actor: p.ID, Amount: open, Call: call})
+			}
 			continue
 		}
 		held = true
@@ -7991,9 +8017,31 @@ func (g *Game) drainPendingTriggersAPNAPLocked() bool {
 		}
 	}
 	g.recomputeSplitSecondLocked()
+	// #6697: one line per seat whose batch the game ordered itself, in
+	// APNAP order (bySeat is a map), before anything the placement
+	// triggers.
+	for offset := 0; offset < numSeats && len(selfOrdered) > 0; offset++ {
+		id := g.Seats[g.SeatInTurnOrderForEffect(g.Turn.ActiveSeat, offset)].ID
+		for _, ev := range selfOrdered {
+			if ev.Actor == id {
+				g.EmitEvent(ev)
+			}
+		}
+	}
 	g.announcePlacedTargetsLocked(announce)
 	g.announcePlacedTriggersLocked(bySeat, numSeats)
 	return true
+}
+
+// unorderedCount is how many of items no ordering answer has placed.
+func unorderedCount(items []*StackItem) int {
+	n := 0
+	for _, t := range items {
+		if !t.Ordered {
+			n++
+		}
+	}
+	return n
 }
 
 // announcePlacedTriggersLocked emits one EventTriggerPlaced per item

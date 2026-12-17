@@ -511,6 +511,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			if cv, ok := p.teamCountersValue(st, src, row); ok {
 				v, reason, purposed = cv, "activate (double the team's counters)", true
 			}
+			// #6693: a team's base X/X until end of turn (team_base_x.go),
+			// priced by the combat it changes, in place of the {X} proxy.
+			if bv, ok := p.teamBaseXValue(st, src, row, cp.XValue); ok {
+				v, reason, purposed = bv, "activate (team X/X)", true
+			}
 			// #4980: the mana the run's last resolution returns, which
 			// the bot's hand can spend (resolution_mana.go).
 			if rmOK {
@@ -805,6 +810,9 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	// ADR 0152 §6: a cast of another face is priced as that face, so
 	// the cheaper converted price is not taken for the same card.
 	card = castFaceOf(card, cp.Face)
+	// #6659: a God below its devotion enters as an enchantment
+	// (god_devotion.go).
+	card = p.castAsGod(st, card)
 	if castSacrificesAll(card) {
 		return sacrificeAllDeclined, "cast declined: its cost sacrifices everything (#2097)"
 	}
@@ -872,6 +880,11 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		// hard-cast one is not.
 		ps := castPurpose(card, cp)
 		ps.targetsPriced = targetsPriced
+		if p.cfg.CountSweeps && len(ps.sweeps) > 0 {
+			// #6703: a counted sweep at its count on this board, and the
+			// target it spares.
+			ps.sweeps, ps.sweepSpares = st.countedSweeps(ps.sweeps, cp.Targets)
+		}
 		// #2469: a land swap is priced by what it nets. The lands that
 		// replace the sacrificed ones are untapped lands, ManaSource
 		// each, outside the purpose; the rest are the ramp, with the
@@ -906,12 +919,23 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		// #6595: an engine is also worth what its declared rows and
 		// counter statics yield over the next turns (engine_yield.go).
 		v += p.engineYieldValue(st, card)
+		// #6657: Mana Drain's refund, the countered spell's mana value
+		// (counter_threat.go).
+		v += st.counterRefundValue(p.cfg, card, targets)
 		// ADR 0126 §2: the ramp premium is a CAST price only. It is
 		// what one more source is worth to a seat that is short of
 		// mana now, which a card being pitched to a cost is not.
 		// #6658 (wipe_reserve.go): a wipe spent now is not kept for
 		// the board the opponents' hands still hold.
 		v -= st.wipeReserve(p.cfg, ps.sweeps)
+		// #6712 (sweep_drains.go): and what the deaths drain from the bot.
+		if p.cfg.PriceSweeps && len(ps.sweeps) > 0 {
+			if dv, refuse := p.sweepDrainCost(st, ps.sweeps, cp.XValue); refuse {
+				return suicideValue, "cast declined: the death drains it sets off would kill the bot"
+			} else {
+				v -= dv
+			}
+		}
 		if r := p.rampPremium(st, card); r > 0 {
 			v += r
 			reason = "cast mana source"
@@ -1063,6 +1087,12 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	v += targetV
 	// #4976: Hatred's X is paid in life and is the +X/+0 priced above.
 	if life, refuse := p.pumpXLifeCost(st, card, cp, targets); refuse {
+		return suicideValue, "cast declined: the life its X pays would take it below the floor"
+	} else {
+		v -= life
+	}
+	// #6711 (xlife_sweep.go): Toxic Deluge's X is paid in life.
+	if life, refuse := p.xLifeSweepCost(st, card, cp); refuse {
 		return suicideValue, "cast declined: the life its X pays would take it below the floor"
 	} else {
 		v -= life

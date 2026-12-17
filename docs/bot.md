@@ -639,6 +639,21 @@ before combat is not preferred to a cast for that, and one priced above
 `InstantThreshold` in a combat step can still spend mana a postcombat
 cast wanted.
 
+**A mana sink waits for the stack** (#6692, `SinkWaitsForStack`,
+`sink_stack.go`). With anything on the stack the sorcery-speed casts that
+would have outbid a sink are not on offer, so "taken only when nothing else
+clears the bar" took it in their place: Mirror Entity's `{X}` fired with the
+bot's own Wild Slash on the stack and spent the lands its turn plan had kept
+for Loxodon Warhammer and Boros Charm, and in the bot's draw step an
+opponent's Smothering Tithe trigger on the stack let it spend the main
+phase's mana (the `WaitForMain` hold above needs an empty stack). Priority
+comes back once the item resolves (CR 117.3b), with the same sink on offer.
+So an untargeted sink waits while the stack is not empty, with the reason
+`wait for the stack to resolve: <move>`, unless an opponent's item there
+threatens one of the bot's permanents (`threatsTo`), when it may be an
+answer. A targeted sink (a graveyard exile) is unchanged. `BaselineConfig()`
+turns it off; `heuristic-sinkonstack` seats today's heuristic without it.
+
 **Whether to reveal (`entry_reveal_from_hand`, #1198, CR 614.1c).** The
 one card-set pick whose answer is FREE, and the reason it is a branch
 of its own rather than a second spelling of `choose_cards`. "As this
@@ -1648,6 +1663,15 @@ bot's own winning board is worth less than nothing.
 - A sweep marked `partial` takes half of each permanent it matches,
   because the view does not say which ones it spares.
 - `opponents_only` spares the bot's own permanents.
+- A counted amount (`amount_counted`, #6703) is counted on today's board
+  with `CountSweeps` on (`sweep_count.go`): the bot's permanents of
+  `count_subtype` (Olivia's Wrath's Vampires, Mutilate's Swamps), its
+  artifact creatures (Battle of Wolf 359), its domain (Planar Despair,
+  Drag to the Bottom's 1 plus), or the power of the creature the move
+  targets (Showstopping Surprise). The sweep then spares what it names:
+  `spares_subtype` (the Wrath's Vampires) and, with `spares_target`, the
+  creature it targets. Before, these sweeps read the move's X, which they
+  announce none of, and removed nothing.
 
 A wipe gets no `SpellFloor`.
 
@@ -1768,7 +1792,10 @@ check; what kills before what counts the creatures that died this turn.
 A batch it cannot read keeps the declared order. Placing a trigger an
 opponent would want to respond to is not priced.
 `heuristic-notriggerorder` turns it off in the arena; `BaselineConfig`
-leaves it off.
+leaves it off. The rules live in `protocol/trigger_order_suggest.go`
+(#6689), where the view also uses them to pre-sort a player's
+trigger-order prompt (`trigger_order_suggested`), so a player's default
+is the order the bot would pick.
 
 ### Its own trigger's target (#6679, S75)
 
@@ -1784,6 +1811,23 @@ an activation's pick is: damage at a creature is removal only if it
 kills, damage at a player is that seat's strength change. A row that
 declares no entries keeps the old price. `heuristic-notriggertargets`
 turns it off in the arena; `BaselineConfig` leaves it off.
+
+### A sweep whose X is paid in life (#6711, S75)
+
+Toxic Deluge ("as an additional cost to cast this spell, pay X life")
+declares a sweep of X, and the move is priced by what −X/−X removes at
+the move's X. The life is not in the move's declared cost
+(`legal.MoveCost.Life` counts only fixed and Phyrexian life), and the
+enumerator offers only the largest X the life allows, life − 1. Before
+this the X was free: the bot paid 20 of 34 life for a Deluge whose
+largest toughness on the board was 5, and 7 of 8 life into an opponent's
+Cauldron of Essence, which then drained it out (#3615 round 9, five lost
+games). With `Config.PriceXLifeSweeps` (on, `xlife_sweep.go`) such a cast
+pays `LifeCostValue` for its X, as `pumpXLifeCost` charges a pump of X,
+without the `LifePayoff` proxy, and a cast that would leave the bot below
+`LifeFloor` is refused. Choosing a smaller X is still open: the bot plays
+the X it is offered (#6711). `BaselineConfig()` turns it off.
+`heuristic-freexlife` seats today's heuristic without it.
 
 ### A wipe kept for a board worth wiping (#6658, S75)
 
@@ -2282,6 +2326,15 @@ Refuse on an Arcane Signet and Force of Negation on a Night's Whisper.
 `heuristic-nocounterthreat` turns it off in the arena; `BaselineConfig`
 leaves it off.
 
+Round 9 added three pieces under the same switch. Mana Drain declares
+`counter_refunds_mana`, and a counter that refunds is worth half of
+`SpellPerMana` a mana of the countered spell's mana value besides the
+counter (`counterRefundValue`), so with Counterspell, Absorb and Mana
+Drain in hand a Wurmcoil Engine gets Mana Drain. A sweep that takes the
+bot's own commander charges it two `CommanderTax` beside its body (CR
+903.8: it comes back two mana dearer), and a counter is never kept off a
+spell that would remove the bot's commander (`takesMyCommander`).
+
 ### Aetherize answers an attack (#3615, S75)
 
 Aetherize returns the creatures attacking as it resolves. The catalog
@@ -2775,6 +2828,27 @@ The order does not change any price. A board wipe the plan casts goes
 before the other spells, because its price assumes the board as it is
 now.
 
+### A wipe in the plan (#6710, S75)
+
+With `Config.PlanKeepsSweeps` (on, `plan_sweep.go`) the plan keeps a
+declared sweep whole, in two ways:
+
+- **Order.** A permanent that the plan's sweep would remove from the
+  bot's own board, and that makes no mana, goes after the sweep, even
+  when its entry draws. Before this, Mulldrifter counted as a draw and
+  was cast first, and then the bot's own Damnation killed it (lost game
+  A 5015, #3615 round 9).
+- **No deferral.** The two-turn comparison
+  ([below](#a-rock-now-or-the-spell-now-two-turns)) leaves alone a line
+  that casts a sweep. A wipe is priced by the board as it stands, and
+  next turn's board will already have attacked. "Solemn Simulacrum now,
+  Syr Konrad next turn" had outscored Damnation against six Goblins and
+  Purphoros (lost game A 5020).
+
+`BaselineConfig()` turns it off. `heuristic-nosweepplan` seats today's
+heuristic without it. The measurement is in
+[bot-testing.md](bot-testing.md#a-wipe-in-the-plan-6710-s75).
+
 ### Two spells over one
 
 Because the plan compares sets, two cheaper spells beat one expensive
@@ -2877,7 +2951,8 @@ an opponent's turn: <move> (+x.xx)`. It is cast when one of these holds
   untaps next (ADR 0126 §5's leftover window);
 - a pick attacks the bot or one of its permanents, or blocks;
 - an opponent's spell or ability is on the stack (the bot's own trigger
-  is no reason);
+  is no reason; since #6691, only an item that targets the pick, see
+  [Held removal and the stack](#held-removal-and-the-stack-6691-s75));
 - it is the bot's own turn before its attack, and removing the pick
   opens that attack: the swing `cant_block.go` prices (`swingAt`, plus
   `LethalBonus` when it turns into a kill) gains more than
@@ -2894,6 +2969,24 @@ amendment](decisions/0136-planning-the-turns-mana.md#amendment-2026-10-09-held-i
 "removal is cast as a member like any other" for this one case, as
 #6596 asked. The measurement is in
 [bot-testing.md](bot-testing.md#instant-speed-interaction-6596-s75).
+
+### Held removal and the stack (#6691, S75)
+
+The hold above released the removal for anything of an opponent's on the
+stack. Killing a creature does not counter a spell or an ability already on
+the stack (CR 113.7a), and in 48 decision-logged games most of those casts
+answered nothing there: Go for the Throat in response to a fetch land's
+search, Swords to Plowshares at Mulldrifter in response to its own draw
+trigger, Chaos Warp at Emeria Angel in response to Dragonlord Atarka's cast,
+which left nothing for the Atarka. With `Config.HoldRemovalThroughStack`
+(on, `stack_hold.go`) an opponent's item releases it only when the item
+targets one of the removal's picks (an Aura, an equip, a pump or a
+protection spell on it, a fight), since removing the pick then leaves the
+item without its target. Every other release is #6596's. An opponent's
+creature spell is a reason to wait: it may be the better target once it
+resolves. `BaselineConfig()` turns it off; `heuristic-removalonstack` seats
+today's heuristic without it. The measurement is in
+[bot-testing.md](bot-testing.md#held-removal-and-the-stack-6691-s75).
 
 ### Mana held up for an instant (#6596, S75)
 
@@ -2963,6 +3056,13 @@ It does not know what the bot holds next. In 12 logged games
 5 times. In 82 of 895 casts on the three curated tables, it tapped a land
 with an ability of its own (Strip Mine, Kessig Wolf Run, Rogue's Passage)
 or a mana creature when a plain land would have paid.
+
+Since #6690 the auto-tapper itself pays with a plain source before a
+utility land or rock, and with either before a mana creature, for every
+player ([ADR 0136, amendment of 2026-12-17](decisions/0136-planning-the-turns-mana.md#amendment-2026-12-17-a-plain-source-pays-before-a-utility-source-or-a-mana-creature-6690)).
+The locks below still decide what the engine's order cannot: a held
+card's reserve, and a creature or utility source that the hand's colours
+would otherwise have the engine tap.
 
 `aiseat.ManaKeeper`, threaded in as `legal.Options.KeepManaSources`,
 lets the policy price its untapped sources by what keeping each one
@@ -3091,6 +3191,28 @@ reason says `loyalty activation this turn`. A minus ability keeps the
 normal bar. `BaselineConfig()` turns it off; `heuristic-noloyaltyeot`
 seats today's heuristic without it.
 
+### Mirror Entity's team X/X (#6693, S75)
+
+Mirror Entity's "{X}: Until end of turn, creatures you control have base
+power and toughness X/X" declared only the `pump` answer, so it was priced
+by the {X} proxy (`ActivateBase + SpellPerMana × X`) as a mana sink. In 48
+decision-logged games it was activated before blockers in every game it
+was out, and once for X=1 on a team an earlier activation had made 9/9,
+which turned Baneslayer Angel and the rest into 1/1s for the attack (the
+later effect wins, CR 613.7). The row now declares `TeamBaseX`, and with
+`Config.PriceTeamBaseX` (on, `team_base_x.go`) it is priced by the combat it
+changes once blocks are made, the way #6598 prices a team pump: each of
+the bot's creatures in combat becomes X/X, so an attacker's damage through,
+the blockers it now kills or no longer kills, its own death or survival, a
+blocker's kill and its survival, and `LethalBonus` when the damage now
+reaches a defender's life. A creature bigger than X shrinks, priced as a
+loss. In the bot's declare attackers step with no attacker its defender
+can block it is priced the same; anywhere else it is worth nothing, and
+X=0 is every creature of the bot's. X/X is read as the power and
+toughness, so an anthem or a counter on top is not counted.
+`BaselineConfig()` turns it off; `heuristic-nobasex` seats today's
+heuristic without it.
+
 ### A kill this turn across several cards (#6610, S75)
 
 Judged positions (#3615) showed the bot missing kills that no single
@@ -3173,6 +3295,28 @@ loss it is: returning its own Sun Titan three times was the mode proxy,
 heuristic without them. The measurement is in
 [bot-testing.md](bot-testing.md#pings-toward-a-kill-6610-s75).
 
+### A wipe that sets off the opponents' death drains (#6712, S75)
+
+A sweep was priced by what it removes and by the wipe it no longer holds
+([#6658](#a-wipe-kept-for-a-board-worth-wiping-6658-s75)). It was never
+priced by what its deaths set off. With `Config.PriceSweepDrains` (on,
+`sweep_drains.go`), a declared sweep that kills creatures (destroy,
+damage, −N/−N or sacrifice; an exile or a bounce is no death) pays for
+the life the opponents' declared death drains
+([below](#death-drains-6610-6595-s75)) take from the bot. That is each
+row's each-opponent loss and damage, times the deaths it sees (every
+creature's for Syr Konrad and Blood Artist, its controller's own
+otherwise), times one plus that controller's `death_extra_triggers`. A
+target drain counts when the bot is the opponent closest to dead. The
+triggers look back (CR 603.10a), so a payoff the sweep kills still
+counts. The cast pays `LifeCostValue` of that loss and is refused when
+the loss is the bot's whole life. Before this, the bot cast Wrath of God
+at 8 life into an opponent's Syr Konrad and seven other creatures and
+fell to 1 (lost game A 5018, #3615 round 9). A drain that the catalog
+does not declare (Vengeful Bloodwitch, Kokusho) is still unpriced.
+`BaselineConfig()` turns it off. `heuristic-nosweepdrains` seats
+today's heuristic without it.
+
 ### Death drains (#6610, #6595, S75)
 
 An aristocrats deck kills by sacrificing creatures to its death
@@ -3227,6 +3371,67 @@ bot controls, and less than passing with no counter to double
 `heuristic-noengines6` seats today's heuristic with both off. The
 measurement is in
 [bot-testing.md](bot-testing.md#every-creatures-death-and-a-counter-doubling-6595-s75).
+
+### Lifelink blockers in a kill (#6727, S75)
+
+Every check that asks whether a swing kills a seat (`lethalPush`, the
+trim's `committedKill`, the kill search's `lethalCombat`, the finisher)
+compared the damage past the seat's best blocks with its life. A
+blocker with lifelink gains its controller the damage it deals, whatever
+it blocks (CR 702.15b), so the seat's best defence always includes it.
+With `Config.LifelinkBlocks` (on, `lifelink_blocks.go`), `unblockedPower`
+and `lethalCombat` report the seat's net loss: the damage through, less
+the combat damage (twice with double strike) of each untapped lifelink
+creature of the seat that could block one of the attackers and is not
+kept off by that attacker's protection. It only makes a kill rarer.
+`BaselineConfig()` turns it off; `heuristic-nolifelinkblocks` seats
+today's heuristic without it. The measurement is in
+[bot-testing.md](bot-testing.md#lifelink-blockers-in-a-kill-6727-s75).
+
+### The all-in push: priced by the kill, and kills by commander damage or poison (#6726, #6728, S75)
+
+When `lethalPush` says the whole swing kills a seat, each attacker at
+that seat got `LethalBonus` on top of its ordinary `attackValue`. That
+price still charged what a block saves the defender, the attacker's
+power at `MarginalLife(def.Life)`, and near zero life that is more than
+the bonus. With eleven 6/6s against a seat on 2 with two blockers, every
+attack priced about −2 and the bot passed. Under an attack tax, the
+bigger the attacker the worse it priced, so the bot paid for a 1/1 and a
+3/3 over a 49/47 trampler. With `Config.PushByKill` (on,
+`push_value.go`), an attack at a seat in the push is worth
+`LethalBonus` plus what it adds past the seat's best blocks to the
+attackers already declared there (`lethalCombat` with and without it),
+less the attack tax.
+
+`lethalPush`, the trim and the winning swing counted only life. With
+`Config.KillTracksNow` (on, `kill_tracks.go`), a seat also dies to the
+swing when one of the bot's commanders gets enough damage past all of
+the seat's blockers to reach the commander-damage limit (CR 704.6c,
+903.10a), or when its infect and toxic attackers put enough poison past
+them (CR 704.5c). A seat whose life can't make it lose can still die
+this way. `BaselineConfig()` turns both off. In the arena,
+`heuristic-nopushbykill`, `heuristic-nokilltracks` and
+`heuristic-nopushfixes` (both off) seat today's heuristic without them.
+The measurement is in
+[bot-testing.md](bot-testing.md#the-all-in-push-priced-by-the-kill-and-kills-by-commander-damage-or-poison-6726-6728-s75).
+
+### First strikers in the trample bound (#6729, S75)
+
+`trampleBound`, the lower bound on what a swing with tramplers puts
+through a seat's best blocks, credited every first-strike blocker facing
+a trampler without first strike with the trampler's whole power,
+because first strikers can kill it before it deals damage. It did so
+even when they could not: Danitha and Thalia, 2 first-strike damage
+each, were each credited with a 7/7, and a swing that put 19 through a
+seat on 12 read as 9. With `Config.FirstStrikeTeam` (on, `trample.go`),
+a first striker holds a trampler in full only when the first strikers
+able to block it can kill it together (their power reaches its
+toughness, or one has deathtouch, and it is not indestructible).
+Otherwise each absorbs its toughness like any blocker (CR 510.1c-d,
+702.19b). The race's free-block bound keeps the old rule.
+`BaselineConfig()` turns it off; `heuristic-nofirststriketeam` seats
+today's heuristic without it. The measurement is in
+[bot-testing.md](bot-testing.md#first-strikers-in-the-trample-bound-6729-s75).
 
 ### What you see in the reasons and the trace
 
@@ -5057,6 +5262,21 @@ The commander now counts for #4317's untapped-land preference as well:
 an untapped land that makes the commander castable this turn beats a
 tapland.
 
+### A God below its devotion (#6659, S75)
+
+`Config.PriceGodDevotion` (`god_devotion.go`, on; off in `BaselineConfig`
+and the arena's `heuristic-nogoddevotion`). A Theros God's "as long as
+your devotion to <colours> is less than N, it isn't a creature" is
+stamped on its static (`DevotionGateColors`, `DevotionGateThreshold`,
+metadata the static never executes) and crosses as the card's
+`creature_at_devotion`. The cast of a God was priced as the body its
+printed type line names, so Heliod, Sun-Crowned was a three-mana 5/5
+indestructible and outbid Adeline on curve. Now the bot counts its
+devotion over its permanents' mana costs and the God's own (CR 700.5),
+and below the threshold prices the cast as the card without the
+creature type, power and toughness; its rows and statics are priced as
+before.
+
 ### Which land to play by the colours the hand asks for (#6654, S75)
 
 `Config.LandDropColours` (`land_order.go`, on; off in `BaselineConfig`
@@ -5075,9 +5295,15 @@ The sum is scaled by 0.05 and capped at 0.20, so it stays under the
 coloured row costs life (`life_cost`: Silent Clearing, Mana Confluence)
 gives up 0.03. A bounce land held back for the turn's casts keeps its
 place. A fastland's "enters tapped unless you control two or fewer other
-lands" is a conditional entry the view does not state, so the bot does
-not yet play it early on purpose (#6654's two fastland windows are
-known misses).
+lands" is stamped on its replacement
+(`effects.EntersTappedUnlessOtherLandsAtMost`, metadata the replacement
+never executes) and crosses as `land_entry_other_lands_at_most: 2` with
+no `land_entry`. Under the same switch the bot reads it by its own land
+count (`landEntry`): untapped with two or fewer other lands, tapped after,
+in every land-entry price. A fastland that still enters untapped also
+gets +0.05 (`fastlandWhileUntapped`), so it is played before a land that
+enters untapped whenever it is played: Spirebluff Canal before Command
+Tower, an Island or a Snarl.
 
 `land_entry: pay_life` is projected for a land whose only own
 replacement is "you may pay N life; if you don't, it enters tapped"
@@ -5111,8 +5337,13 @@ target against what holding the spell is worth. Three parts:
 - **Divided damage kills or buys nothing.** A divided pick of opposing
   creatures and planeswalkers (Ureni's X damage) is priced by the move's
   `distribution`: a target counts only where its share is lethal, so
-  no share goes to a 7/7 it cannot kill. The enumerator still announces
-  the even split, the remainder to the first pick.
+  no share goes to a 7/7 it cannot kill. The enumerator announces the
+  even split, the remainder to the first pick, unless a lethal-first
+  split kills more of the targets (#6626, `legal/divide_lethal.go`):
+  each creature or planeswalker then takes its lethal damage, cheapest
+  first, and the rest goes to a player target or the cheapest survivor.
+  Only a division aimed wholly at the opponents is reshaped, since one
+  over the seat's own creatures is counters.
 
 ### A block priced by what its cards are worth (#6611, S75)
 
@@ -5943,6 +6174,16 @@ defender, or entered this turn without haste is worth nothing to crew.
 The view marks only creatures as summoning-sick, so "entered this turn"
 is read from the log: a zone event that put it onto the battlefield on
 this turn's `turn.seq`.
+
+The enumerator offers one crew payment (`legal.crewPayment`), and it
+used to take the creatures with the most power first, so Smuggler's
+Copter's crew 1 tapped the 5/5 that would have swung and the crew then
+cost that 5/5's attack. Since #6663's second slice a crew the board can
+pay with one creature is paid with the cheapest one to tap: a
+summoning-sick creature first (it cannot attack this turn anyway), then
+the least real power. Otherwise the greedy set is built from the
+summoning-sick creatures first. Saddle and tap-for-power costs share the
+walk.
 
 **An X paid in LIFE is priced the same way, one short of the life
 total.** Toxic Deluge is `{2}{B}` with no `{X}` in it — its X is

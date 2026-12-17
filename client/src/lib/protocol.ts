@@ -1282,6 +1282,10 @@ export type LogKind =
   // standing answer ("Bob paid {1} for Rhystic Study (automatic)").
   // Server-rendered `text`.
   | "auto_answer"
+  // #6697: the game put `seat`'s `amount` simultaneous triggers on the
+  // stack in the order they triggered without asking; `call` is why
+  // ("independent" or "never"). Server-rendered `text`.
+  | "triggers_ordered"
   // ADR 0193: the demonstrated-loop conversation, and a replay's one
   // line ("P1 repeats Basalt Monolith ×500: P1: library -500").
   // Server-rendered `text`.
@@ -2367,6 +2371,13 @@ export interface PendingChoiceView {
   // batch — the "Use this order again" toggle's starting state. The
   // chooser's alone.
   trigger_order_remembered?: boolean;
+  // #6689: for kind "trigger_order", the trigger_options IDs in the
+  // RESOLUTION order the game suggests (the rules the bot orders its own
+  // triggers by). The reorder list starts from it, so one click accepts
+  // it; display only. trigger_order_suggested_why names the rules it
+  // follows ("scry before draws"), absent when none moved a trigger.
+  trigger_order_suggested?: string[];
+  trigger_order_suggested_why?: string;
   // S20 sub-PR 2: populated for kind "pick_target" — a targeted
   // trigger's controller chooses its target. The client enters the
   // board-click targeting flow with this legal set (no modal) and
@@ -5237,6 +5248,11 @@ export interface PurposeView {
   entry_counters?: { kind: string; amount?: number; amount_is_x?: boolean }[];
   // #4317: own catalog entry only; conditional entries remain absent.
   land_entry?: "tapped" | "untapped" | "pay_life";
+  // #6654: a fastland's "enters tapped unless you control N or fewer other
+  // lands": N, with land_entry absent (the board decides).
+  land_entry_other_lands_at_most?: number;
+  // #6659: a God's "isn't a creature" below this devotion to `colors`.
+  creature_at_devotion?: { colors: string; threshold: number };
   returns_land_on_entry?: boolean;
   // #3309: on an Aura card, what it does to the permanent it enchants.
   aura?: "benefit" | "harm" | string;
@@ -5344,6 +5360,9 @@ export interface PurposeView {
   // #6594: on a spell, each opponent loses X life, X the announced X
   // (Exsanguinate).
   lose_life_each_opponent_x?: boolean;
+  // #6657: on a counterspell, its controller later adds mana equal to the
+  // countered spell's mana value (Mana Drain).
+  counter_refunds_mana?: boolean;
   // #4980: on an activated row of its controller's own, the mana it adds
   // on one numbered resolution of it this turn (Soulbright Seeker: the
   // third, "{R}{R}{R}{R}"). The row carries resolved_this_turn.
@@ -5447,6 +5466,10 @@ export interface SweepView {
   how: string;
   amount?: number;
   amount_is_x?: boolean;
+  amount_counted?: string;
+  count_subtype?: string;
+  spares_subtype?: string;
+  spares_target?: boolean;
   opponents_only?: boolean;
   partial?: boolean;
 }

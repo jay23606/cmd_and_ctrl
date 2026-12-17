@@ -31,8 +31,15 @@ type PurposeView struct {
 
 	// LandEntry describes the land's own unconditional entry, not other
 	// permanents' replacements. Empty for unknown/conditional entry.
-	LandEntry          string `json:"land_entry,omitempty"`
-	ReturnsLandOnEntry bool   `json:"returns_land_on_entry,omitempty"`
+	LandEntry string `json:"land_entry,omitempty"`
+	// LandEntryOtherLandsAtMost: a fastland's "enters tapped unless you
+	// control N or fewer other lands" (#6654), N; land_entry is then
+	// empty, since the board decides.
+	LandEntryOtherLandsAtMost int `json:"land_entry_other_lands_at_most,omitempty"`
+	// CreatureAtDevotion: a God's "isn't a creature" below this devotion
+	// (#6659), its colour letters and threshold.
+	CreatureAtDevotion *DevotionGateView `json:"creature_at_devotion,omitempty"`
+	ReturnsLandOnEntry bool              `json:"returns_land_on_entry,omitempty"`
 
 	// Draws is the cards its controller draws (on an any-player row,
 	// the activator).
@@ -199,6 +206,10 @@ type PurposeView struct {
 	// doubles the +1/+1 counters on each creature its controller
 	// controls, once (#6595): Bristly Bill, Spine Sower.
 	DoublesTeamCounters bool `json:"doubles_team_counters,omitempty"`
+	// TeamBaseX: an activated row of the controller's own sets each
+	// creature its controller controls to base power and toughness X/X
+	// until end of turn, X the activation's X (#6693): Mirror Entity.
+	TeamBaseX bool `json:"team_base_x,omitempty"`
 	// TeamPump is what an activated row of the controller's own gives
 	// each creature its controller controls until end of turn, with no
 	// target (#4320): Purphoros, God of the Forge's {2}{R} row
@@ -215,6 +226,9 @@ type PurposeView struct {
 	// LoseLifeEachOpponentX: on a spell, each opponent loses X life, X
 	// the cast's announced X (#6594): Exsanguinate.
 	LoseLifeEachOpponentX bool `json:"lose_life_each_opponent_x,omitempty"`
+	// CounterRefundsMana: on a counterspell, its controller later adds
+	// mana equal to the countered spell's mana value (#6657): Mana Drain.
+	CounterRefundsMana bool `json:"counter_refunds_mana,omitempty"`
 	// ResolutionMana is the mana an activated row of the controller's
 	// own adds on one numbered resolution of it this turn (#4980):
 	// Soulbright Seeker's {Resolution: 3, Mana: "{R}{R}{R}{R}"}. Such a
@@ -301,6 +315,8 @@ func (p *PurposeView) Priced() bool {
 	// A team counter doubling is read by its own price, which a Config
 	// may leave off (team_counters.go).
 	q.DoublesTeamCounters = false
+	// So is a team's X/X (team_base_x.go).
+	q.TeamBaseX = false
 	// Whose creatures a death payoff sees widens DeathPayoff.
 	q.DeathPayoffAnyCreature = false
 	return q != PurposeView{}
@@ -473,6 +489,14 @@ type CastPayoffView struct {
 // LandfallPayoffView's fields. Its life_gain is always absent.
 type LifeGainPayoffView LandfallPayoffView
 
+// DevotionGateView is game.DevotionGate on the wire (#6659): a God is a
+// creature only while its controller's devotion to `colors` is at least
+// `threshold`.
+type DevotionGateView struct {
+	Colors    string `json:"colors"`
+	Threshold int    `json:"threshold"`
+}
+
 // ResolutionManaView is game.ResolutionMana on the wire (#4980): which
 // resolution of the row this turn adds mana, counting the one resolving,
 // and the printed symbols it adds.
@@ -497,6 +521,15 @@ type SweepView struct {
 	Amount int `json:"amount,omitempty"`
 	// AmountIsX: the amount is the spell's or ability's X.
 	AmountIsX bool `json:"amount_is_x,omitempty"`
+	// AmountCounted names what a counted amount counts as it resolves
+	// (game.SweepCounts, #6703); Amount is then added to the count.
+	AmountCounted string `json:"amount_counted,omitempty"`
+	// CountSubtype is the subtype a subtype_you_control count counts.
+	CountSubtype string `json:"count_subtype,omitempty"`
+	// SparesSubtype: permanents with this subtype are spared.
+	SparesSubtype string `json:"spares_subtype,omitempty"`
+	// SparesTarget: the creature it targets is spared.
+	SparesTarget bool `json:"spares_target,omitempty"`
 	// OpponentsOnly: only permanents its controller's opponents
 	// control are removed.
 	OpponentsOnly bool `json:"opponents_only,omitempty"`
@@ -519,6 +552,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 	}
 	v := &PurposeView{
 		LandEntry:                   p.LandEntry,
+		LandEntryOtherLandsAtMost:   p.LandEntryOtherLandsAtMost,
 		ReturnsLandOnEntry:          p.ReturnsLandOnEntry,
 		Kicked:                      viewOfPurpose(derefPurpose(p.Kicked)),
 		TurnedFaceUp:                viewOfPurpose(derefPurpose(p.FaceUp)),
@@ -545,6 +579,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		DamageToCreature:            p.DamageToCreature,
 		DamageEachOpponent:          p.DamageEachOpponent,
 		LoseLifeEachOpponentX:       p.LoseLifeEachOpponentX,
+		CounterRefundsMana:          p.CounterRefundsMana,
 		LifeGain:                    p.LifeGain,
 		AwakenLand:                  p.AwakenLand,
 		ExtraLandDrops:              p.ExtraLandDrops,
@@ -556,6 +591,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		Impulse:                     p.Impulse,
 		SourceCounters:              p.SourceCounters,
 		DoublesTeamCounters:         p.DoublesTeamCounters,
+		TeamBaseX:                   p.TeamBaseX,
 		Scry:                        p.Scry,
 		Learn:                       p.Learn,
 		Discover:                    p.Discover,
@@ -624,6 +660,9 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		v.CastPayoff = &CastPayoffView{Spells: c.Spells, MinManaValue: c.MinManaValue,
 			DamageEachOpponent: c.DamageEachOpponent, LoseLifeEachOpponent: c.LoseLifeEachOpponent}
 	}
+	if dg := p.CreatureAtDevotion; dg != nil {
+		v.CreatureAtDevotion = &DevotionGateView{Colors: dg.Colors, Threshold: dg.Threshold}
+	}
 	if rm := p.ResolutionMana; rm != nil {
 		v.ResolutionMana = &ResolutionManaView{Resolution: rm.Resolution, Mana: rm.Mana}
 	}
@@ -663,6 +702,10 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 			How:           string(s.How),
 			Amount:        s.Amount,
 			AmountIsX:     s.AmountIsX,
+			AmountCounted: string(s.AmountCounted),
+			CountSubtype:  s.CountSubtype,
+			SparesSubtype: s.SparesSubtype,
+			SparesTarget:  s.SparesTarget,
 			OpponentsOnly: s.OpponentsOnly,
 			Partial:       s.Partial,
 		}
