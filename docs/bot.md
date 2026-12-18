@@ -4137,6 +4137,18 @@ With `Config.DeathDrains` (on), `death_drain.go`:
 heuristic without it. The measurement is in
 [bot-testing.md](bot-testing.md#death-drains-6610-6595-s75).
 
+**"Another creature" payoffs (#6918).** Syr Konrad, the Grim, Pitiless
+Plunderer and sixteen other payoffs fire only when *another* creature
+dies, so their own death drains nothing. Their death_payoff row declares
+`death_payoff_others_only`. With `Config.DrainOthersOnly` (on) the kill
+search does not count such a row on its own source's death, sacrifices
+those payoffs last among the payoffs, never sacrifices the last body that
+still drains (`drainsWithout`), and a sweep's drain loss leaves the dying
+payoff's own death out. Before this, the bot fed Konrad to Woe Strider
+for a "1 each" drain he no longer made and left the target at 1 (lost
+game A 13016 sw, #3615 round 13). `BaselineConfig()` turns it off;
+`heuristic-noothersonly` seats today's heuristic without it.
+
 ### Every creature's death, and a counter doubling (#6595, S75)
 
 Blood Artist, Falkenrath Noble and Syr Konrad fire on every creature's

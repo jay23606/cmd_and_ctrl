@@ -340,6 +340,14 @@ const VariantNoBeneficialPicks = "nobeneficialpicks"
 // NoBeneficialPicksContestant is an arena name only.
 const NoBeneficialPicksContestant = string(tiers.Heuristic) + "-" + VariantNoBeneficialPicks
 
+// VariantNoOthersOnly counts an "another creature" death payoff's own
+// death, as before #6918 (Config.DrainOthersOnly false), seated as
+// `heuristic-noothersonly`.
+const VariantNoOthersOnly = "noothersonly"
+
+// NoOthersOnlyContestant is an arena name only.
+const NoOthersOnlyContestant = string(tiers.Heuristic) + "-" + VariantNoOthersOnly
+
 // VariantNoDestroyIndestructible prices a destroy trigger's or row's pick
 // of an indestructible permanent as removal, as before #6699
 // (Config.PriceDestroyIndestructible false), seated as
@@ -1722,6 +1730,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoTokenRemoval}, nil
 	case NoBeneficialPicksContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBeneficialPicks}, nil
+	case NoOthersOnlyContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoOthersOnly}, nil
 	case NoDestroyIndestructibleContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoDestroyIndestructible}, nil
 	case NoBeneficialRowsContestant:
@@ -2246,6 +2256,8 @@ func knownVariant(v string) bool {
 	case VariantNoCounterRelevance, VariantNoAttackerSweeps:
 		return true
 	case VariantNoDiscardSources:
+		return true
+	case VariantNoOthersOnly:
 		return true
 	case VariantPinned:
 		return true
@@ -3063,6 +3075,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoBeneficialPicks:
 		h := heuristic.DefaultConfig()
 		h.PriceBeneficialPicks = false
+		opt.Heuristic = &h
+	case VariantNoOthersOnly:
+		h := heuristic.DefaultConfig()
+		h.DrainOthersOnly = false
 		opt.Heuristic = &h
 	case VariantNoDestroyIndestructible:
 		h := heuristic.DefaultConfig()
