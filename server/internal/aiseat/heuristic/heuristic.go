@@ -1525,6 +1525,12 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-holdland`.
 	LandBeforeHold bool
+	// FetchBeforeCasts cracks a fetch land whose land enters untapped
+	// before a cast in the bot's own main phase (fetch_first.go, #6903),
+	// so the next window counts its mana and offers what it unlocks. On
+	// in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-castbeforefetch`.
+	FetchBeforeCasts bool
 	// LandBeforeX plays an untapped land drop priced above the bar before
 	// a cast with X in the bot's own main phase, so X counts the land's
 	// mana (land_hold.go, #6902). On in DefaultConfig; off in
@@ -2566,6 +2572,8 @@ func DefaultConfig() Config {
 		ShareAuraBenefit: true,
 		// #6787: the land drop before a hold.
 		LandBeforeHold: true,
+		// #6903: the fetch before the casts.
+		FetchBeforeCasts: true,
 		// #6902: the land drop before an X spell.
 		LandBeforeX:   true,
 		CrackOneShots: true,
@@ -3077,6 +3085,7 @@ func BaselineConfig() Config {
 	c.KeepManaSources = false
 	c.DiscardBySources = false
 	c.LandBeforeHold = false
+	c.FetchBeforeCasts = false
 	c.LandBeforeX = false
 	c.CrackOneShots = false
 	c.PriceOneShotCasts = false
@@ -3547,6 +3556,9 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 		d, plan = d2, nil
 	} else if d2, ok := p.landBeforeX(st, in.Moves, d); ok {
 		// #6902 (land_hold.go): an X spell's X counts the land drop.
+		d, plan = d2, nil
+	} else if d2, ok := p.fetchBeforeCast(st, in.Moves, d); ok {
+		// #6903 (fetch_first.go): the fetched land's mana is on offer.
 		d, plan = d2, nil
 	}
 	p.notePlan(st, in.Moves, plan)
