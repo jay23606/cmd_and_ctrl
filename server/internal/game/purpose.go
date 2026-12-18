@@ -498,8 +498,14 @@ type Purpose struct {
 	// Leyline of Abundance's "{6}{G}{G}: Put a +1/+1 counter on each
 	// creature you control." 1. The creatures are the board's, so the
 	// reader counts them from the view, as it does DoublesTeamCounters'.
-	// Refused off an activated row of its controller's own.
+	// A triggered DeathPayoff row may declare it too, as what one death
+	// puts (#6899): Cordial Vampire's 1 on each Vampire. Refused on
+	// every other slot.
 	TeamCounters int
+	// TeamSubtype narrows TeamCounters to its controller's creatures of
+	// this subtype ("Vampire"); empty is every creature (#6899). Refused
+	// without TeamCounters.
+	TeamSubtype string
 	// LandsFromGraveyard: an activated row puts every land card in its
 	// controller's graveyard onto the battlefield (#6809): Aftermath
 	// Analyst's "{3}{G}, Sacrifice this creature: Return all land cards
@@ -796,6 +802,11 @@ const (
 	// DrawCountGreatestPower is the greatest power among the creatures
 	// its controller controls (#6790: Garruk, Primal Hunter's −3).
 	DrawCountGreatestPower DrawCount = "greatest_power"
+	// DrawCountSacrificedPower is the power of the creature its cost
+	// sacrifices (#6790: Greater Good). Only an activated row whose cost
+	// sacrifices a creature declares it; a reader counts it from the
+	// move's sacrifice pick.
+	DrawCountSacrificedPower DrawCount = "sacrificed_power"
 )
 
 // AuraPurpose is Purpose.Aura: what an Aura does to what it enchants.
@@ -1151,7 +1162,8 @@ type LandfallPayoff struct {
 	// opponent: Sabotender 1.
 	DamageEachOpponent int
 	// Mills is the cards its controller mills (#6696): Icetill Explorer
-	// 1. Not a payoff the bot prices, but cards the library loses, which
+	// 1. Valakut Exploration's exile of its top card declares it too
+	// (#6790): not a mill, but a card the library loses. Not a payoff the bot prices, but cards the library loses, which
 	// a nearly empty library cannot spare.
 	Mills int
 	// TeamCounters is the +1/+1 counters it puts on each creature its

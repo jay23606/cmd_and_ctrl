@@ -259,6 +259,17 @@ type Config struct {
 	// #6593 round 13). On in DefaultConfig; off in BaselineConfig and the
 	// arena's `heuristic-noselection`.
 	HoldSelectionForEndStep bool
+	// EndStepDrawEdge is the share of a draw instant's cast price that
+	// holding it for the end step before the bot's turn adds, when
+	// HoldUpMana weighs keeping its mana open against this turn's
+	// development (holdup.go, #6593's last slice). Cast there, the draw
+	// sees the opponents' turns before it chooses and its open mana
+	// threatens an answer through them; priced at exactly its main-phase
+	// cast, the hold lost every tie to a land-drop turn's creature, and
+	// Fact or Fiction and Pull from Tomorrow were cast in under half of
+	// their games. 0 prices the hold at the cast, as before; 0 in
+	// BaselineConfig and the arena's `heuristic-noeotedge`.
+	EndStepDrawEdge float64
 	// PricePileHalf prices the pile the bot keeps of an opponent's split
 	// of n cards (Fact or Fiction) at n/2 cards: it takes the pile worth
 	// more, so it keeps at least half of what the cards are worth. Off,
@@ -2208,6 +2219,17 @@ type Config struct {
 	// (attack_open_seat.go, #6609). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-attritionfocus`.
 	AttritionOpenSeats bool
+	// PressRunawayLeader (#6985, attack_runaway.go): with two or more
+	// opponents, one whose board power is at least RunawayLeaderPower
+	// and at least max(2×, +8) the next opponent's, with an attacker that
+	// would survive any one of its blockers, is pressed: that attacker's
+	// attack there is priced even while another seat is open, the
+	// attrition plan goes nowhere else, and of two races that end as
+	// soon the one at it is sent. Off (the zero value) chooses seats as
+	// before.
+	PressRunawayLeader bool
+	// RunawayLeaderPower is the least board power a runaway leader has.
+	RunawayLeaderPower int
 	// AttackTowardKill adds NextKillBonus, shared by the gap each
 	// attacker closes, to an attack nothing at its seat can block when
 	// the attacks on offer bring that seat within what the bot can deal
@@ -2309,6 +2331,12 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-noblockpunish`.
 	BlockDeathPunish bool
+	// BlockDeathGrowth charges a block for the +1/+1 counters its
+	// deaths put on an opposing team through a declared death_payoff
+	// row (Cordial Vampire; block_growth.go, #6899). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noblockgrowth`.
+	BlockDeathGrowth bool
 	// BlockTradeCosts prices what a block costs beyond the bodies at a
 	// total that does not need it (block_trade.go, #6797): a token
 	// attacker killed at TokenLossShare, an attacker's own dies row, a
@@ -2887,6 +2915,9 @@ func DefaultConfig() Config {
 		HoldDrawsForEndStep: true,
 		// #6770: the held draw's X leaves room for development.
 		EndStepDrawLadder: true,
+		// #6593: the end step's cast of a held draw is worth more than
+		// the main phase's.
+		EndStepDrawEdge: 1.0,
 		// #6593 round 13: card selection waits for the end step too, and
 		// Fact or Fiction's kept pile is half of what it reveals.
 		HoldSelectionForEndStep: true,
@@ -3046,6 +3077,9 @@ func DefaultConfig() Config {
 		AttackTowardKill: true,
 		NextKillBonus:    3.0,
 		RaceBestSeat:     true,
+		// #6985: a runaway leader is attacked, not ignored.
+		PressRunawayLeader: true,
+		RunawayLeaderPower: 10,
 		// #6611: a token trades up, an engine is worth killing.
 		BlockTradesByCard: true,
 		TokenLossShare:    0.6,
@@ -3063,6 +3097,7 @@ func DefaultConfig() Config {
 		BlockPairKills: true,
 		// #6701: a kill that sets off the attacker's Grave Pact.
 		BlockDeathPunish: true,
+		BlockDeathGrowth: true,
 		// #6797: trades at a comfortable total.
 		BlockTradeCosts:    true,
 		BlockCardTradeLife: 20,
@@ -3264,6 +3299,7 @@ func BaselineConfig() Config {
 	c.AttackTokenTrades = false
 	c.FocusByDamage = false
 	c.AttritionOpenSeats = false
+	c.PressRunawayLeader = false
 	c.CrackBackAttackPumps = false
 	c.CrackBackTrample = false
 	c.AttackTowardKill = false
@@ -3282,6 +3318,7 @@ func BaselineConfig() Config {
 	c.BlockSetSurvives = false
 	c.BlockPairKills = false
 	c.BlockDeathPunish = false
+	c.BlockDeathGrowth = false
 	c.BlockTradeCosts = false
 	c.BlockDeathCredits = false
 	c.BlockCommanderDamage = false
@@ -3469,6 +3506,7 @@ func BaselineConfig() Config {
 	c.HoldDrawsForEndStep = false
 	c.EndStepDrawLadder = false
 	c.HoldSelectionForEndStep = false
+	c.EndStepDrawEdge = 0
 	c.PricePileHalf = false
 	c.HoldFlashCreatures = false
 	c.SinkWaitsForStack = false
@@ -3620,6 +3658,8 @@ type state struct {
 	// threat is the shared multiplayer threat model, built on first
 	// use by table() (table_threat.go).
 	threat *TableThreat
+	// leaderMemo is runawayLeader's answer for this decision (#6985).
+	leaderMemo *string
 
 	// bf, mine, stack, graveyard, exile index the view by instance ID.
 	// `mine` is the bot's own hand and command zone — the only

@@ -63,7 +63,9 @@ type PurposeView struct {
 	// controls) or "greatest_power_non_human" (the greatest power among
 	// the non-Human creatures its controller controls) or
 	// "greatest_power" (the greatest power among its controller's
-	// creatures, #6790). Draws is then zero.
+	// creatures, #6790) or "sacrificed_power" (the power of the creature
+	// an activated row's cost sacrifices: Greater Good, #6790). Draws is
+	// then zero.
 	DrawsCounted string `json:"draws_counted,omitempty"`
 	// EachPlayerDrawsX: each player, its controller among them, draws the
 	// X the move announces (#6714, Folio of Fancies). Draws is then zero.
@@ -278,6 +280,9 @@ type PurposeView struct {
 	// controller's own puts on each creature its controller controls
 	// (#6665): Leyline of Abundance 1.
 	TeamCounters int `json:"team_counters,omitempty"`
+	// TeamSubtype narrows TeamCounters to the creatures of this subtype
+	// (#6899): a death_payoff row's "on each Vampire you control".
+	TeamSubtype string `json:"team_subtype,omitempty"`
 	// LandsFromGraveyard: an activated row of the controller's own puts
 	// every land card in its controller's graveyard onto the battlefield
 	// (#6809): Aftermath Analyst.
@@ -414,7 +419,7 @@ func (p *PurposeView) Priced() bool {
 	// may leave off (team_counters.go).
 	q.DoublesTeamCounters = false
 	// So are counters on the team (team_counters.go, #6665).
-	q.TeamCounters = 0
+	q.TeamCounters, q.TeamSubtype = 0, ""
 	// And the lands a graveyard holds (graveyard_lands.go, #6809).
 	q.LandsFromGraveyard = false
 	// And the opponents' discards (opponent_discard.go, #6665).
@@ -796,6 +801,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		SourceCounters:              p.SourceCounters,
 		DoublesTeamCounters:         p.DoublesTeamCounters,
 		TeamCounters:                p.TeamCounters,
+		TeamSubtype:                 p.TeamSubtype,
 		LandsFromGraveyard:          p.LandsFromGraveyard,
 		EachOpponentDiscards:        p.EachOpponentDiscards,
 		TeamBaseX:                   p.TeamBaseX,

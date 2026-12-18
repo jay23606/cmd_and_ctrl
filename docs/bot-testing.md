@@ -7476,6 +7476,49 @@ and 5 (#6593's comments); the half-card the pile gains moves few of those.
 The games are noise. **Suite:** develop `009b43f68` and this change both
 pass 799 of 1003; no position changes.
 
+## The end step's edge for a held draw (#6593, last slice, S75)
+
+`Config.EndStepDrawEdge`
+([bot.md](bot.md#draw-instants-in-the-end-step-before-the-bots-turn-6593-s75)),
+off in `heuristic-noeotedge`. Decks from the `work/s82-cards` dump with
+its 35 `reversible_card` printings flattened, `--rotate --lockstep
+--block-grace 0`, turn budget 60, 2026-12-18 UTC, no stalls. Intervals
+are Wilson 95%. Two samples: the first on develop `e668d7687` plus the
+change, the second rebased on `ed1fd14ef` (after #6987's draw ladder).
+
+**Casts.** All-heuristic arena games, 12 on curated table A and 12 on
+table C per sample, every seat today's heuristic or every seat
+`heuristic-noeotedge`, from the Cards section (games the card was offered
+in, games it was cast in):
+
+| card (deck) | sample | with the edge | without |
+|---|---|---|---|
+| Fact or Fiction (esper-control, mono-blue-artifacts) | A 9100–9111, C 9300–9311 | 5 of 6 | 3 of 5 |
+| Fact or Fiction | A 9112–9123, C 9312–9323 | 3 of 8 | 3 of 8 |
+| **Fact or Fiction, both** | | **8 of 14** | **6 of 13** |
+| Pull from Tomorrow (esper-control, simic-ramp) | first | 1 of 6 | 2 of 5 |
+| Pull from Tomorrow | second | 3 of 9 | 2 of 7 |
+| **Pull from Tomorrow, both** | | **4 of 15** | **4 of 12** |
+
+Fact or Fiction now reaches #6593's bar of half its games. Pull from
+Tomorrow does not: simic-ramp's copy is offered with a full hand, where
+the cards past the hand-size room are worth a quarter of a card
+(`PriceDrawRoom`), and the ladder (#6987) already develops beside it.
+
+**Games.**
+
+| run | tables | seeds | games | result | deals won both seatings (this / other), split |
+|---|---|---|---:|---|---|
+| head to head, `--baseline heuristic-noeotedge` | A and C | 9100–9111 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0 | — |
+| head to head, rebased | A and C | 9112–9123 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0 | 1 / 1, 22 split |
+| against the pin, this change | mixed M1–M8 | 1000–1003 | 64 | 34 / 29, 1 draw, 54.0% (41.8–65.7), Elo +28 | 4 / 2, 25 split |
+| against the pin, develop `e668d7687`, same deals | mixed M1–M8 | 1000–1003 | 64 | 35 / 28, 1 draw, 55.6% (43.3–67.2), Elo +39 | 5 / 2, 24 split |
+
+The mixed tables are #3615 round 12's M1–M8. Against the pin the change
+moved three games (two on M4, one on M8) and flipped one. The games are
+noise. **Suite:** 873 of 1022 rebased (870 of 1022 before), no new
+misses.
+
 ## Ninjutsu at the pass bar; Sakashima's Student (#6879, S75)
 
 `Config.NinjutsuPassBar` (`ninjutsu.go`): a ninjutsu in the
@@ -7777,3 +7820,44 @@ develop `d433e3758` plus this change:
 
 Both are exact mirrors: no game changed. It is kept for the clearly wrong
 decision it removes (`TestHeldXDrawLeavesRoomForDevelopment`).
+
+## A block's deaths that grow the attacking team (#6899, S75)
+
+Found by #3615's round-11 judged study (`judged-4b0d0181-1971-s2`, seed
+24306, round 9): at 42 life the bot blocked a 2/2 Solemn Simulacrum with a
+2/2 Soldier. Both die, and the attacking seat's Cordial Vampire ("Whenever
+this creature or another creature dies, put a +1/+1 counter on each
+Vampire you control") puts a counter on each of its twenty Vampires twice.
+The row declared no purpose, so the trade scored as an even one (+0.79).
+
+- Cordial Vampire's row now declares what one death puts: `death_payoff`,
+  `death_payoff_any_creature`, `team_counters: 1`, `team_subtype: Vampire`.
+  `Purpose.TeamCounters` was allowed on an activated row only (#6665); a
+  triggered death payoff row may now declare it too, and the new
+  `Purpose.TeamSubtype` narrows it (on the wire, `team_subtype`).
+- `Config.BlockDeathGrowth` (`block_growth.go`): every creature a block
+  kills (the attacker, when the block turns its death on, and each
+  blocker it adds to the losses) fires each opposing team-counter death
+  payoff that sees that death, times one plus that seat's
+  `death_extra_triggers`. The counters on the seat's surviving matching
+  creatures are priced like any +1/+1 counter (Power + Toughness) and
+  charged through `giftsValue`, the opposition weights' share of what that
+  seat gains. A chump the bot needs is not charged: when it is desperate or
+  the next attack is lethal, surviving comes first (`judged-422b22be-2040-s3`,
+  Warriors chumping a Vampire table at 53 life against 71 power, still
+  passes). `heuristic-noblockgrowth` turns it off.
+
+The eight strength positions whose frozen views show Cordial Vampire on
+the battlefield now carry the row's declaration, as a live view does
+(additive). Decks from the `work/s82-cards` dump with its 35
+`reversible_card` printings flattened, lockstep, rotation, Wilson 95%
+intervals, develop `e668d7687` plus this change:
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-noblockgrowth`, the wide tables and the lcc precon table (Cordial Vampire is in mardu-vampires, lcc-blood-rites and lcc-ahoy-mateys) | 1000–1015 | 96 | 46 / 46 of 92 decided, 50.0% (40.0–60.0), Elo +0; 4 draws (stalls on the jund-landfall table, on both sides) | none: 46 split |
+| `boteval strength` against the pin, the three mixed tables | 1000–1007 | 48 | 31 / 17, 64.6% (50.4–76.6), Elo +104; develop the same, all 48 games the same winner and turn | 7 / 0, 17 split |
+| strength suite | | 1022 positions | 871 (+1: `judged-4b0d0181-1971-s2`; no new miss), the pin 450 | |
+
+An exact mirror head to head: the window did not come up on these deals.
+It is kept for the clearly wrong decision it removes.
