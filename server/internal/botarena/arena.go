@@ -423,6 +423,14 @@ const VariantNoBeneficialRows = "nobeneficialrows"
 // NoBeneficialRowsContestant is an arena name only.
 const NoBeneficialRowsContestant = string(tiers.Heuristic) + "-" + VariantNoBeneficialRows
 
+// VariantNoPassingControl prices Alexios held by the bot as its own
+// permanent, as before #6924 (Config.PricePassingControl false), seated
+// as `heuristic-nopassingcontrol`.
+const VariantNoPassingControl = "nopassingcontrol"
+
+// NoPassingControlContestant is an arena name only.
+const NoPassingControlContestant = string(tiers.Heuristic) + "-" + VariantNoPassingControl
+
 // VariantNoStackRemoval reads only declared damage and exiles on the
 // stack as removal on removal (Config.PriceStackRemoval false), seated
 // as `heuristic-nostackremoval` (#3615).
@@ -1838,6 +1846,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoKillDrains}, nil
 	case NoBeneficialRowsContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBeneficialRows}, nil
+	case NoPassingControlContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoPassingControl}, nil
 	case NoFreeChoiceValueContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoFreeChoiceValue}, nil
 	case NoTargetOutcomesContestant:
@@ -2408,6 +2418,8 @@ func knownVariant(v string) bool {
 	case VariantNoSelection:
 		return true
 	case VariantNoSacrificeLoss:
+		return true
+	case VariantNoPassingControl:
 		return true
 	case VariantNoSurveil:
 		return true
@@ -3231,6 +3243,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoBeneficialRows:
 		h := heuristic.DefaultConfig()
 		h.PriceBeneficialRows = false
+		opt.Heuristic = &h
+	case VariantNoPassingControl:
+		h := heuristic.DefaultConfig()
+		h.PricePassingControl = false
 		opt.Heuristic = &h
 	case VariantNoFreeChoiceValue:
 		h := heuristic.DefaultConfig()
