@@ -1372,6 +1372,14 @@ type Config struct {
 	// `heuristic-nofreechoicevalue`, they are answered as before. On in
 	// DefaultConfig; off in BaselineConfig.
 	PriceFreeChoiceValue bool
+	// PriceMassReturns prices a spell that returns every player's
+	// graveyard creatures (ReturnsGraveyardCreatures: Living Death) by
+	// each seat's returned board and the damage the opponents' declared
+	// creature_enters payoffs deal the bot as they come back, refusing
+	// the cast when that is the bot's life (mass_return.go, #6923). Off,
+	// the arena's `heuristic-nomassreturns`, the returns are priced at
+	// nothing. On in DefaultConfig; off in BaselineConfig.
+	PriceMassReturns bool
 	// PriceTargetOutcomes prices the pick of the bot's own trigger by
 	// what its label says happens to the pick, for five texts no row
 	// declares (target_outcomes.go, #6763): a fight by whether the bot's
@@ -2596,6 +2604,8 @@ func DefaultConfig() Config {
 		PriceKillDrains: true,
 		// #6764: counters, explore and Brainstorm's top card.
 		PriceFreeChoiceValue: true,
+		// #6923: Living Death by whose creatures come back.
+		PriceMassReturns: true,
 		// #6763: fights, pings, Terastodon, Druid Class and Bojuka Bog.
 		PriceTargetOutcomes: true,
 		// #6699: -1/-1 counters on the creature they cost least.
@@ -3184,6 +3194,7 @@ func BaselineConfig() Config {
 	c.PriceDestroyIndestructible = false
 	c.PriceKillDrains = false
 	c.PriceFreeChoiceValue = false
+	c.PriceMassReturns = false
 	c.PriceTargetOutcomes = false
 	c.PriceShrinkPicks = false
 	c.PriceTapPicks = false
