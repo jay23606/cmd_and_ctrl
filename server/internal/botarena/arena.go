@@ -374,6 +374,13 @@ const VariantNoLifelinkDrain = "nolifelinkdrain"
 // NoLifelinkDrainContestant is an arena name only.
 const NoLifelinkDrainContestant = string(tiers.Heuristic) + "-" + VariantNoLifelinkDrain
 
+// VariantNoDrawPunishers prices a draw under an opponent's Sheoldred by its cards alone as before #6920
+// (Config.PriceDrawPunishers false), seated as `heuristic-nodrawpunishers`.
+const VariantNoDrawPunishers = "nodrawpunishers"
+
+// NoDrawPunishersContestant is an arena name only.
+const NoDrawPunishersContestant = string(tiers.Heuristic) + "-" + VariantNoDrawPunishers
+
 // VariantNoBeneficialRows prices an activation's Beneficial pick and
 // Liliana's "+X/+X or -X/-X" as before #6715
 // (Config.PriceBeneficialRows false), seated as
@@ -1678,6 +1685,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoTargetOutcomes}, nil
 	case NoLifelinkDrainContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoLifelinkDrain}, nil
+	case NoDrawPunishersContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoDrawPunishers}, nil
 	case TutorWeight1Contestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantTutorWeight1}, nil
 	case NoDiscardSourcesContestant:
@@ -2188,6 +2197,8 @@ func knownVariant(v string) bool {
 	case VariantNoOwnRemoval, VariantNoTokenRemoval, VariantNoBeneficialPicks, VariantNoDestroyIndestructible, VariantNoBeneficialRows, VariantNoFreeChoiceValue, VariantNoTargetOutcomes:
 		return true
 	case VariantNoLifelinkDrain:
+		return true
+	case VariantNoDrawPunishers:
 		return true
 	case VariantNoTaxBeforeMain:
 		return true
@@ -3013,6 +3024,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoLifelinkDrain:
 		h := heuristic.DefaultConfig()
 		h.LifelinkTeamDrain = false
+		opt.Heuristic = &h
+	case VariantNoDrawPunishers:
+		h := heuristic.DefaultConfig()
+		h.PriceDrawPunishers = false
 		opt.Heuristic = &h
 	case VariantTutorWeight1:
 		h := heuristic.DefaultConfig()

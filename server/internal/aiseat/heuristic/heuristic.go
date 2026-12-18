@@ -794,6 +794,11 @@ type Config struct {
 	// Pridemate's +1/+1 counter. Off (the zero value) prices the grant by
 	// its life alone.
 	PriceLifeGainPayoffs bool
+	// PriceDrawPunishers charges each card a move draws for the bot the
+	// life its opponents' declared per-draw punishers make it lose
+	// (#6920, draw_punisher.go): Sheoldred, the Apocalypse's 2. Off (the
+	// zero value) prices a draw by its cards alone.
+	PriceDrawPunishers bool
 	// LifelinkTeamDrain prices a lifelink grant on the bot's attackers
 	// once they are declared by the damage each deals (blocked or not),
 	// as life at the bot's life price, plus what the bot's declared
@@ -2217,8 +2222,10 @@ func DefaultConfig() Config {
 		PlanRockTwoTurns:     true,
 		PlanNextTurnDiscount: 0.75,
 		IdleLateRocks:        true,
-		PlanWeighTaxes:       true,
-		PlanHoldInstants:     true,
+		// #6920: a card drawn under Sheoldred costs 2 life.
+		PriceDrawPunishers: true,
+		PlanWeighTaxes:     true,
+		PlanHoldInstants:   true,
 
 		PricePutsFromHand:      true,
 		PriceOwnPermanentPicks: true,
@@ -2801,6 +2808,7 @@ func BaselineConfig() Config {
 	c.IdleLateRocks = false
 	c.PlanWeighTaxes = false
 	c.PlanHoldInstants = false
+	c.PriceDrawPunishers = false
 	// #2680 and #2678: puts from hand, own-permanent picks and extra
 	// land drops.
 	c.PricePutsFromHand = false
