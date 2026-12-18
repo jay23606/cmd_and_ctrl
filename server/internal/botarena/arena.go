@@ -357,6 +357,14 @@ const VariantNoDestroyIndestructible = "nodestroyindestructible"
 // NoDestroyIndestructibleContestant is an arena name only.
 const NoDestroyIndestructibleContestant = string(tiers.Heuristic) + "-" + VariantNoDestroyIndestructible
 
+// VariantNoKillDrains prices a one-target kill without the death
+// drains it sets off, as before #6917 (Config.PriceKillDrains false),
+// seated as `heuristic-nokilldrains`.
+const VariantNoKillDrains = "nokilldrains"
+
+// NoKillDrainsContestant is an arena name only.
+const NoKillDrainsContestant = string(tiers.Heuristic) + "-" + VariantNoKillDrains
+
 // VariantNoFreeChoiceValue answers Agitator Ant's counters, explore's
 // confirm and Brainstorm's put-back order as before #6764
 // (Config.PriceFreeChoiceValue false), seated as
@@ -1734,6 +1742,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoOthersOnly}, nil
 	case NoDestroyIndestructibleContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoDestroyIndestructible}, nil
+	case NoKillDrainsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoKillDrains}, nil
 	case NoBeneficialRowsContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBeneficialRows}, nil
 	case NoFreeChoiceValueContestant:
@@ -2240,6 +2250,8 @@ func knownVariant(v string) bool {
 	case VariantNoResolutionMana, VariantTriggerMana:
 		return true
 	case VariantXPumps:
+		return true
+	case VariantNoKillDrains:
 		return true
 	case VariantMaxXLife:
 		return true
@@ -3083,6 +3095,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoDestroyIndestructible:
 		h := heuristic.DefaultConfig()
 		h.PriceDestroyIndestructible = false
+		opt.Heuristic = &h
+	case VariantNoKillDrains:
+		h := heuristic.DefaultConfig()
+		h.PriceKillDrains = false
 		opt.Heuristic = &h
 	case VariantNoBeneficialRows:
 		h := heuristic.DefaultConfig()
