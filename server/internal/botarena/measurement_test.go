@@ -145,6 +145,7 @@ func TestParseContestant(t *testing.T) {
 		"heuristic-nolibraryclock":          {Tier: tiers.Heuristic, Variant: botarena.VariantNoLibraryClock},
 		"heuristic-nopowersweeps":           {Tier: tiers.Heuristic, Variant: botarena.VariantNoPowerSweeps},
 		"heuristic-nooneshotcasts":          {Tier: tiers.Heuristic, Variant: botarena.VariantNoOneShotCasts},
+		"heuristic-walkermisuse":            {Tier: tiers.Heuristic, Variant: botarena.VariantWalkerMisuse},
 		"heuristic-fullsurvive":             {Tier: tiers.Heuristic, Variant: botarena.VariantFullSurvive},
 		"heuristic-ownseatfirst":            {Tier: tiers.Heuristic, Variant: botarena.VariantOwnSeatFirst},
 		"heuristic-baremodes":               {Tier: tiers.Heuristic, Variant: botarena.VariantBareModes},
