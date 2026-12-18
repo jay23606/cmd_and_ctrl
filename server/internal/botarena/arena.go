@@ -1356,6 +1356,32 @@ const VariantFreeDamage = "freedamage"
 // FreeDamageContestant is an arena name only.
 const FreeDamageContestant = string(tiers.Heuristic) + "-" + VariantFreeDamage
 
+// VariantNoGrowth is today's heuristic pricing an opposing engine's board
+// as it stands, without the growth a wipe or removal of it denies, as
+// before #6658 (Config.PriceEngineGrowth false), seated as
+// `heuristic-nogrowth`.
+const VariantNoGrowth = "nogrowth"
+
+// NoGrowthContestant is an arena name only.
+const NoGrowthContestant = string(tiers.Heuristic) + "-" + VariantNoGrowth
+
+// VariantKeepDescent is today's heuristic pricing the removal of a
+// symmetric upkeep damage engine on the table as any enchantment's, as
+// before #6793's second slice (Config.AnswerSymmetricDamage false),
+// seated as `heuristic-keepdescent`.
+const VariantKeepDescent = "keepdescent"
+
+// KeepDescentContestant is an arena name only.
+const KeepDescentContestant = string(tiers.Heuristic) + "-" + VariantKeepDescent
+
+// VariantNoProtectionEvasion is today's heuristic reading protection as
+// damage prevention only, as before #6723's slice (Config.ProtectionEvasion
+// false), seated as `heuristic-noprotectionevasion`.
+const VariantNoProtectionEvasion = "noprotectionevasion"
+
+// NoProtectionEvasionContestant is an arena name only.
+const NoProtectionEvasionContestant = string(tiers.Heuristic) + "-" + VariantNoProtectionEvasion
+
 // VariantNoLibraryClock is today's heuristic pricing its own draws
 // without the cards left in its library, as before #6790
 // (Config.PriceLibraryClock false), seated as `heuristic-nolibraryclock`.
@@ -2183,6 +2209,12 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFreeLife}, nil
 	case FreeDamageContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFreeDamage}, nil
+	case NoGrowthContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoGrowth}, nil
+	case KeepDescentContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantKeepDescent}, nil
+	case NoProtectionEvasionContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoProtectionEvasion}, nil
 	case NoLibraryClockContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoLibraryClock}, nil
 	case UpkeepActivationsContestant:
@@ -2651,6 +2683,12 @@ func knownVariant(v string) bool {
 	case VariantFreeLife:
 		return true
 	case VariantFreeDamage:
+		return true
+	case VariantNoGrowth:
+		return true
+	case VariantKeepDescent:
+		return true
+	case VariantNoProtectionEvasion:
 		return true
 	case VariantNoLibraryClock:
 		return true
@@ -3850,6 +3888,18 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantFreeDamage:
 		h := heuristic.DefaultConfig()
 		h.PriceSymmetricDamage = false
+		opt.Heuristic = &h
+	case VariantNoGrowth:
+		h := heuristic.DefaultConfig()
+		h.PriceEngineGrowth = false
+		opt.Heuristic = &h
+	case VariantKeepDescent:
+		h := heuristic.DefaultConfig()
+		h.AnswerSymmetricDamage = false
+		opt.Heuristic = &h
+	case VariantNoProtectionEvasion:
+		h := heuristic.DefaultConfig()
+		h.ProtectionEvasion = false
 		opt.Heuristic = &h
 	case VariantNoLibraryClock:
 		h := heuristic.DefaultConfig()
