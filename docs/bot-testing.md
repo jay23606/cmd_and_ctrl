@@ -3195,6 +3195,45 @@ Withering Torment was about to destroy, and pumped with Purphoros for a
 kill the pings could not make (table A, seed 1013, turn 8); a source the
 stack already removes now pings nothing.
 
+## The commander in the two-turn rock comparison (#6655, S75)
+
+`Config.PlanCommanderEngine` ([bot.md](bot.md), the turn plan's table).
+Round 7's judged turn 2–3 windows (#6655) had two misses with one cause:
+the two-turn comparison (`rocknow.go`) priced the commander like any
+other card, so the order that cast more cheap cards inside the horizon
+won.
+
+- `judged-f3bcd77c-332-s1`: Izzet Signet → Firebrand Archer now, then
+  Veyran (+6.37), beat Veyran on curve now (+6.16).
+- `judged-fb7a692f-166-s3`: Selfless Spirit now, then Arcane Signet →
+  Zulaport Cutthroat (+4.56), beat Arcane Signet now, then Teysa on turn
+  3 (+4.34).
+
+The commander's price now counts again at half its value in whichever
+turn a line casts it, so the turn-of-play discount takes a larger slice
+off the order that lands it later. Now Veyran now wins (+8.12 to +7.84),
+and so does the Signet then Teysa (+6.11 to +4.56). Both positions pass.
+The credit is added after both turns' set searches and the bar, so no
+turn's choice of cards changes, only which order wins.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, `boteval strength`, two seatings, rotated, lockstep,
+turn budget 60, 2026-12-18 UTC, develop `c5fa6470f` plus the change:
+
+| run | seeds | games | current / other | share (95% CI) | Elo (95% CI) | deals won both ways (current / other / split) |
+|---|---|---:|---|---|---|---|
+| against `heuristic-nocommanderengine`, tables A–D | 1000–1015 | 107 | 52 / 55 | 48.6% (39.3–58.0) | −10 (−75 to +56) | 2 / 3 / 48 |
+| this change against the pin, curated | 1000–1007 | 48 | 32 / 16 | 66.7% (52.5–78.3) | +120 (+18 to +223) | 8 / 0 / 16 |
+| develop against the pin, same deals | 1000–1007 | 48 | 32 / 16 | 66.7% (52.5–78.3) | +120 (+18 to +223) | 8 / 0 / 16 |
+
+The head-to-head run stopped at the session's 30-minute limit after
+table D's eleventh game. Tables A–C are complete, and the four games
+it was cutting short are left out. It is noise: five deals of 53
+turned on the policy. Against the pin it scores exactly what develop
+does on the same deals. The change is kept for the two decisions it
+fixes, with no regression. The strength suite passes 848 of 1014,
+against develop's 846, and no position is lost.
+
 ## A survive row that saves nothing (#6789, S75)
 
 `Config.SurviveSavesByThreat` is described in [bot.md](bot.md), beside
@@ -7233,6 +7272,43 @@ for the two decisions it fixes, with no regression: the suite passes
 miss because its frozen view was captured before the battle land's
 field existed; the unit test plays the same window from a live view.
 
+## A tapped land weighed over two turns (#6765, S75)
+
+`Config.LandDropTwoTurns` ([bot.md](bot.md#the-land-drop-priced-against-the-turns-mana-6625-s75)).
+Two of #6765's land windows were left for a plan that looks ahead: the
+one-turn spend search played the untapped land whenever it made this
+turn's plays bigger. That pushed the tapped land onto a later turn that
+needed its mana more. `judged-9148a977-243-s1`: Plains over Myriad
+Landscape, and Adeline a turn late. `judged-be9d728a-548-s0`: Swamp over
+Goldmire Bridge. Both orders spend the same mana value over two turns
+(4 and 4, 7 and 7), and in each the tapped-land order casts the
+commander a turn earlier. That is the rule. Two broader versions were
+dropped. Playing the tapped land on any equal spend lost three suite
+windows where the untapped land is right: `judged-1109f082-418-s1` (no
+commander), `judged-287e7f5a-334-s0` (the fastland casts Veyran now) and
+`judged-6192784d-2204-s3` (at 5 life; the rule is now off below
+`DangerLife`). Playing it on any larger two-turn spend broke #6776's
+unit tests: a one-drop on turn 1 would wait for a two-drop on turn 2,
+since the search counts no draw. `TestTaplandNowPutsTheCommanderOnCurve`
+pins the rule, the same hand without a commander, and the life floor.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, `boteval strength`, two seatings, rotated, lockstep,
+turn budget 60, 2026-12-18 UTC, develop `c5fa6470f` plus the change:
+
+| run | seeds | games | current / other | share (95% CI) | Elo (95% CI) | deals won both ways (current / other / split) |
+|---|---|---:|---|---|---|---|
+| against `heuristic-landoneturn`, tables A–E | 1000–1007 | 80 | 40 / 40 | 50.0% (39.3–60.7) | +0 (−76 to +76) | 0 / 0 / 40 |
+| this change against the pin, curated | 1000–1007 | 48 | 32 / 16 | 66.7% (52.5–78.3) | +120 (+18 to +223) | 8 / 0 / 16 |
+| develop against the pin, same deals | 1000–1007 | 48 | 32 / 16 | 66.7% (52.5–78.3) | +120 (+18 to +223) | 8 / 0 / 16 |
+
+An exact mirror in both runs: the window did not come up on these deals.
+(The broader version that also took a larger two-turn spend scored
+37 / 37 head to head over 74 games and 31 / 17 against the pin.) The
+change is kept for the two decisions it fixes, with no regression. The
+strength suite passes 848 of 1014, against develop's 846, and no
+position is lost.
+
 ## A flashback card cast from hand (#6639, S75)
 
 `Config.PriceHandFlashback` ([bot.md](bot.md#a-flashback-card-cast-from-hand-6639-s75))
@@ -7634,6 +7710,38 @@ of 7. Miracle Worker's 7 sat through 116 offered windows: its hand
 rarely asks for a fifth or sixth land. No curated, wide, mixed or precon
 deck holds Lotus Petal or Lion's Eye Diamond, so their use is not
 measured in games; `TestOneShotCastIsNotChargedItsCard` pins the cast.
+
+
+## An outlet that costs a little life, for a creature losing its combat (#6961, S75)
+
+Round 15's mixed-table study (#3615) counted, for every combat, the
+creatures each seat lost while a sacrifice outlet able to sacrifice them
+was offered after blocks. Develop `89426c2cd`, today's heuristic against
+`heuristic-pinned`, mixed tables M1–M8, seeds 38000–38712 (deals 0–12),
+both seatings, 208 games. Of the creatures today's heuristic lost while
+killing nothing, 24 of 31 were sacrificed first; 6 of the 7 left died
+beside an untapped Warren Soultrader. A creature that traded was rightly
+kept in combat (38 of 42).
+
+`dyingAnywayEligible` refused any cost with life in it, so Soultrader's
+"Pay 1 life, Sacrifice another creature: Create a Treasure token." was
+held to the ordinary bar. `Config.DoomedLifeOutlets`
+(`doomed_life_outlet.go`) lets at most 2 life through, none of it for a
+Phyrexian symbol or a target tax, while the bot keeps 10 after paying;
+the life is still priced. `heuristic-nodoomedlife` seats today's
+heuristic without it. `TestSoultraderSacrificesTheChumpBlocker` fails
+without the switch. Replaying seed 38102 against the switch off, the
+doomed Meren goes to Soultrader for a Treasure (+0.73) rather than to
+Carrion Feeder (+0.50).
+
+| measurement | games | result |
+|---|---:|---|
+| `heuristic` vs `heuristic-nodoomedlife`, mixed tables M1, M2, M6, M7 (the ones holding Soultrader), seeds 42000–42615 (deals 0–15), both seatings | 128 | 64 / 64, 50.0% (41.5–58.5); every one of the 64 deals split |
+| `boteval strength --seeds 8` against the pin, with the switch and with it off | 48 each | 34 / 14, 70.8% (56.8–81.8), Elo +154, both ways (pairs 10 / 0 / 14) |
+| strength suite | 1010 positions | 831 with and without the switch |
+
+The change wins no game it did not already win; it is kept because it
+removes a clearly wrong decision with no regression in games or the suite.
 
 ## A held X draw and the development beside it (#6770, S75)
 

@@ -103,6 +103,13 @@ type Config struct {
 	// unlocking land goes before. Needs LandDropByTurnMana. Off is the
 	// arena's `heuristic-landspendoff`.
 	LandDropBySpend bool
+	// LandDropTwoTurns plays a tapped land now, over an untapped land
+	// that buys a play, when the tapped land now and the untapped one
+	// next turn spend as much mana value over the two turns as the other
+	// order and cast the commander a turn earlier (land_two_turns.go,
+	// #6765): Myriad Landscape on turn 2 puts Adeline on curve on turn 3. Off (BaselineConfig and
+	// the arena's `heuristic-landoneturn`) prices this turn alone.
+	LandDropTwoTurns bool
 	// BattleLandEntry reads a battle land's "enters tapped unless you
 	// control two or more basic lands" (purpose
 	// land_entry_basics_at_least, #6765) by the bot's basics, needing
@@ -344,6 +351,14 @@ type Config struct {
 	// spends nothing the bot would otherwise keep. Off (the zero value)
 	// charges the whole board value, the pre-S66 price.
 	SacrificeDyingAnyway bool
+	// DoomedLifeOutlets lets a sacrifice whose only other cost is a
+	// little life (Warren Soultrader's "Pay 1 life, Sacrifice another
+	// creature") take SacrificeDyingAnyway's bar, as a free outlet's
+	// does, while the life it leaves is comfortable
+	// (doomed_life_outlet.go). The life is still priced. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nodoomedlife`.
+	DoomedLifeOutlets bool
 	// DoomedCounters charges counters a cost removes from a permanent
 	// the bot is about to lose only for the share it would keep, and
 	// gives such a move the dying-anyway bar (doomed_counters.go, #6682):
@@ -1366,6 +1381,16 @@ type Config struct {
 	// an opponent's creature wins as a removal target. On in
 	// DefaultConfig; off in BaselineConfig.
 	PriceBeneficialPicks bool
+	// StopOptionalLoops declines a "you may" trigger prompt the bot has
+	// already answered yes optionalLoopCap times this turn, read by the
+	// prompt's words so a loop of new objects counts as one ability
+	// (optional_loop.go). Ondu Spiritdancer under Secret Arcade copies
+	// itself, each copy triggers on its own entry with a fresh "once each
+	// turn", and a bot that always says yes never ends the turn: CR
+	// 732.2a leaves stopping an optional loop to its controller, and the
+	// engine's breaker never sees it (every yes is a decision and every
+	// token a new source). On in DefaultConfig; off in BaselineConfig.
+	StopOptionalLoops bool
 	// DrainOthersOnly reads a death_payoff row declared
 	// death_payoff_others_only ("whenever another creature dies": Syr
 	// Konrad, #6918) as not seeing its own source's death: the drain
@@ -1475,6 +1500,20 @@ type Config struct {
 	// #6968). Off, the arena's `heuristic-notappicks`, an opposing pick is
 	// priced as removal. On in DefaultConfig; off in BaselineConfig.
 	PriceTapPicks bool
+	// ReleaseBeforeCleanup casts, in the bot's own end step, a held
+	// instant (removal, a flash creature) that the cleanup's discard to
+	// hand size would throw away, at LeftoverThreshold
+	// (cleanup_release.go, #6969). Off, the arena's
+	// `heuristic-holdthroughcleanup`, it is held and discarded. On in
+	// DefaultConfig; off in BaselineConfig.
+	ReleaseBeforeCleanup bool
+	// MarginAtAnswerableKill sends the spare attackers of a swing at the
+	// seat it already kills, for margin, when that seat has open mana and
+	// a card in hand and less damage to spare than one attacker carries
+	// (lethal_push.go, #6970). Off, the arena's `heuristic-nokillmargin`,
+	// they are priced on their own and may go at another seat. On in
+	// DefaultConfig; off in BaselineConfig.
+	MarginAtAnswerableKill bool
 	// PriceBeneficialRows extends PriceBeneficialPicks to the bot's own
 	// activations (#6715, beneficial_pick.go): a pick of an activated
 	// row's Beneficial clause that helps an opponent, a permanent or a
@@ -1829,6 +1868,15 @@ type Config struct {
 	// PlanNextTurnDiscount is what next turn's casts are worth, per
 	// point, against this turn's in that comparison.
 	PlanNextTurnDiscount float64
+	// PlanCommanderEngine is the share of its own price the commander
+	// adds again in that comparison, wherever a line casts it
+	// (rocknow.go, #6655). The commander is the engine the deck is built
+	// around, so each turn earlier it lands is worth more than a body's
+	// turn: the commander on curve beats a rock and a two-drop, and a
+	// rock that puts it on the battlefield a turn early beats a
+	// two-drop. Zero (BaselineConfig and the arena's
+	// `heuristic-nocommanderengine`) prices it like any other card.
+	PlanCommanderEngine float64
 	// IdleLateRocks casts a mana source with no open deficit in the
 	// turn's last main-phase window when nothing else on offer is priced
 	// above LeftoverThreshold, so its mana is not left unused (ADR 0126
@@ -2457,7 +2505,8 @@ func DefaultConfig() Config {
 		// #6776: Bojuka Bog before Hallowed Fountain on an idle turn.
 		IdleTaplandBeforeShock: true,
 		// #6765: the land drop priced by the plays it leaves this turn.
-		LandDropBySpend: true,
+		LandDropBySpend:  true,
+		LandDropTwoTurns: true,
 		// #6765: a battle land's entry read off the bot's basics.
 		BattleLandEntry: true,
 		// #6625: a spell with no target buys the land drop nothing.
@@ -2561,6 +2610,7 @@ func DefaultConfig() Config {
 		// 2026-10-09 for the reason.
 		PlanRockTwoTurns:     true,
 		PlanNextTurnDiscount: 0.75,
+		PlanCommanderEngine:  0.50,
 		IdleLateRocks:        true,
 		// #6920: a card drawn under Sheoldred costs 2 life.
 		PriceDrawPunishers: true,
@@ -2721,6 +2771,8 @@ func DefaultConfig() Config {
 		TokenRemovalShare: 0.5,
 		// #6572: a +1/+1 counter trigger goes on its own creature.
 		PriceBeneficialPicks: true,
+		// A "you may" loop of its own is stopped (optional_loop.go).
+		StopOptionalLoops: true,
 		// #6918: Syr Konrad does not see his own death.
 		DrainOthersOnly: true,
 		// #6895: and to the creature it helps most.
@@ -2749,6 +2801,10 @@ func DefaultConfig() Config {
 		PriceShrinkPicks: true,
 		// #6968: a tap is worth what it stops.
 		PriceTapPicks: true,
+		// #6969: no instant held into the cleanup's discard.
+		ReleaseBeforeCleanup: true,
+		// #6970: an answerable kill keeps its spare attackers.
+		MarginAtAnswerableKill: true,
 		// #6715: and an activation's, and Liliana's sign.
 		PriceBeneficialRows: true,
 		// #6924: Alexios is the opponents' even while the bot holds it.
@@ -2922,8 +2978,10 @@ func DefaultConfig() Config {
 		DevourPermanent:    0.25,
 
 		SacrificeDyingAnyway: true,
-		DoomedCounters:       true,
-		DoomedCounterBar:     -1.00,
+		// The mixed-table study (#3615): Warren Soultrader's 1 life.
+		DoomedLifeOutlets: true,
+		DoomedCounters:    true,
+		DoomedCounterBar:  -1.00,
 		// #6850: and certainly when an exile is taking it.
 		SacrificeExiledAnyway: true,
 		DeathPayoff:           0.60,
@@ -3072,6 +3130,7 @@ func BaselineConfig() Config {
 	c.CheckLandEntry = false
 	c.IdleTaplandBeforeShock = false
 	c.LandDropBySpend = false
+	c.LandDropTwoTurns = false
 	c.BattleLandEntry = false
 	c.LandSpellNeedsTarget = false
 	c.PriceHandFlashback = false
@@ -3148,6 +3207,7 @@ func BaselineConfig() Config {
 	c.LastLandDiscard = 0
 	// §7, sacrifice outlets (PR 8).
 	c.SacrificeDyingAnyway = false
+	c.DoomedLifeOutlets = false
 	c.DoomedCounters = false
 	c.SacrificeExiledAnyway = false
 	c.DeathPayoff = 0
@@ -3239,6 +3299,7 @@ func BaselineConfig() Config {
 	// #4770: trigger mana uncounted.
 	c.PlanTriggerMana = false
 	c.PlanRockTwoTurns = false
+	c.PlanCommanderEngine = 0
 	c.PlanNextTurnDiscount = 0
 	// ADR 0126 §2's amendment of 2026-10-09: an idle late rock.
 	c.IdleLateRocks = false
@@ -3343,6 +3404,7 @@ func BaselineConfig() Config {
 	c.BareModesRemove = false
 	c.TokenRemovalShare = 1
 	c.PriceBeneficialPicks = false
+	c.StopOptionalLoops = false
 	c.DrainOthersOnly = false
 	c.PriceOwnPickGain = false
 	c.PriceUnpaidWard = false
@@ -3358,6 +3420,8 @@ func BaselineConfig() Config {
 	c.PriceTargetOutcomes = false
 	c.PriceShrinkPicks = false
 	c.PriceTapPicks = false
+	c.ReleaseBeforeCleanup = false
+	c.MarginAtAnswerableKill = false
 	c.PriceBeneficialRows = false
 	c.PricePassingControl = false
 	c.PriceStackRemoval = false
@@ -3474,6 +3538,9 @@ type Policy struct {
 	// beneficial pick to each target this turn (#6572,
 	// beneficial_pick.go).
 	benefitsThisTurn *turnPickCounts
+	// mayYesThisTurn is how often the policy answered yes to each "you
+	// may" trigger prompt this turn, by its words (optional_loop.go).
+	mayYesThisTurn *turnPickCounts
 	// libMarks is the bot's library count at its last few turns, the
 	// library clock (#6790, library_clock.go).
 	libMarks []libraryMark
@@ -3524,10 +3591,13 @@ type state struct {
 	landUnlocks map[string]bool
 	// landSpend caches landRaisesSpend by land instance (#6765).
 	landSpend map[string]bool
-	w         Weights
-	me        string
-	view      *protocol.GameView
-	evals     map[string]*SeatEval
+	// landTwoTurns caches taplandNowOverTwoTurns by "slow/fast" land
+	// instances (#6765).
+	landTwoTurns map[string]bool
+	w            Weights
+	me           string
+	view         *protocol.GameView
+	evals        map[string]*SeatEval
 	// order is the seat-order list of player IDs: the deterministic
 	// iteration order for anything a decision depends on.
 	order []string
@@ -3830,6 +3900,7 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 	case allKind(in.Moves, legal.KindChoice):
 		d := p.decideChoice(ctx, st, in.Moves)
 		p.noteBeneficialPick(st, in.Moves, d)
+		p.noteMayYes(st, in.Moves, d)
 		return d, nil, nil
 	}
 
@@ -4065,6 +4136,11 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 			// spends nothing it would keep, §5's premise, in any window.
 			bar = p.cfg.LeftoverThreshold
 			reason += ", dying anyway"
+		} else if p.cfg.LeftoverThreshold < threshold && v <= threshold && p.discardedAtCleanup(st, moves[i]) {
+			// #6969 (cleanup_release.go): the cleanup discards it
+			// otherwise, so the cast spends no card the bot keeps.
+			bar = p.cfg.LeftoverThreshold
+			reason += ", discarded at cleanup otherwise"
 		} else if p.cfg.LeftoverThreshold < threshold && v <= threshold && p.loyaltyUseOrLose(st, moves[i]) {
 			// #6681 (loyalty_eot.go): the turn's loyalty activation is
 			// lost at cleanup, and a plus ability spends nothing.

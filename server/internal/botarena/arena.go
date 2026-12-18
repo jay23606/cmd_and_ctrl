@@ -437,6 +437,24 @@ const VariantNoTapPicks = "notappicks"
 // NoTapPicksContestant is an arena name only.
 const NoTapPicksContestant = string(tiers.Heuristic) + "-" + VariantNoTapPicks
 
+// VariantHoldThroughCleanup holds an instant through the bot's own end
+// step even when the cleanup then discards it, as before #6969
+// (Config.ReleaseBeforeCleanup false), seated as
+// `heuristic-holdthroughcleanup`.
+const VariantHoldThroughCleanup = "holdthroughcleanup"
+
+// HoldThroughCleanupContestant is an arena name only.
+const HoldThroughCleanupContestant = string(tiers.Heuristic) + "-" + VariantHoldThroughCleanup
+
+// VariantNoKillMargin prices the spare attackers of a swing that already
+// kills one seat on their own, as before #6970
+// (Config.MarginAtAnswerableKill false), seated as
+// `heuristic-nokillmargin`.
+const VariantNoKillMargin = "nokillmargin"
+
+// NoKillMarginContestant is an arena name only.
+const NoKillMarginContestant = string(tiers.Heuristic) + "-" + VariantNoKillMargin
+
 // VariantNoBeneficialRows prices an activation's Beneficial pick and
 // Liliana's "+X/+X or -X/-X" as before #6715
 // (Config.PriceBeneficialRows false), seated as
@@ -540,6 +558,14 @@ const VariantNoSacrificeLoss = "nosacrificeloss"
 
 // NoSacrificeLossContestant is an arena name only.
 const NoSacrificeLossContestant = string(tiers.Heuristic) + "-" + VariantNoSacrificeLoss
+
+// VariantNoDoomedLife keeps a sacrifice outlet that costs life off the
+// dying-anyway bar, as before the mixed-table study (Config.
+// DoomedLifeOutlets false), seated as `heuristic-nodoomedlife`.
+const VariantNoDoomedLife = "nodoomedlife"
+
+// NoDoomedLifeContestant is an arena name only.
+const NoDoomedLifeContestant = string(tiers.Heuristic) + "-" + VariantNoDoomedLife
 
 // VariantNoSurveil disables only #3615's price of a surveil as a scry into the graveyard (Config.PriceSurveil
 // false), seated as `heuristic-nosurveil`.
@@ -1227,6 +1253,14 @@ const VariantLandSpendOff = "landspendoff"
 // LandSpendOffContestant is an arena name only.
 const LandSpendOffContestant = string(tiers.Heuristic) + "-" + VariantLandSpendOff
 
+// VariantLandOneTurn is today's heuristic pricing the land drop by this
+// turn's plays alone, as before #6765's two-turn tapland
+// (Config.LandDropTwoTurns false), seated as `heuristic-landoneturn`.
+const VariantLandOneTurn = "landoneturn"
+
+// LandOneTurnContestant is an arena name only.
+const LandOneTurnContestant = string(tiers.Heuristic) + "-" + VariantLandOneTurn
+
 // VariantNoLandFacts is today's heuristic reading a battle land's entry
 // as unknown and counting a hand spell with no target as a play the land
 // drop buys, as before #6765's battle lands and #6625's targets
@@ -1236,6 +1270,15 @@ const VariantNoLandFacts = "nolandfacts"
 
 // NoLandFactsContestant is an arena name only.
 const NoLandFactsContestant = string(tiers.Heuristic) + "-" + VariantNoLandFacts
+
+// VariantNoCommanderEngine is today's heuristic pricing the commander
+// in the two-turn rock comparison like any other card, as before
+// #6655 (Config.PlanCommanderEngine 0), seated as
+// `heuristic-nocommanderengine`.
+const VariantNoCommanderEngine = "nocommanderengine"
+
+// NoCommanderEngineContestant is an arena name only.
+const NoCommanderEngineContestant = string(tiers.Heuristic) + "-" + VariantNoCommanderEngine
 
 // VariantKeepOneLand is today's heuristic keeping a one-land six at the
 // stop, as before #6702's second slice (Config.MulliganOneLandTo 0),
@@ -2024,6 +2067,10 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoShrinkPicks}, nil
 	case NoTapPicksContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoTapPicks}, nil
+	case HoldThroughCleanupContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantHoldThroughCleanup}, nil
+	case NoKillMarginContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoKillMargin}, nil
 	case TutorWeight1Contestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantTutorWeight1}, nil
 	case NoDiscardSourcesContestant:
@@ -2044,6 +2091,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoSelection}, nil
 	case NoSacrificeLossContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoSacrificeLoss}, nil
+	case NoDoomedLifeContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoDoomedLife}, nil
 	case NoSurveilContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoSurveil}, nil
 	case NoPilesContestant:
@@ -2218,8 +2267,12 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantShockFirst}, nil
 	case LandSpendOffContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantLandSpendOff}, nil
+	case LandOneTurnContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantLandOneTurn}, nil
 	case NoLandFactsContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoLandFacts}, nil
+	case NoCommanderEngineContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoCommanderEngine}, nil
 	case KeepOneLandContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantKeepOneLand}, nil
 	case NoHandFlashbackContestant:
@@ -2597,7 +2650,7 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNoWastedTargets, VariantNoStackRemoval, VariantTutorWeight1, VariantNoThreatDamage:
 		return true
-	case VariantNoOwnRemoval, VariantNoTokenRemoval, VariantNoBeneficialPicks, VariantNoDestroyIndestructible, VariantNoBeneficialRows, VariantNoFreeChoiceValue, VariantNoTargetOutcomes, VariantNoShrinkPicks, VariantNoTapPicks:
+	case VariantNoOwnRemoval, VariantNoTokenRemoval, VariantNoBeneficialPicks, VariantNoDestroyIndestructible, VariantNoBeneficialRows, VariantNoFreeChoiceValue, VariantNoTargetOutcomes, VariantNoShrinkPicks, VariantNoTapPicks, VariantHoldThroughCleanup, VariantNoKillMargin:
 		return true
 	case VariantNoPickedRemoval:
 		return true
@@ -2620,6 +2673,8 @@ func knownVariant(v string) bool {
 	case VariantNoSacrificeLoss:
 		return true
 	case VariantNoPassingControl:
+		return true
+	case VariantNoDoomedLife:
 		return true
 	case VariantNoSurveil:
 		return true
@@ -2719,7 +2774,11 @@ func knownVariant(v string) bool {
 		return true
 	case VariantKeepScrewed, VariantNoLandColours, VariantNoLandText:
 		return true
+	case VariantLandOneTurn:
+		return true
 	case VariantNoCheckLand, VariantShockFirst, VariantLandSpendOff, VariantNoLandFacts:
+		return true
+	case VariantNoCommanderEngine:
 		return true
 	case VariantNoHandFlashback, VariantNoHandRecast, VariantNoBogDredge:
 		return true
@@ -3507,6 +3566,14 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.PriceTapPicks = false
 		opt.Heuristic = &h
+	case VariantHoldThroughCleanup:
+		h := heuristic.DefaultConfig()
+		h.ReleaseBeforeCleanup = false
+		opt.Heuristic = &h
+	case VariantNoKillMargin:
+		h := heuristic.DefaultConfig()
+		h.MarginAtAnswerableKill = false
+		opt.Heuristic = &h
 	case VariantTutorWeight1:
 		h := heuristic.DefaultConfig()
 		h.TutorWeight = 1.00
@@ -3552,6 +3619,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoSacrificeLoss:
 		h := heuristic.DefaultConfig()
 		h.PriceSacrificeLoss = false
+		opt.Heuristic = &h
+	case VariantNoDoomedLife:
+		h := heuristic.DefaultConfig()
+		h.DoomedLifeOutlets = false
 		opt.Heuristic = &h
 	case VariantNoSurveil:
 		h := heuristic.DefaultConfig()
@@ -3907,10 +3978,18 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.LandDropBySpend = false
 		opt.Heuristic = &h
+	case VariantLandOneTurn:
+		h := heuristic.DefaultConfig()
+		h.LandDropTwoTurns = false
+		opt.Heuristic = &h
 	case VariantNoLandFacts:
 		h := heuristic.DefaultConfig()
 		h.BattleLandEntry = false
 		h.LandSpellNeedsTarget = false
+		opt.Heuristic = &h
+	case VariantNoCommanderEngine:
+		h := heuristic.DefaultConfig()
+		h.PlanCommanderEngine = 0
 		opt.Heuristic = &h
 	case VariantKeepOneLand:
 		h := heuristic.DefaultConfig()
