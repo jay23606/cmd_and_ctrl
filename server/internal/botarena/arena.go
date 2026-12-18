@@ -1093,6 +1093,23 @@ const VariantNoBlockPunish = "noblockpunish"
 // NoBlockPunishContestant is an arena name only.
 const NoBlockPunishContestant = string(tiers.Heuristic) + "-" + VariantNoBlockPunish
 
+// VariantNoBlockCosts is today's heuristic blocking without #6797's
+// trade costs (Config.BlockTradeCosts false), seated as
+// `heuristic-noblockcosts`.
+const VariantNoBlockCosts = "noblockcosts"
+
+// NoBlockCostsContestant is an arena name only.
+const NoBlockCostsContestant = string(tiers.Heuristic) + "-" + VariantNoBlockCosts
+
+// VariantNoBlockCredits is today's heuristic blocking without #6796's
+// commander damage and the blocker's own death value
+// (Config.BlockDeathCredits and Config.BlockCommanderDamage false),
+// seated as `heuristic-noblockcredits`.
+const VariantNoBlockCredits = "noblockcredits"
+
+// NoBlockCreditsContestant is an arena name only.
+const NoBlockCreditsContestant = string(tiers.Heuristic) + "-" + VariantNoBlockCredits
+
 // VariantNoPowerSweeps is today's heuristic reading Elspeth, Sun's Champion's −3 as every creature, partially,
 // as before #6788 (Config.PricePowerSweeps false), seated as `heuristic-nopowersweeps`.
 const VariantNoPowerSweeps = "nopowersweeps"
@@ -1336,6 +1353,7 @@ const PinnedContestant = pinned.Name
 // `heuristic-castonownstack` (#6696) is one too.
 // `heuristic-flatcounters` (#6717) is one too.
 // `heuristic-nopairblocks` and `heuristic-noblockpunish` (#6701) are too.
+// `heuristic-noblockcosts` (#6797) and `heuristic-noblockcredits` (#6796) are too.
 // `heuristic-nopowersweeps` (#6788) is one too.
 // `heuristic-fullsurvive` (#6789) is one too.
 // `heuristic-noopenfree` (#6795) is one too.
@@ -1615,6 +1633,10 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoPairBlocks}, nil
 	case NoBlockPunishContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBlockPunish}, nil
+	case NoBlockCostsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBlockCosts}, nil
+	case NoBlockCreditsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBlockCredits}, nil
 	case NoPowerSweepsContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoPowerSweeps}, nil
 	case FullSurviveContestant:
@@ -2000,7 +2022,7 @@ func knownVariant(v string) bool {
 		return true
 	case VariantFlatCounters:
 		return true
-	case VariantNoPairBlocks, VariantNoBlockPunish:
+	case VariantNoPairBlocks, VariantNoBlockPunish, VariantNoBlockCosts, VariantNoBlockCredits:
 		return true
 	case VariantNoPowerSweeps:
 		return true
@@ -3033,6 +3055,15 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoBlockPunish:
 		h := heuristic.DefaultConfig()
 		h.BlockDeathPunish = false
+		opt.Heuristic = &h
+	case VariantNoBlockCosts:
+		h := heuristic.DefaultConfig()
+		h.BlockTradeCosts = false
+		opt.Heuristic = &h
+	case VariantNoBlockCredits:
+		h := heuristic.DefaultConfig()
+		h.BlockDeathCredits = false
+		h.BlockCommanderDamage = false
 		opt.Heuristic = &h
 	case VariantNoPowerSweeps:
 		h := heuristic.DefaultConfig()
