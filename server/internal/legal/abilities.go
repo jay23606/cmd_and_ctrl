@@ -348,7 +348,7 @@ func (e *enumerator) abilityMovesForSource(source *game.Card, zone game.ZoneKind
 		// #3275, CR 118.3: "Sacrifice this" can't be paid by a
 		// permanent that can't be sacrificed (validateSacrificeCostLocked
 		// refuses it, #544).
-		if ab.Cost.SacrificeSelf && zone == game.ZoneBattlefield && g.SacrificeCostBarredForEffect(source.InstanceID) {
+		if ab.Cost.SacrificeSelf && zone == game.ZoneBattlefield && g.SacrificeCostBarredWith(source.InstanceID, e.worldBars()) {
 			continue
 		}
 		// #1208: ONE identity for both reads below, built the way
@@ -476,7 +476,7 @@ func (e *enumerator) abilityMovesForSource(source *game.Card, zone game.ZoneKind
 		// #5660: the non-mana activation's form of it, which also
 		// refuses under "players can't pay life to activate abilities
 		// that aren't mana abilities".
-		if !lifeOK || !g.CanPayLifeToCastOrActivateLocked(p, life) {
+		if !lifeOK || !g.CanPayLifeToCastOrActivateWith(p, life, e.worldBars()) {
 			continue
 		}
 		// ADR 0129 §7, CR 118.3: the energy component, through the
@@ -1399,9 +1399,12 @@ func (e *enumerator) abilityMovesForSource(source *game.Card, zone game.ZoneKind
 									// match the window, a targeted row's included.
 									// #6523: and a move aimed at the seat's own
 									// trigger on top of the stack answers it.
+									// #6941: and a ninjutsu row matches while
+									// the seat has an unblocked attacker.
 									AnswersNow: e.answerWindow().ownTriggerVerdict(targets,
-										e.answerWindow().verdict(ab.Purpose.Answers, targetsStack,
-											selfSacrificed(source, zone, ab.Cost.SacrificeSelf))),
+										e.answerWindow().ninjutsuVerdict(ab.Ninjutsu,
+											e.answerWindow().verdict(ab.Purpose.Answers, targetsStack,
+												selfSacrificed(source, zone, ab.Cost.SacrificeSelf)))),
 									Params: mustJSON(activateParams{
 										SourceCardID:      source.InstanceID.String(),
 										AbilityIndex:      wireIndex,
@@ -2164,7 +2167,7 @@ func (e *enumerator) affordablePayment(
 		// strike refuses.
 		// #5660: and "players can't pay life to activate abilities that
 		// aren't mana abilities" (this prices no mana ability).
-		if !e.g.CanPayLifeToCastOrActivateLocked(e.p, reservedLife+life) {
+		if !e.g.CanPayLifeToCastOrActivateWith(e.p, reservedLife+life, e.worldBars()) {
 			break
 		}
 		if x, ok := e.affordableXExcluding(reduced, spend, floor, excluded); ok {
@@ -2845,7 +2848,7 @@ func (e *enumerator) manaMovesForSource(source *game.Card, zone game.ZoneKind, r
 		}
 		// #3275, CR 118.3: a Treasure that can't be sacrificed can't
 		// pay its own sacrifice (validateSacrificeCostLocked).
-		if ab.SacrificeCost && zone == game.ZoneBattlefield && g.SacrificeCostBarredForEffect(source.InstanceID) {
+		if ab.SacrificeCost && zone == game.ZoneBattlefield && g.SacrificeCostBarredWith(source.InstanceID, e.worldBars()) {
 			continue
 		}
 		// ADR 0155 Decision 7: the lent once-each-turn row, as

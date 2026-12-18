@@ -1063,7 +1063,7 @@ func (e *enumerator) castMovesPayingOptional(card game.Card, from string, perm *
 	// #5660: under "players can't pay life to cast spells" a "pay X life"
 	// cost is payable at X = 0 only, which is what no life to spend says.
 	payableLife := p.Life
-	if e.g.CantPayLifeToCastOrActivateForEffect() {
+	if e.worldBars().CantPayLifeToCastOrActivate() {
 		payableLife = 0
 	}
 	xLifeCeiling := xCeilingFromCost(addCost, payableLife)
@@ -1154,13 +1154,13 @@ func (e *enumerator) castMovesPayingOptional(card game.Card, from string, perm *
 	// the cost of the seat's last life.
 	if owed := e.g.CommanderTaxLifeForEffect(e.seat, card, from); owed > 0 {
 		lifeReserved += owed
-		if !e.g.CanPayLifeToCastOrActivateLocked(e.p, lifeReserved) || e.p.Life <= lifeReserved {
+		if !e.g.CanPayLifeToCastOrActivateWith(e.p, lifeReserved, e.worldBars()) || e.p.Life <= lifeReserved {
 			return
 		}
 	}
 	if owed := optionalLife(optional, chosen); owed > 0 {
 		lifeReserved += owed
-		if !e.g.CanPayLifeToCastOrActivateLocked(e.p, lifeReserved) || e.p.Life <= lifeReserved {
+		if !e.g.CanPayLifeToCastOrActivateWith(e.p, lifeReserved, e.worldBars()) || e.p.Life <= lifeReserved {
 			return
 		}
 	}
@@ -1693,7 +1693,7 @@ modeLoop:
 			setReserved, setLifeCeiling := lifeReserved, xLifeCeiling
 			if taxLife > 0 {
 				setReserved += taxLife
-				if !e.g.CanPayLifeToCastOrActivateLocked(e.p, setReserved) {
+				if !e.g.CanPayLifeToCastOrActivateWith(e.p, setReserved, e.worldBars()) {
 					continue
 				}
 				if lc := xCeilingFromCost(addCost, payableLife-taxLife); lc < setLifeCeiling {
@@ -2099,7 +2099,8 @@ func (e *enumerator) castMoveEmitter(
 	modeSpec := game.ModeSpecFor(game.CatalogKey(card))
 	// #2877: what the face being cast declares it answers, read once;
 	// the modes vary per announcement (castAnswersOf).
-	ownAnswers := game.CardPurposeOfPtr(&card).Answers
+	ownPurpose := game.CardPurposeOfPtr(&card)
+	ownAnswers := ownPurpose.Answers
 	permType := e.permType
 	exilePool := exileCardIDs
 	var discardXPool []uuid.UUID
@@ -2286,7 +2287,7 @@ func (e *enumerator) castMoveEmitter(
 			// #6523: and a cast aimed at the seat's own trigger on top
 			// of the stack answers it.
 			AnswersNow: e.answerWindow().ownTriggerVerdict(targets,
-				e.answerWindow().castAnswersNow(g, answers, targetsStack, sacs, exileIDs, returnIDs, altPaid)),
+				e.answerWindow().castAnswersNow(g, answers, targetsStack, castDraws(ownPurpose, modeSpec, modes, offer), sacs, exileIDs, returnIDs, altPaid)),
 			IdleHint: idle,
 			Value:    xv,
 			Params: mustJSON(castParams{
@@ -2685,7 +2686,7 @@ func (e *enumerator) castPayment(
 		reduced, life := game.PhyrexianLifePlan(priced, e.p.ManaPool, spend, n)
 		// #5660: the cast's form, which refuses every life payment under
 		// "players can't pay life to cast spells".
-		if !e.g.CanPayLifeToCastOrActivateLocked(e.p, reserved+life) {
+		if !e.g.CanPayLifeToCastOrActivateWith(e.p, reserved+life, e.worldBars()) {
 			break
 		}
 		if x, ok := e.announcedX(reduced, spend, floor, lifeCeiling); ok {
@@ -2711,7 +2712,7 @@ func (e *enumerator) allLifePayment(first *announcedCast, spend game.ManaSpendCo
 		return 0, game.ParsedCost{}, false
 	}
 	reduced, life := game.PhyrexianLifePlan(printed, e.p.ManaPool, spend, n)
-	if !e.g.CanPayLifeToCastOrActivateLocked(e.p, reserved+life) {
+	if !e.g.CanPayLifeToCastOrActivateWith(e.p, reserved+life, e.worldBars()) {
 		return 0, game.ParsedCost{}, false
 	}
 	if !e.canPayExcluding(reduced, first.x, spend, first.autoTapExclusions(first.alt)) {

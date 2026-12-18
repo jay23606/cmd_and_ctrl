@@ -1,6 +1,7 @@
 package game
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -514,32 +515,42 @@ func (g *Game) autoTapWishedLocked(
 	return plan, ok
 }
 
-// autoTapWishedDearLocked is autoTapWishedLocked that also reports
-// whether the plan spends a dear source (dearSource: a Treasure, a card in
-// hand, life, energy, a once-a-turn ability), for #6779's costed retry.
+// planSpends is what an ordinary plan spends besides a plain tap, for
+// the costed retries of autoTapTopUpMemoLocked.
+type planSpends struct {
+	// dear: a dear source (dearSource: a Treasure, a card in hand, life,
+	// energy, a once-a-turn ability), for #6779's retry.
+	dear bool
+	// keep: a source with a Keep rank (#6690: a utility land or rock, a
+	// mana creature), for #6834's retry.
+	keep bool
+}
+
+// autoTapWishedDearLocked is autoTapWishedLocked that also reports what
+// the plan spends besides plain taps (planSpends).
 func (g *Game) autoTapWishedDearLocked(
 	controller uuid.UUID,
 	cost ParsedCost,
 	xValue int,
 	excluded map[uuid.UUID]bool,
 	wish *autoTapWish,
-) (tapPlan, bool, bool) {
+) (tapPlan, bool, planSpends) {
 	// solveColored books one requirement per step of AutoTapBudget, so
 	// a cost with that many requirements has no plan. Said before a
 	// folded run is written out for it, one requirement at a time
 	// (#3909), so an X-sized run costs nothing to refuse.
 	if cost.requiredCount() >= AutoTapBudget {
-		return nil, false, false
+		return nil, false, planSpends{}
 	}
 	cost = cost.unfolded()
 	sources := gatherWishedSources(g, controller, excluded, wish)
 	if len(sources) == 0 && (len(cost.Required) > 0 || cost.GenericWithX(xValue) > 0) {
-		return nil, false, false
+		return nil, false, planSpends{}
 	}
 	// #6780: a cost the board cannot pay at all is refused before the
 	// search, which would otherwise spend its whole budget learning it.
 	if planCannotExist(sources, cost, xValue, true) {
-		return nil, false, false
+		return nil, false, planSpends{}
 	}
 	// #6690: the gather order, kept for the fallback below only when a
 	// candidate carries a Keep rank (a board with a mana creature or a
@@ -557,7 +568,7 @@ func (g *Game) autoTapWishedDearLocked(
 	// requirements that need them most.
 	sortTapSources(sources)
 	if plan, ok := g.solveTapPlanLocked(controller, sources, cost, xValue, wish); ok || unkept == nil {
-		return plan, ok, spendsDear(plan, sources)
+		return plan, ok, spendsOf(plan, sources)
 	}
 	// #6690: the Keep order found nothing, so try the order the planner
 	// used before it. The candidates are the same, so this can only
@@ -566,7 +577,9 @@ func (g *Game) autoTapWishedDearLocked(
 	withoutKeep(unkept)
 	sortTapSources(unkept)
 	plan, ok := g.solveTapPlanLocked(controller, unkept, cost, xValue, wish)
-	return plan, ok, spendsDear(plan, unkept)
+	// `sources` still carries the Keep ranks withoutKeep cleared from
+	// `unkept`; the candidates are the same.
+	return plan, ok, spendsOf(plan, sources)
 }
 
 // dearSource reports whether paying with the candidate spends more than
@@ -577,16 +590,20 @@ func dearSource(s tapSource) bool {
 	return s.lastResort() || s.LeavesHand || s.FreeOncePerTurn || s.Energy > 0 || s.Pain > 0 || s.Table
 }
 
-// spendsDear reports whether an entry of `plan` books a dear candidate.
-func spendsDear(plan tapPlan, sources []tapSource) bool {
+// spendsOf reports what the entries of `plan` book besides plain taps:
+// a dear candidate, a candidate with a Keep rank.
+func spendsOf(plan tapPlan, sources []tapSource) planSpends {
+	var out planSpends
 	for _, e := range plan {
 		for i := range sources {
-			if sources[i].CardID == e.CardID && sources[i].Ref == e.Ref && dearSource(sources[i]) {
-				return true
+			if sources[i].CardID != e.CardID || sources[i].Ref != e.Ref {
+				continue
 			}
+			out.dear = out.dear || dearSource(sources[i])
+			out.keep = out.keep || sources[i].Keep != keepPlain
 		}
 	}
-	return false
+	return out
 }
 
 // solveTapPlanLocked is autoTapWishedLocked's solve over sources already
@@ -648,7 +665,23 @@ func (g *Game) solveTapPlanLocked(
 		copy(used, usedBefore)
 		plan, pain = plan[:planBefore], painBefore
 		if !recruitGeneric(sources, used, consumed, &plan, need+deferred, &pain, true, newColorSpread(wish, cost, sources, used), handNeedsFor(g, controller, wish.paidCard())) {
-			return nil, false
+			// #6833: the coloured pass may have booked a permanent's
+			// smaller candidate, which the recruit cannot swap (the
+			// permanent is in the plan, #779). Move each such booking
+			// onto a fuller sibling and recruit once more.
+			copy(used, usedBefore)
+			plan, pain = plan[:planBefore], painBefore
+			if !swapBookedForFullerSiblings(sources, used, consumed, booked, plan, &pain) {
+				return nil, false
+			}
+			usedSwapped, painSwapped := append([]bool(nil), used...), pain
+			if !recruitGeneric(sources, used, consumed, &plan, need+deferred, &pain, false, newColorSpread(wish, cost, sources, used), handNeedsFor(g, controller, wish.paidCard())) {
+				copy(used, usedSwapped)
+				plan, pain = plan[:planBefore], painSwapped
+				if !recruitGeneric(sources, used, consumed, &plan, need+deferred, &pain, true, newColorSpread(wish, cost, sources, used), handNeedsFor(g, controller, wish.paidCard())) {
+					return nil, false
+				}
+			}
 		}
 	}
 	stampTriggerColors(plan, sources, used, booked)
@@ -765,6 +798,12 @@ func sortTapSources(sources []tapSource) {
 		}
 		if sources[i].Pain != sources[j].Pain {
 			return sources[i].Pain < sources[j].Pain
+		}
+		// #6856: a permanent the cast sacrifices, before every other
+		// source that costs only its tap. Below the cost tiers, so a
+		// doomed painland's coloured half still costs its point of life.
+		if sources[i].Doomed != sources[j].Doomed {
+			return sources[i].Doomed
 		}
 		if sources[i].Frozen != sources[j].Frozen {
 			return !sources[i].Frozen
@@ -1070,6 +1109,13 @@ type tapSource struct {
 	// Never set on a source that is not a permanent.
 	Keep int8
 
+	// Doomed marks a candidate whose permanent this cast's own cost
+	// sacrifices (#6856): it is named FALSE in the exclusions (ADR 0135
+	// §4), so its mana abilities that do not sacrifice it are still
+	// candidates. Tapping it costs nothing, since it leaves the
+	// battlefield as the cost is paid; see autotap_doomed.go.
+	Doomed bool
+
 	// PinnedSlots fixes the colour of each of the source's own slots
 	// for a candidate the planner expanded per pick (ADR 0074 amendment,
 	// item 4): a source with two or more picks whose trigger mana
@@ -1133,11 +1179,14 @@ func gatherWishedSources(g *Game, controller uuid.UUID, excluded map[uuid.UUID]b
 func gatherSources(g *Game, controller uuid.UUID, excluded map[uuid.UUID]bool, wish *autoTapWish, costed bool) []tapSource {
 	// #6736: a pass that prices many payments gathers each seat once.
 	if m := wish.memoFor(g); m != nil {
-		return m.gather(g, controller, excluded, wish, costed)
+		out := m.gather(g, controller, excluded, wish, costed)
+		stampDoomed(out, excluded)
+		return out
 	}
 	out := gatherSourcesRaw(g, controller, excluded, wish, costed)
 	stampHandDemand(g, controller, wish.paidCard(), out)
 	wish.stampReads(out)
+	stampDoomed(out, excluded)
 	return out
 }
 
@@ -1158,6 +1207,7 @@ func gatherSourcesRaw(g *Game, controller uuid.UUID, excluded map[uuid.UUID]bool
 	}
 	var out []tapSource
 	restrictions := g.activeUntapStepRestrictionsLocked()
+	var bars *WorldCostBars
 	p := g.playerByIDLocked(controller)
 	identity := commanderIdentityFor(g, p)
 	// #1222: does anything on this board replace a mana production?
@@ -1265,8 +1315,15 @@ func gatherSourcesRaw(g *Game, controller uuid.UUID, excluded map[uuid.UUID]bool
 			}
 			// #3275: nor is one that can't be sacrificed, for an ability
 			// that sacrifices it (the executor's validator refuses it).
-			if picked.SacrificeCost && g.sacrificeCostBarredLocked(&c) {
-				continue
+			// #6753: the world rules are asked once per gather.
+			if picked.SacrificeCost {
+				if bars == nil {
+					b := g.worldCostBarsLocked()
+					bars = &b
+				}
+				if g.sacrificeCostBarredWithLocked(&c, *bars) {
+					continue
+				}
 			}
 			// #540: CR 302.6. A mana creature that entered this turn
 			// cannot pay a {T} cost, and the auto-tapper is not a way
@@ -2782,6 +2839,102 @@ func recruitGeneric(
 	return true
 }
 
+// swapBookedForFullerSiblings moves the coloured pass's bookings off a
+// permanent's candidate and onto a sibling of the same permanent, in the
+// same generic group, that makes every booked colour in more slots
+// (#6833). A permanent taps once, so once the coloured pass has booked
+// one candidate the generic recruit cannot reach its others (#779):
+// Fanatic of Rhonas booked as {G} for a {G} strands the {G}{G}{G}{G}
+// that would have paid the {1} beside it, and a land's lone {R/G}
+// strands the [R,R] that trigger mana pins (ADR 0074 amendment, item 4).
+// The swapped-in sibling's extra slots are free for the recruit.
+//
+// A booking of one of the candidate's own slots moves only to an own
+// slot of the sibling, so an {S} or {L} paid by the source's kinds
+// (slotKinds) is never moved onto trigger mana. `plan` is rewritten in
+// place. Reports whether anything moved: the caller recruits again only
+// then.
+func swapBookedForFullerSiblings(sources []tapSource, used []bool, consumed [][]bool, booked [][]string, plan tapPlan, pain *spendBudget) bool {
+	moved := false
+	for i := range sources {
+		if !used[i] {
+			continue
+		}
+		best, bestSlots, bestMap := -1, len(sources[i].Slots), []int(nil)
+		for j := range sources {
+			if j == i || used[j] || sources[j].CardID != sources[i].CardID || len(sources[j].Slots) <= bestSlots ||
+				!sameGenericGroup(sources[i], sources[j]) {
+				continue
+			}
+			if m, ok := mapBookings(sources[i], consumed[i], booked[i], sources[j]); ok {
+				best, bestSlots, bestMap = j, len(sources[j].Slots), m
+			}
+		}
+		if best < 0 {
+			continue
+		}
+		pain.refund(sources[i])
+		if !pain.covers(sources[best]) {
+			pain.spend(sources[i])
+			continue
+		}
+		pain.spend(sources[best])
+		for k, to := range bestMap {
+			if to < 0 {
+				continue
+			}
+			consumed[best][to], booked[best][to] = true, booked[i][k]
+			consumed[i][k], booked[i][k] = false, ""
+		}
+		used[i], used[best] = false, true
+		for p := range plan {
+			if plan[p].CardID == sources[i].CardID && plan[p].Ref == sources[i].Ref {
+				plan[p] = sources[best].plannedEntry()
+				break
+			}
+		}
+		moved = true
+	}
+	return moved
+}
+
+// mapBookings places each booked slot of `from` on a distinct slot of
+// `to` that makes the colour it was booked for: out[k] is the slot of
+// `to` for slot k of `from`, -1 for a slot nothing booked. An own slot
+// goes to an own slot (see swapBookedForFullerSiblings). Small
+// backtracking: a candidate has a handful of slots.
+func mapBookings(from tapSource, consumed []bool, booked []string, to tapSource) ([]int, bool) {
+	out := make([]int, len(from.Slots))
+	taken := make([]bool, len(to.Slots))
+	var place func(k int) bool
+	place = func(k int) bool {
+		if k == len(from.Slots) {
+			return true
+		}
+		out[k] = -1
+		if !consumed[k] {
+			return place(k + 1)
+		}
+		c := booked[k]
+		if c == "" {
+			return false
+		}
+		own := k < from.ownSlots()
+		for t := range to.Slots {
+			if taken[t] || (own && t >= to.ownSlots()) || !slices.Contains(to.Slots[t].Options, c) {
+				continue
+			}
+			taken[t], out[k] = true, t
+			if place(k + 1) {
+				return true
+			}
+			taken[t], out[k] = false, -1
+		}
+		return false
+	}
+	return out, place(0)
+}
+
 // fullerSibling is the candidate of the picked permanent that pays the
 // most of the `deficit` (#6778). A permanent taps once, so its other
 // candidates are out of the plan once one is in it, and a smaller one
@@ -2828,7 +2981,8 @@ func sameGenericGroup(a, b tapSource) bool {
 		a.RiderRank == b.RiderRank &&
 		a.ReadsColor == b.ReadsColor &&
 		a.HandDemand == b.HandDemand &&
-		a.Keep == b.Keep
+		a.Keep == b.Keep &&
+		a.Doomed == b.Doomed
 }
 
 // handNeed is one card in the controller's hand or command zone, as the
@@ -3094,6 +3248,7 @@ func orderUnusedByGenericPreference(sources []tapSource, used []bool) []int {
 		restricted bool // #3874: restricted mana this cast may spend
 		demand     int  // #3604: distinct colours the hand still wants
 		keep       int8 // #6690: a utility source or a mana creature
+		doomed     bool // #6856: the cast sacrifices its permanent
 		tier       int  // 0 = colorless-only, else how many colours (#2278)
 		slotCnt    int
 	}
@@ -3120,6 +3275,7 @@ func orderUnusedByGenericPreference(sources []tapSource, used []bool) []int {
 			restricted: s.Restricted,
 			demand:     s.HandDemand,
 			keep:       s.Keep,
+			doomed:     s.Doomed,
 			tier:       t,
 			slotCnt:    len(s.Slots),
 		})
@@ -3190,6 +3346,11 @@ func orderUnusedByGenericPreference(sources []tapSource, used []bool) []int {
 		}
 		if out[a].pain != out[b].pain {
 			return out[a].pain < out[b].pain
+		}
+		// #6856: the permanent the cast sacrifices, as in the coloured
+		// comparator: above the frozen tier, the hand's demand and Keep.
+		if out[a].doomed != out[b].doomed {
+			return out[a].doomed
 		}
 		if out[a].frozen != out[b].frozen {
 			return !out[a].frozen

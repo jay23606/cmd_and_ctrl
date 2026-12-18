@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/cards/effects/effectstest"
 	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/game"
 	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/legal"
 	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/protocol"
@@ -46,6 +47,12 @@ import (
 //	go test ./internal/legal/ -run TestSmartPassAgreement -update
 
 const smartPassFixturePath = "testdata/smart_pass_agreement.json"
+
+// Oracle IDs of the #6860 frames' cards.
+const (
+	oracleFaerieMastermindSP = "a984db23-40ea-428d-829f-e944267280f8"
+	oracleRaiseTheAlarmSP    = "5b2364d7-a811-4595-a1b4-224c70555ffa"
+)
 
 // smartPassMove is one source and kind of a frame's cast, activation and
 // mana moves, and the answers_now every one of them carries: true,
@@ -220,6 +227,29 @@ func buildSmartPassFrames(t *testing.T) []smartPassFrame {
 			"the same combat in the regular combat damage step: damage is dealt before anyone gets priority",
 			declared{row: {verdict(false), "the regular combat damage step matches nothing (CR 117.5, 704.5g)"}},
 			false, "nothing the seat holds matches"))
+	}
+	// #6860: an opponent's empty end step is where a flash creature or an
+	// instant-speed token maker is cast (ADR 0009's amendment of
+	// 2026-12-18). Its makes_blocker cast matches there.
+	for _, c := range []struct {
+		name, frame string
+		card        game.Card
+		land        string
+	}{
+		{"Faerie Mastermind", "opponent_end_step_flash_creature", game.Card{Name: "Faerie Mastermind", TypeLine: "Creature — Faerie Rogue",
+			ManaCost: "{1}{U}", Power: 2, Toughness: 1, OracleID: oracleFaerieMastermindSP}, "Island"},
+		{"Raise the Alarm", "opponent_end_step_instant_token_maker", game.Card{Name: "Raise the Alarm", TypeLine: "Instant",
+			ManaCost: "{1}{W}", OracleID: oracleRaiseTheAlarmSP}, "Plains"},
+	} {
+		s := newSmall("krakenhavoc")
+		lands(s.g, s.seat, c.land, c.land, 2)
+		id := handCard(s.seat, c.card)
+		advanceTo(t, s.g, game.StepEnd)
+		givePriority(s.g, s.seat)
+		out = append(out, frameOf(t, s.g, s.seat, c.frame,
+			"an opponent's end step, the stack empty; the seat holds "+c.name+" and two lands",
+			declared{id: {verdict(true), c.name + " declares makes_blocker, which an opponent's empty end step matches for a cast (#6860)"}},
+			true, "a matched answer at an opponent's end step holds (rule 7)"))
 	}
 	{
 		s := newSmall("krakenhavoc")
@@ -428,6 +458,37 @@ func buildSmartPassFrames(t *testing.T) []smartPassFrame {
 		}
 		givePriority(s.g, s.seat)
 		out = append(out, frameOf(t, s.g, s.seat, name, note, d, stop, why))
+	}
+	// #6859: a revealed miracle whose trigger has resolved, in its
+	// owner's own draw step with the stack empty. The cast is offered
+	// for {W} under the grant, and the holder's next pass ends the grant
+	// (closeMiracleWindowLocked), so smart auto-pass holds until the
+	// holder casts it or passes by hand.
+	{
+		g := effectstest.NewCatalogGame(t)
+		me := g.Seats[1]
+		term := effectstest.DrawMiracleInOwnDrawStep(t, g, 1, "Terminus", "Sorcery", "{4}{W}{W}", effectstest.TerminusOracle)
+		lands(g, me, "Plains", "Plains", 1)
+		effectstest.RevealAndResolve(t, g, me)
+		givePriority(g, me)
+		out = append(out, frameOf(t, g, me, "revealed_miracle_own_draw_step",
+			"the seat's own draw step, stack empty, after its revealed Terminus's miracle trigger resolved; the seat holds a Plains",
+			declared{term: {nil, "Terminus's miracle cast declares a sweep: classed as before"}},
+			true, "a cast under a live miracle grant holds: the holder's next pass would end the grant (#6859)"))
+	}
+	// #6965: an opponent's empty end step is where a draw instant is
+	// cast. Intellectual Offering declares combat_grant, which matches no
+	// combat there, but its cast draws three, so it matches.
+	{
+		s := newSmall("krakenhavoc")
+		lands(s.g, s.seat, "Island", "Island", 5)
+		id := handCard(s.seat, game.Card{Name: "Intellectual Offering", TypeLine: "Instant", ManaCost: "{4}{U}", OracleID: oracleIntellectualOfferingSP})
+		advanceTo(t, s.g, game.StepEnd)
+		givePriority(s.g, s.seat)
+		out = append(out, frameOf(t, s.g, s.seat, "opponent_end_step_draw_instant",
+			"an opponent's end step, the stack empty; the seat holds Intellectual Offering and five Islands",
+			declared{id: {verdict(true), "Intellectual Offering draws three, which an opponent's empty end step matches for a cast whatever else it declares (#6965)"}},
+			true, "a matched answer at an opponent's end step holds (rule 7)"))
 	}
 	return out
 }

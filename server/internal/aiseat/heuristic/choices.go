@@ -193,13 +193,19 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 			return v, why
 		}
 		// ADR 0146: a ballot (vote.go).
-		if v, why, ok := st.voteValue(ch, cp.OptionIndex); ok {
+		if v, why, ok := st.voteValue(p.cfg, ch, cp.OptionIndex); ok {
 			return v, why
 		}
 		// #2854: options that cost mana (costed_options.go). An option
 		// pick with none keeps the enumerator's first answer.
 		if v, why, ok := costedOptionValue(ch, cp.OptionIndex); ok {
 			return v, why
+		}
+		// #6901: a Food or a Treasure (food_treasure.go).
+		if p.cfg.FoodByLife {
+			if v, why, ok := st.foodTreasureValue(ch, cp.OptionIndex); ok {
+				return v, why
+			}
 		}
 		// #3140: a villainous choice (villainous_choice.go).
 		if v, why, ok := st.villainousValue(ch, cp.OptionIndex); ok {
@@ -226,6 +232,13 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 	case choiceTurnSkipOrder:
 		return turnSkipOrderValue(ch, cp.Apply)
 	case choiceDamageAssignment:
+		// #6901: the division that kills the blocker worth the most
+		// (damage_kills.go).
+		if p.cfg.DamageByKills {
+			if v, ok := st.damageKillsValue(p.cfg, ch, m.Params); ok {
+				return v, "damage assignment: kill the most"
+			}
+		}
 		// The enumerator offers the canonical most-kills split first and
 		// the other divisions after it (#3620). Equal values go to the
 		// lowest index, so the bot keeps answering with the canonical one.
@@ -258,6 +271,13 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		purpose := ""
 		if ch != nil {
 			purpose = ch.ColorPurpose
+		}
+		if purpose == colorForProtection {
+			// #6723: the colour that makes the attack lethal
+			// (protection_evasion.go).
+			if v := p.protectionKillColor(st, cp.Color); v > 0 {
+				return v, "protect from " + cp.Color + " for the kill"
+			}
 		}
 		return st.colorChoiceValue(p.cfg, purpose, cp.Color)
 
@@ -327,13 +347,26 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		// up the least valuable instead of the first listed, and a legal
 		// permanent of an opponent's, if there is one, still comes first.
 		if ch != nil && ch.PickTarget != nil && ch.PickTarget.Harmful {
+			// #6699: -1/-1 counters cost what they take (shrink_picks.go).
+			if v, ok := p.shrinkPickValue(st, ch, targets); ok {
+				return v, "pick the creature the counters cost least"
+			}
 			return st.opponentsChoiceValue(p.cfg, st.me, targets), "pick the permanent to lose"
+		}
+		// #6896: an opposing permanent whose ward the bot cannot pay
+		// counters the ability, so its pick is no pick (ward_targets.go).
+		if p.cfg.PriceUnpaidWard {
+			targets = st.dropUnpaidWard(targets)
+			// A suspect or goad by the whole body it turns away.
+			if ch != nil && ch.PickTarget != nil && !ch.PickTarget.Beneficial && goadsPick(st.ownPickText(ch)) {
+				return st.goadTargetsValue(p.cfg, targets), "pick target: goad the biggest body"
+			}
 		}
 		// #6572: the clause helps what it picks (Bristly Bill's +1/+1
 		// counter), so it goes to the bot's own permanent
 		// (beneficial_pick.go).
 		if p.cfg.PriceBeneficialPicks && ch != nil && ch.PickTarget != nil && ch.PickTarget.Beneficial {
-			return st.beneficialPickValue(p.cfg, targets, p.beneficialRepeats(st, ch.Source)), "pick target: give it to our own"
+			return st.beneficialPickValueText(p.cfg, targets, p.beneficialRepeats(st, ch.Source), st.ownPickText(ch), p.cfg.PriceOwnPickGain), "pick target: give it to our own"
 		}
 		// #6699: a destroy does nothing to an indestructible permanent
 		// (destroy_targets.go).
@@ -349,6 +382,17 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 			}
 			targets = rest
 		}
+		// #6968: a tap is worth what it stops (tap_targets.go).
+		if p.cfg.PriceTapPicks && st.pickTapsOnly(ch) {
+			rest, picks := st.splitTapPicks(targets)
+			return st.targetsValue(p.cfg, rest) + p.tapPicksValue(st, picks), "pick target: what the tap stops"
+		}
+		// #6763: a fight, an undeclared ping, Terastodon, Druid Class
+		// and Bojuka Bog, by what the label says happens to the pick
+		// (target_outcomes.go).
+		if v, why, ok := p.targetOutcomeValue(st, ch, targets); ok {
+			return v, why
+		}
 		// #6610: a drain trigger's target player is the opponent
 		// closest to dead (death_drain.go).
 		if v, ok := st.drainTargetValue(p.cfg, ch, targets); ok {
@@ -363,6 +407,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		// to the pick (trigger_targets.go).
 		if v, ok := p.triggerTargetValue(st, ch, targets); ok {
 			return v, "pick target: what the trigger does to it"
+		}
+		// #6895: a pick among its own creatures goes where the effect
+		// adds the most (own_pick_gain.go).
+		if v, ok := p.ownPickValue(st, ch, targets); ok {
+			return v, "pick target: where it adds the most"
 		}
 		return st.targetsValue(p.cfg, targets), "pick target"
 
@@ -493,7 +542,13 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		var v float64
 		if len(cp.TopOrder) > 0 {
 			if c := lookup(cp.TopOrder[0]); c != nil && c.Owner == st.me {
-				v += 0.1 * st.cardValue(p.cfg, c)
+				if p.cfg.PriceFreeChoiceValue {
+					// #6764: priced as the next draw, as a scry's top
+					// card is (free_value.go).
+					v += 0.1 * st.drawValue(p.cfg, c)
+				} else {
+					v += 0.1 * st.cardValue(p.cfg, c)
+				}
 			}
 		}
 		for _, id := range cp.Bottom {
@@ -723,6 +778,14 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		// costs life is priced no better than any other life cost the
 		// heuristic sees today (#507's flat-ActivateBase note), but
 		// either answer clears the prompt, so the seat cannot stall.
+		// #6764: explore keeps a card worth drawing (free_value.go).
+		if v, ok := p.exploreBinValue(st, ch, cp.Apply != nil && *cp.Apply); ok {
+			return v, "explore: bin only what we would not draw"
+		}
+		// #6920: Rhystic Study's "draw a card?" (may_draw.go).
+		if v, why, ok := p.mayDrawAnswer(st, ch, cp.Apply != nil && *cp.Apply); ok {
+			return v, why
+		}
 		if cp.Apply != nil && *cp.Apply {
 			if ch != nil && ch.DeclineEndsLoop {
 				// #2040: accepting would continue a loop the table is
@@ -740,6 +803,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 				c, refuse := p.costValue(st, nil, *m.Cost)
 				if refuse {
 					return suicideValue, "confirm: would pay its last life"
+				}
+				// #6713 (life_buys.go): a card kept past the hand size
+				// is discarded at cleanup.
+				if kv, ok := p.lifeBuysKeep(st, ch, *m.Cost, c); ok {
+					return kv, "confirm: keep a card the hand has no room for"
 				}
 				return 1 + c, "confirm: take the offer"
 			}
@@ -783,6 +851,14 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		return st.copyTargetValue(cp.CardIDs, lookup)
 
 	case choiceTriggerPrompt, choicePayUnless:
+		// A "you may" the bot has said yes to optionalLoopCap times this
+		// turn is a loop it has to stop itself (optional_loop.go).
+		if kind == choiceTriggerPrompt && p.optionalLoopSpent(st, ch) {
+			if cp.Apply != nil && *cp.Apply {
+				return 0.25, "may: stop the loop, yes said too often this turn"
+			}
+			return 1, "may: decline, stop the loop"
+		}
 		// ADR 0197 §10 (#2731): a "you may" whose own ability says the
 		// "yes" would not help on this board (Arni Brokenbrow's set
 		// would not raise its base power) is declined.
@@ -796,6 +872,13 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		// for a spell — Perplexing Chimera — is taken only when the
 		// spell is worth the creature: mana value 5 or more, or a
 		// permanent spell, which the bot keeps as a permanent.
+		// #6920: a "you may draw" under an opponent's draw punisher or
+		// on a short library (may_draw.go).
+		if kind == choiceTriggerPrompt {
+			if v, why, ok := p.mayDrawAnswer(st, ch, cp.Apply != nil && *cp.Apply); ok {
+				return v, why
+			}
+		}
 		if kind == choiceTriggerPrompt && ch.TradeFor != "" {
 			if !st.tradeIsWorthIt(ch.TradeFor) {
 				if cp.Apply != nil && *cp.Apply {
@@ -860,6 +943,14 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 				return 1, why
 			}
 			if decline, why, ok := p.taxAgainstPlan(st, ch); ok {
+				yes := cp.Apply != nil && *cp.Apply
+				if yes == decline {
+					return 0.25, why
+				}
+				return 1, why
+			}
+			// #6713: Mystic Remora's {4} for one card of an opponent's.
+			if decline, why, ok := p.cardTax(st, ch); ok {
 				yes := cp.Apply != nil && *cp.Apply
 				if yes == decline {
 					return 0.25, why
@@ -938,6 +1029,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 			// (a ward {B} under K'rrik, a printed {B/P}) is the Phyrexian
 			// life a cast spends. It takes the cast's floor: declined
 			// below it, and below the all-mana payment above it.
+			// #6713: Ripples of Undeath's "pay {1} and 3 life", whose
+			// life half rides only the question, takes the same floor.
+			if n := p.promptLifeCost(ch); kind == choicePayUnless && n > 0 && st.myLife()-n < phyrexianLifeFloor {
+				return phyrexianLifeDeclined, "the life would take it below the floor"
+			}
 			if kind == choicePayUnless && m.Cost != nil && m.Cost.PhyrexianLife > 0 {
 				if st.myLife()-m.Cost.Life < phyrexianLifeFloor {
 					return phyrexianLifeDeclined, "Phyrexian life would take it below the floor"
@@ -990,6 +1086,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		return 0.5, "commander: leave it"
 
 	case choiceOwnPermanents:
+		// #6764: "you may put two +1/+1 counters on a creature you
+		// control" (free_value.go).
+		if v, ok := p.counterGiftValue(st, ch, cp.CardIDs); ok {
+			return v, "counters on our own creature"
+		}
 		// #2680: a karoo's return, Lotus Field's sacrifice — give up
 		// the permanent worth least (puts.go).
 		if v, ok := p.ownPermanentsValue(st, ch, cp.CardIDs); ok {
@@ -1401,7 +1502,7 @@ func (st *state) colorChoiceValue(cfg Config, purpose, color string) (float64, s
 		// Mother of Runes, Story Circle: the colour is what is being
 		// defended AGAINST, so it is the colour of the biggest thing
 		// pointed this way.
-		return st.biggestThreatOfColor(cfg, color), "protect from " + color
+		return max(st.biggestThreatOfColor(cfg, color), st.combatGrantThreat(cfg, color)), "protect from " + color
 
 	case colorForBenefit:
 		// Heraldic Banner's anthem, and Selective Obliteration's "each

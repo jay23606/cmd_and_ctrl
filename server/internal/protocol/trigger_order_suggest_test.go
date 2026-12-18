@@ -315,3 +315,346 @@ func TestSuggestTriggerOrderRoundTenJudgedBatches(t *testing.T) {
 		})
 	}
 }
+
+// #6864: the round-12 audit's put-onto-the-battlefield, put-from-hand and
+// reveal-to-hand batches, read from their labels and printed clauses.
+// Kodama of the East Tree puts a permanent card onto the battlefield, so
+// it resolves before End-Raze Forerunners pumps the team (seed 21506,
+// turn 7). Alandra's Drake is made before her "Alandra and Drakes you
+// control each get +X/+X" (seed 21627, turn 13), the two triggers from
+// one source read as two. Garruk's Uprising's draw resolves before
+// Ghalta puts creature cards from the hand (seed 21324, turn 12), and a
+// surveil before Twilight Prophet's reveal-to-hand (seed 21710, turn 18).
+func TestSuggestTriggerOrderRoundTwelvePutAndRevealBatches(t *testing.T) {
+	kodama := [2]string{"Kodama of the East Tree — you may put a permanent card with equal or lesser mana value from your hand onto the battlefield",
+		"Whenever another permanent you control enters, if it wasn't put onto the battlefield with this ability, you may put a permanent card with equal or lesser mana value from your hand onto the battlefield."}
+	endRaze := [2]string{"End-Raze Forerunners — other creatures you control get +2/+2 and gain vigilance and trample until end of turn",
+		"When this creature enters, other creatures you control get +2/+2 and gain vigilance and trample until end of turn."}
+	drake := [2]string{"Alandra — create a 2/2 blue Drake creature token with flying",
+		"Whenever you draw your second card each turn, create a 2/2 blue Drake creature token with flying."}
+	alandraPump := [2]string{"Alandra — Alandra and Drakes you control each get +X/+X until end of turn, where X is the number of cards in your hand",
+		"Whenever you draw your fifth card each turn, Alandra and Drakes you control each get +X/+X until end of turn, where X is the number of cards in your hand."}
+	ghalta := [2]string{"Ghalta, Stampede Tyrant — put any number of creature cards from your hand onto the battlefield",
+		"When Ghalta enters, put any number of creature cards from your hand onto the battlefield."}
+	uprising := [2]string{"Garruk's Uprising — draw a card",
+		"Whenever a creature you control with power 4 or greater enters, draw a card."}
+	prophet := [2]string{"Twilight Prophet — reveal the top card of your library and put it into your hand; each opponent loses X life and you gain X life",
+		"At the beginning of your upkeep, if you have the city's blessing, reveal the top card of your library and put it into your hand. Each opponent loses X life and you gain X life, where X is that card's mana value."}
+	visage := [2]string{"Case of the Shifting Visage — surveil 1", "At the beginning of your upkeep, surveil 1."}
+	tail := [2]string{"Unshakable Tail — surveil 1", "When this creature enters and at the beginning of your upkeep, surveil 1."}
+	for _, tc := range []struct {
+		name  string
+		batch [][2]string // in the order they would resolve unasked
+		first string
+	}{
+		{"Kodama before End-Raze Forerunners", [][2]string{endRaze, kodama}, kodama[0]},
+		{"Alandra's Drake before her pump", [][2]string{alandraPump, drake}, drake[0]},
+		{"Garruk's Uprising before Ghalta", [][2]string{ghalta, uprising}, uprising[0]},
+		{"surveil before Twilight Prophet", [][2]string{prophet, visage}, visage[0]},
+		{"two surveils before Twilight Prophet", [][2]string{prophet, visage, tail}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, _ := suggestFor(30, tc.batch...)
+			if tc.first != "" {
+				if tc.batch[got[0]][0] != tc.first {
+					t.Errorf("order %v: %q must resolve first", got, tc.first)
+				}
+				return
+			}
+			if tc.batch[got[len(got)-1]][0] != prophet[0] {
+				t.Errorf("order %v: Twilight Prophet's reveal must resolve after both surveils", got)
+			}
+		})
+	}
+}
+
+// #6864: what the new readings see, and what they leave alone. A put
+// from the hand is a maker of the permanent put and a reader of the hand;
+// a reveal to the hand is a draw; a land put from the library is
+// neither.
+func TestTriggerTraitsReadPutsAndReveals(t *testing.T) {
+	for _, tc := range []struct {
+		name, label, text string
+		check             func(TriggerTraits) bool
+	}{
+		{"a creature card from the hand", "Ghalta, Stampede Tyrant — put any number of creature cards from your hand onto the battlefield", "",
+			func(t TriggerTraits) bool { return t.MakesCreatures && t.LandFromHand && !t.Draws }},
+		{"a permanent card from the hand", "Kodama of the East Tree — you may put a permanent card with equal or lesser mana value from your hand onto the battlefield", "",
+			func(t TriggerTraits) bool { return t.MakesCreatures && t.LandFromHand }},
+		{"a reveal to the hand", "Twilight Prophet — reveal the top card of your library and put it into your hand; each opponent loses X life and you gain X life", "",
+			func(t TriggerTraits) bool { return t.Draws }},
+		{"a land from the library", "Knight of the White Orchid — search for a Plains", "When this creature enters, if an opponent controls more lands than you, you may search your library for a Plains card, put it onto the battlefield, then shuffle.",
+			func(t TriggerTraits) bool { return !t.MakesCreatures && !t.LandFromHand && !t.Draws }},
+		{"a team pump by type", "Alandra — Alandra and Drakes you control each get +X/+X until end of turn, where X is the number of cards in your hand", "",
+			func(t TriggerTraits) bool { return t.CountsBoard && t.CountsCreatures }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := TriggerTraitsOf(&StackItemView{Label: tc.label, AbilityText: tc.text}, nil); !tc.check(got) {
+				t.Errorf("traits = %+v", got)
+			}
+		})
+	}
+}
+
+// #6863: +1/+1 counters resolve before what proliferates them, doubles
+// them or counts the creatures that have one. Avenger of Zendikar's
+// counters before Evolution Sage's proliferate (seed 21825, turn 8: +7
+// counters); Scurry Oak's evolve before Armorcraft Judge's draw (seed
+// 21214, turn 9: +1 card); Earthbender Ascension's quest counter, with
+// its reflexive +1/+1 counter, before Mossborn Hydra doubles (seed 21403,
+// turn 12); and a plain counter before Kalonian Hydra doubles.
+func TestSuggestTriggerOrderPutsCountersBeforeWhatReadsThem(t *testing.T) {
+	avenger := [2]string{"Avenger of Zendikar — +1/+1 counter on each Plant (landfall)",
+		"Landfall — Whenever a land you control enters, you may put a +1/+1 counter on each Plant creature you control."}
+	sage := [2]string{"Evolution Sage — proliferate (landfall)",
+		"Landfall — Whenever a land you control enters, proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)"}
+	evolve := [2]string{"Evolve — Grizzly Bears entered", ""}
+	judge := [2]string{"Armorcraft Judge — draw a card for each creature you control with a +1/+1 counter",
+		"When this creature enters, draw a card for each creature you control with a +1/+1 counter on it."}
+	earthbender := [2]string{"Earthbender Ascension — put a quest counter on it",
+		"Landfall — Whenever a land you control enters, put a quest counter on this enchantment. When you do, if it has four or more quest counters on it, put a +1/+1 counter on target creature you control. It gains trample until end of turn."}
+	mossborn := [2]string{"Mossborn Hydra — double its +1/+1 counters (landfall)",
+		"Landfall — Whenever a land you control enters, double the number of +1/+1 counters on this creature."}
+	kalonian := [2]string{"Kalonian Hydra — double the +1/+1 counters on each creature you control",
+		"Whenever this creature attacks, double the number of +1/+1 counters on each creature you control."}
+	luminarch := [2]string{"Luminarch Aspirant — put a +1/+1 counter on target creature you control",
+		"At the beginning of combat on your turn, put a +1/+1 counter on target creature you control."}
+	for _, tc := range []struct {
+		name  string
+		batch [][2]string // in the order they would resolve unasked
+		first string
+	}{
+		{"Avenger before Evolution Sage", [][2]string{sage, avenger}, avenger[0]},
+		{"evolve before Armorcraft Judge", [][2]string{judge, evolve}, evolve[0]},
+		{"Earthbender Ascension before Mossborn Hydra", [][2]string{mossborn, earthbender}, earthbender[0]},
+		{"a counter before Kalonian Hydra", [][2]string{kalonian, luminarch}, luminarch[0]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, sorted := suggestFor(30, tc.batch...)
+			if tc.batch[got[0]][0] != tc.first {
+				t.Fatalf("order %v: %q must resolve first", got, tc.first)
+			}
+			if !sorted {
+				t.Fatal("a reordered batch is not reported as sorted")
+			}
+			ts := []TriggerTraits{
+				TriggerTraitsOf(&StackItemView{Label: tc.batch[got[0]][0], AbilityText: tc.batch[got[0]][1]}, nil),
+				TriggerTraitsOf(&StackItemView{Label: tc.batch[got[1]][0], AbilityText: tc.batch[got[1]][1]}, nil),
+			}
+			if why := TriggerOrderSuggestedWhy(ts, 30); !strings.Contains(why, "counters before what reads them") {
+				t.Errorf("why = %q", why)
+			}
+		})
+	}
+}
+
+// #6863: "with a +1/+1 counter" reads counters; it puts none.
+func TestTriggerTraitsACounterCountMakesNoCounter(t *testing.T) {
+	got := TriggerTraitsOf(&StackItemView{Label: "Armorcraft Judge — draw a card for each creature you control with a +1/+1 counter"}, nil)
+	if got.MakesCounters || !got.ReadsCounters {
+		t.Errorf("traits = %+v, want a counter reader that makes none", got)
+	}
+}
+
+// #6862: Ulalek, Fused Atrocity copies the other triggered abilities
+// still on the stack when it resolves, so it resolves first in a batch
+// with the ones it would copy: Vile Redeemer's Scions (seed 22002, turn
+// 15), Forsaken Monument's life (seed 22026, turn 8).
+func TestSuggestTriggerOrderResolvesACopyAllTriggerFirst(t *testing.T) {
+	ulalek := [2]string{"Ulalek, Fused Atrocity — you may pay {C}{C}; if you do, copy all spells you control, then copy all other activated and triggered abilities you control",
+		"Whenever you cast an Eldrazi spell, you may pay {C}{C}. If you do, copy all spells you control, then copy all other activated and triggered abilities you control. You may choose new targets for the copies. (Mana abilities can't be copied.)"}
+	redeemer := [2]string{"Vile Redeemer — you may pay {C}; if you do, create an Eldrazi Scion for each nontoken creature that died under your control this turn",
+		"When you cast this spell, you may pay {C}. If you do, create a 1/1 colorless Eldrazi Scion creature token for each nontoken creature that died under your control this turn."}
+	monument := [2]string{"Forsaken Monument — you gain 2 life", "Whenever you cast a colorless spell, you gain 2 life."}
+	for _, tc := range []struct {
+		name  string
+		batch [][2]string
+	}{
+		{"before Vile Redeemer", [][2]string{redeemer, ulalek}},
+		{"before Forsaken Monument", [][2]string{monument, ulalek}},
+		{"before both", [][2]string{monument, redeemer, ulalek}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, sorted := suggestFor(30, tc.batch...)
+			if tc.batch[got[0]][0] != ulalek[0] || !sorted {
+				t.Errorf("order %v (sorted %v): Ulalek's copy trigger must resolve first", got, sorted)
+			}
+		})
+	}
+	// Two copy triggers copy each other whichever goes first: no order.
+	if got, sorted := suggestFor(30, ulalek, ulalek); sorted {
+		t.Errorf("order %v: two copy-all triggers were reordered", got)
+	}
+}
+
+// #6962: a bounce land entering tapped under Amulet of Vigor. With the
+// untap first the land can be tapped for mana before its own return
+// resolves (and then be the land returned); with the return first the
+// untap finds it gone or does nothing for the mana. The passaudit run
+// kept the return first in all four such batches (seeds 20101 turn 2,
+// 20106 turn 15, 20107 turn 9, 20121 turn 8).
+func TestSuggestTriggerOrderUntapsBeforeABounceLandReturns(t *testing.T) {
+	amulet := [2]string{"Amulet of Vigor — untap it", "Whenever a permanent you control enters tapped, untap it."}
+	for _, karoo := range [][2]string{
+		{"Orzhov Basilica — return a land you control", "When this land enters, return a land you control to its owner's hand."},
+		{"Simic Growth Chamber — return a land you control", "When this land enters, return a land you control to its owner's hand."},
+	} {
+		got, sorted := suggestFor(40, karoo, amulet)
+		if !reflect.DeepEqual(got, []int{1, 0}) || !sorted {
+			t.Errorf("%s: order %v (sorted %v): Amulet of Vigor's untap must resolve before the return", karoo[0], got, sorted)
+		}
+		why := TriggerOrderSuggestedWhy([]TriggerTraits{traitsOf(amulet), traitsOf(karoo)}, 40)
+		if !strings.Contains(why, "untap before a land returns to hand") {
+			t.Errorf("%s: why %q does not name the untap rule", karoo[0], why)
+		}
+	}
+	// Junk Winder taps an opponent's permanent: "doesn't untap" is no untap.
+	winder := traitsOf([2]string{"Junk Winder — tap target nonland permanent an opponent controls; it doesn't untap during its controller's next untap step",
+		"Whenever a token you control enters, tap target nonland permanent an opponent controls. It doesn't untap during its controller's next untap step."})
+	if winder.Untaps {
+		t.Error("Junk Winder's tap read as an untap")
+	}
+	// An untap and a scry land: no rule moves either.
+	if got, sorted := suggestFor(40, [2]string{"Temple of Mystery — scry 1", "When this land enters, scry 1."}, amulet); sorted {
+		t.Errorf("Temple of Mystery and Amulet of Vigor reordered to %v", got)
+	}
+}
+
+func traitsOf(tr [2]string) TriggerTraits {
+	return TriggerTraitsOf(&StackItemView{Label: tr[0], AbilityText: tr[1]}, nil)
+}
+
+// #6963: Trail of Mystery's +2/+2 and Temur War Shaman's fight trigger
+// together when a creature is turned face up. The fight resolving first
+// is fought by the unpumped creature; the passaudit run kept that order
+// in both such batches (seed 20400, turns 7 and 9).
+func TestSuggestTriggerOrderPumpsBeforeAFight(t *testing.T) {
+	shaman := [2]string{"Temur War Shaman — have it fight target creature you don't control",
+		"Whenever a permanent you control is turned face up, if it's a creature, you may have it fight target creature you don't control."}
+	trail := [2]string{"Trail of Mystery — it gets +2/+2 until end of turn",
+		"Whenever a permanent you control is turned face up, if it's a creature, it gets +2/+2 until end of turn."}
+	got, sorted := suggestFor(33, shaman, trail)
+	if !reflect.DeepEqual(got, []int{1, 0}) || !sorted {
+		t.Fatalf("order %v (sorted %v): Trail of Mystery's pump must resolve before the fight", got, sorted)
+	}
+	if why := TriggerOrderSuggestedWhy([]TriggerTraits{traitsOf(trail), traitsOf(shaman)}, 33); !strings.Contains(why, "pumps before what reads power") {
+		t.Errorf("why %q does not name the pump rule", why)
+	}
+	// An evolve counter goes before a fight too ("counters before what
+	// reads power"), and a pump that reads power itself is not moved.
+	evolve := [2]string{"Evolve — Apex Altisaur entered", ""}
+	altisaur := [2]string{"Apex Altisaur — it fights up to one target creature you don't control",
+		"When this creature enters, it fights up to one target creature you don't control."}
+	if got, _ := suggestFor(40, altisaur, evolve); !reflect.DeepEqual(got, []int{1, 0}) {
+		t.Errorf("order %v: the evolve counter must resolve before the fight", got)
+	}
+	altar := traitsOf([2]string{"Altar of the Goyf — the lone attacker gets +X/+X until end of turn, where X is the number of card types among cards in all graveyards",
+		"Whenever a creature you control attacks alone, it gets +X/+X until end of turn, where X is the number of card types among cards in all graveyards."})
+	if !altar.Pumps || altar.ReadsPower {
+		t.Errorf("Altar of the Goyf read as %+v: a pump that reads no power", altar)
+	}
+}
+
+// #6964: what only adds to a graveyard resolves before what counts it,
+// and Mimic Vat's optional imprint before a dying card's own move to the
+// bottom of its library. The labels are the engine's own stack labels.
+// A surveil is not moved ahead of Cemetery Tampering: surveilling first
+// can bring the graveyard to twenty, but the cards it keeps on top are
+// what the mill then takes, so neither order is always better.
+func TestSuggestTriggerOrderFeedsTheGraveyardBeforeItIsCounted(t *testing.T) {
+	annihilator := [2]string{"Annihilator 2 — defending player sacrifices 2 permanents", ""}
+	altar := [2]string{"Altar of the Goyf — the lone attacker gets +X/+X until end of turn, where X is the number of card types among cards in all graveyards",
+		"Whenever a creature you control attacks alone, it gets +X/+X until end of turn, where X is the number of card types among cards in all graveyards."}
+	vat := [2]string{"Mimic Vat — exile that card; if you do, return each other card exiled with this artifact to its owner's graveyard",
+		"Imprint — Whenever a nontoken creature dies, you may exile that card. If you do, return each other card exiled with this artifact to its owner's graveyard."}
+	rider := [2]string{"Murderous Rider — put it on the bottom of its owner's library",
+		"When this creature dies, put it on the bottom of its owner's library."}
+	tampering := [2]string{"Cemetery Tampering — you may mill three cards; then if there are twenty or more cards in your graveyard, you may play the exiled card",
+		"At the beginning of your upkeep, you may mill three cards. Then if there are twenty or more cards in your graveyard, you may play the exiled card without paying its mana cost."}
+	surveil := [2]string{"Aminatou, Veil Piercer — surveil 2", "At the beginning of your upkeep, surveil 2."}
+	mill := [2]string{"Sidisi, Brood Tyrant — mill three cards", "Whenever Sidisi enters or attacks, mill three cards."}
+	for _, tc := range []struct {
+		name   string
+		batch  [][2]string // in the order they would resolve unasked
+		first  string      // "" for a batch the pre-sort must leave as given
+		reason string
+	}{
+		{"Annihilator before Altar of the Goyf", [][2]string{altar, annihilator}, annihilator[0], "graveyard feeders before what counts the graveyard"},
+		{"Mimic Vat before Murderous Rider", [][2]string{rider, vat}, vat[0], "an optional take of a dying card before its own move"},
+		{"a mill before Cemetery Tampering", [][2]string{tampering, mill}, mill[0], "graveyard feeders before what counts the graveyard"},
+		{"Aminatou's surveil and Cemetery Tampering kept as given", [][2]string{tampering, surveil}, "", ""},
+		{"Cemetery Tampering and Aminatou's surveil kept as given", [][2]string{surveil, tampering}, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, sorted := suggestFor(30, tc.batch...)
+			if tc.first == "" {
+				if sorted {
+					t.Errorf("order %v: the pre-sort moved a batch no rule settles", got)
+				}
+				return
+			}
+			if tc.batch[got[0]][0] != tc.first {
+				t.Errorf("order %v: %q must resolve first", got, tc.first)
+			}
+			traits := make([]TriggerTraits, len(got))
+			for i, x := range got {
+				traits[i] = TriggerTraitsOf(&StackItemView{Label: tc.batch[x][0], AbilityText: tc.batch[x][1]}, nil)
+			}
+			if why := TriggerOrderSuggestedWhy(traits, 30); !strings.Contains(why, tc.reason) {
+				t.Errorf("why %q does not name %q", why, tc.reason)
+			}
+		})
+	}
+}
+
+// #6942: energy a trigger gives resolves before a trigger that pays
+// energy or counts it. Satya, Aetherflux Genius before Razorfield
+// Ripper (seed 34603, round 10: power 15 against 13), before Filigree
+// Racer (seed 35605, round 16) and before Aetherstorm Roc (seed 34601,
+// round 6). Satya's own end-step payment is a delayed trigger, so Satya
+// reads no energy now; two Rippers have no order between them.
+func TestSuggestTriggerOrderPutsEnergyBeforeWhatSpendsOrCountsIt(t *testing.T) {
+	satya := [2]string{"Satya, Aetherflux Genius — create a tapped and attacking token copy; you get {E}{E}",
+		"Whenever Satya attacks, create a tapped and attacking token that's a copy of up to one other target nontoken creature you control. You get {E}{E} (two energy counters). At the beginning of the next end step, sacrifice that token unless you pay an amount of {E} equal to its mana value."}
+	ripper := [2]string{"Razorfield Ripper — you get {E}, then it gets +X/+X",
+		"Whenever this creature or equipped creature attacks, you get {E} (an energy counter), then it gets +X/+X until end of turn, where X is the amount of {E} you have."}
+	racer := [2]string{"Filigree Racer — you may pay {E}{E}",
+		"Whenever this Vehicle attacks, you may pay {E}{E}. When you do, target instant or sorcery card in your graveyard gains jump-start until end of turn."}
+	roc := [2]string{"Aetherstorm Roc — you may pay {E}{E}",
+		"Whenever this creature attacks, you may pay {E}{E}. If you do, put a +1/+1 counter on it and tap up to one target creature defending player controls."}
+	for _, tc := range []struct {
+		name  string
+		batch [][2]string // in the order they would resolve unasked
+	}{
+		{"Satya before Razorfield Ripper", [][2]string{ripper, satya}},
+		{"Satya before Filigree Racer", [][2]string{racer, satya}},
+		{"Satya before Aetherstorm Roc", [][2]string{roc, satya}},
+		{"Satya before two Rippers", [][2]string{ripper, ripper, satya}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, sorted := suggestFor(30, tc.batch...)
+			if tc.batch[got[0]][0] != satya[0] || !sorted {
+				t.Fatalf("order %v (sorted %v): Satya must resolve first", got, sorted)
+			}
+			ts := []TriggerTraits{
+				TriggerTraitsOf(&StackItemView{Label: tc.batch[got[0]][0], AbilityText: tc.batch[got[0]][1]}, nil),
+				TriggerTraitsOf(&StackItemView{Label: tc.batch[got[1]][0], AbilityText: tc.batch[got[1]][1]}, nil),
+			}
+			if why := TriggerOrderSuggestedWhy(ts, 30); !strings.Contains(why, "energy before what spends or counts it") {
+				t.Errorf("why = %q", why)
+			}
+		})
+	}
+	// The labels alone, as a view without printed text carries them.
+	for _, l := range []string{ripper[0], racer[0], roc[0]} {
+		if got := TriggerTraitsOf(&StackItemView{Label: l}, nil); !got.ReadsEnergy {
+			t.Errorf("%q: traits = %+v, want an energy reader", l, got)
+		}
+	}
+	if got := TriggerTraitsOf(&StackItemView{Label: satya[0], AbilityText: satya[1]}, nil); !got.MakesEnergy || got.ReadsEnergy {
+		t.Errorf("Satya: traits = %+v, want an energy maker that reads none", got)
+	}
+	if got, sorted := suggestFor(30, ripper, ripper); sorted {
+		t.Errorf("two Rippers reordered to %v", got)
+	}
+}

@@ -57,11 +57,21 @@ import (
 //     or one that names an unknown kind of spell (#6610);
 //   - InstantSorceryExtraTriggers anywhere but the card, or on a card
 //     with no TriggerDoubler (#6610);
+//   - ControlPassesEachUpkeep anywhere but the card (#6924);
 //   - DeathExtraTriggers anywhere but the card, or on a card with no
 //     TriggerDoubler (#6610);
-//   - DeathPayoffAnyCreature without DeathPayoff, and
+//   - DeathPayoffAnyCreature without DeathPayoff (#6595), or
+//     DeathPayoffOthersOnly without it (#6918);
+//   - ReturnsGraveyardCreatures off the card, or without a Sweep that
+//     sacrifices every creature (#6923), and
 //     DoublesTeamCounters anywhere but an activated row of the
-//     controller's own (#6595);
+//     controller's own or a self_attacks trigger (#6595, #6921);
+//   - TeamCounters below zero or anywhere but an activated row of the
+//     controller's own (#6665);
+//   - LandsFromGraveyard anywhere but an activated row of the
+//     controller's own (#6809);
+//   - EachOpponentDiscards below zero or anywhere but an activated row
+//     of the controller's own (#6665);
 //   - TeamBaseX anywhere but an activated row of the controller's own,
 //     or beside a TeamPump (#6693);
 //   - LoseLifeEachOpponent anywhere but a triggered row that says what
@@ -74,7 +84,9 @@ import (
 //     (#4320); TeamPumpPerCreature or TeamPumpMinPower without a TeamPump;
 //   - LoseLifeEachOpponentX anywhere but the card (#6594),
 //     DevotionDrain anywhere but the card, beside it, or
-//     naming a letter outside WUBRG (#6724), and
+//     naming a letter outside WUBRG (#6724), a DamageBonus anywhere
+//     but the card, adding nothing or naming a letter outside WUBRG
+//     (#6638), OpponentsCantBlock anywhere but the card (#6610), and
 //     CounterRefundsMana or CounterUnlessPays anywhere but the card
 //     (#6657, #6717), and a CounterUnlessPays below zero;
 //   - ResolutionMana anywhere but an activated row of the controller's
@@ -151,8 +163,11 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 		fail("has a negative amount")
 	}
 	drawSlot := slot == PurposeOnCard || slot == PurposeOnSpellMode
-	if (p.DrawsIsX || p.DrawsCounted != "" || p.PileSplit != 0) && !drawSlot {
-		fail("sets DrawsIsX, DrawsCounted or PileSplit off the card or a spell's mode — they are what a spell draws (#6593)")
+	if (p.DrawsIsX || p.PileSplit != 0) && !drawSlot {
+		fail("sets DrawsIsX or PileSplit off the card or a spell's mode — they are what a spell draws (#6593)")
+	}
+	if p.DrawsCounted != "" && !drawSlot && slot != PurposeOnActivated {
+		fail("sets DrawsCounted off the card, a spell's mode or an activated row (#6593, #6790)")
 	}
 	if p.DrawsIsX && p.DrawsCounted != "" {
 		fail("sets both DrawsIsX and DrawsCounted (#6593)")
@@ -163,8 +178,8 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if (p.DrawsIsX || p.DrawsCounted != "") && p.Draws != 0 {
 		fail("sets Draws beside DrawsIsX or DrawsCounted — a counted or X draw has no printed number (#6593)")
 	}
-	if c := p.DrawsCounted; c != "" && c != game.DrawCountCreatures && c != game.DrawCountGreatestPowerNonHuman {
-		fail("names a DrawsCounted other than creatures or greatest_power_non_human (#6593)")
+	if c := p.DrawsCounted; c != "" && c != game.DrawCountCreatures && c != game.DrawCountGreatestPowerNonHuman && c != game.DrawCountGreatestPower {
+		fail("names a DrawsCounted other than creatures, greatest_power_non_human or greatest_power (#6593, #6790)")
 	}
 	if p.LandsUntapped > p.Lands {
 		fail("says more lands enter untapped (LandsUntapped) than it puts onto the battlefield (Lands) (ADR 0136 §2)")
@@ -180,6 +195,9 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	}
 	if p.InstantSorceryExtraTriggers != 0 && slot != PurposeOnCard {
 		fail("sets InstantSorceryExtraTriggers off the card — a cast-trigger doubler is the card's own static (#6610)")
+	}
+	if p.ControlPassesEachUpkeep && slot != PurposeOnCard {
+		fail("sets ControlPassesEachUpkeep off the card — who holds the permanent is the card's own fact (#6924)")
 	}
 	if p.DeathExtraTriggers != 0 && slot != PurposeOnCard {
 		fail("sets DeathExtraTriggers off the card — a death-trigger doubler is the card's own static (#6610)")
@@ -208,8 +226,25 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.DeathPayoffAnyCreature && !p.DeathPayoff {
 		fail("sets DeathPayoffAnyCreature without DeathPayoff — it widens a death payoff to every creature's death (#6595)")
 	}
-	if p.DoublesTeamCounters && slot != PurposeOnActivated {
-		fail("sets DoublesTeamCounters off an activated row of its controller's own — it doubles the counters on the activator's creatures (#6595)")
+	if p.DeathPayoffOthersOnly && !p.DeathPayoff {
+		fail("sets DeathPayoffOthersOnly without DeathPayoff — it says a death payoff does not see its own death (#6918)")
+	}
+	if p.ReturnsGraveyardCreatures && (slot != PurposeOnCard || p.Sweep.How != game.SweepSacrifice || p.Sweep.Matches != game.SweepCreatures || p.Sweep.Partial) {
+		fail("sets ReturnsGraveyardCreatures off the card or without a Sweep that sacrifices every creature — it is the second half of Living Death's swap (#6923)")
+	}
+	// #6921: Kalonian Hydra's attack trigger doubles them too, on its
+	// triggered row, which says it fires on the attack.
+	if p.DoublesTeamCounters && slot != PurposeOnActivated && !(slot == PurposeOnTriggered && p.Fires == game.FiresSelfAttacks) {
+		fail("sets DoublesTeamCounters off an activated row of its controller's own or a self_attacks trigger — it doubles the counters on the activator's creatures (#6595, #6921)")
+	}
+	if p.TeamCounters < 0 || (p.TeamCounters != 0 && slot != PurposeOnActivated) {
+		fail("sets TeamCounters off an activated row of its controller's own, or below zero — it is the counters a row puts on the activator's creatures (#6665)")
+	}
+	if p.EachOpponentDiscards < 0 || (p.EachOpponentDiscards != 0 && slot != PurposeOnActivated) {
+		fail("sets EachOpponentDiscards off an activated row of its controller's own, or below zero — it is what the activator's opponents discard (#6665)")
+	}
+	if p.LandsFromGraveyard && slot != PurposeOnActivated {
+		fail("sets LandsFromGraveyard off an activated row of its controller's own — it returns the activator's own lands (#6809)")
 	}
 	if p.TeamBaseX && slot != PurposeOnActivated {
 		fail("sets TeamBaseX off an activated row of its controller's own — it sets the activator's creatures to X/X (#6693)")
@@ -279,6 +314,20 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 			fail("sets both LoseLifeEachOpponentX and DevotionDrain (#6724)")
 		}
 	}
+	if db := p.DamageBonus; db != nil {
+		if slot != PurposeOnCard {
+			fail("sets DamageBonus off the card — it is a permanent's static amplifier (#6638)")
+		}
+		if db.Plus < 0 || db.Times < 0 || (db.Plus == 0 && db.Times < 2) {
+			fail("declares a DamageBonus that adds nothing, or takes damage away (#6638)")
+		}
+		if strings.Trim(db.Colors, "WUBRG") != "" {
+			fail("names a DamageBonus colour outside WUBRG (#6638)")
+		}
+	}
+	if p.OpponentsCantBlock && slot != PurposeOnCard {
+		fail("sets OpponentsCantBlock off the card — it is a spell's effect on the opponents' blockers (#6610)")
+	}
 	if p.CounterRefundsMana && slot != PurposeOnCard {
 		fail("sets CounterRefundsMana off the card — it is the refund of a counterspell (#6657)")
 	}
@@ -307,6 +356,7 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	}
 	checkLifeGainPayoff(p.LifeGainPayoff, fail)
 	checkSweep(p.Sweep, fail)
+	checkPickedRemoval(p.PickedRemoval, slot, fail)
 	checkRiders(p, slot, fail)
 	checkResolutionMana(p.ResolutionMana, slot, fail)
 	if (p.Kicked != nil || p.FaceUp != nil) && slot != PurposeOnCard {
@@ -321,7 +371,7 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 // LoseLifeThatMuch a life_gain row's. DoublesPlusOneCounters and
 // CreatureEntryCounters are the card's own statics.
 func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
-	if p.EnteringCounters < 0 || p.DrawsAtPower < 0 || p.CreatureEntryCounters < 0 || p.DrawerLosesLife < 0 {
+	if p.EnteringCounters < 0 || p.DrawsAtPower < 0 || p.CreatureEntryCounters < 0 || p.DrawerLosesLife < 0 || p.DamageDefender < 0 || p.AttackersAtLeast < 0 {
 		fail("has a negative amount")
 	}
 	if (p.DoublesPlusOneCounters || p.CreatureEntryCounters != 0) && slot != PurposeOnCard {
@@ -331,8 +381,14 @@ func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
 		if p.PerOpponent {
 			fail("sets PerOpponent without Fires — it says one firing repeats for each opponent (#6659)")
 		}
+		if p.AttackersAtLeast != 0 {
+			fail("sets AttackersAtLeast without Fires player_attacks (#6922)")
+		}
 		if p.EnteringCounters != 0 || p.DrawsAtPower != 0 || p.LoseLifeThatMuch || p.DrawerLosesLife != 0 {
 			fail("sets EnteringCounters, DrawsAtPower, LoseLifeThatMuch or DrawerLosesLife without Fires — each says what one firing does (#6595)")
+		}
+		if p.DamageDefender != 0 {
+			fail("sets DamageDefender without Fires — it is what one firing of a creature_attacks row deals (#6724)")
 		}
 		return
 	}
@@ -357,8 +413,14 @@ func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
 	if p.DrawerLosesLife != 0 && p.Fires != game.FiresOpponentDraw {
 		fail("sets DrawerLosesLife on a row that does not fire on an opponent drawing (#6626)")
 	}
+	if p.DamageDefender != 0 && p.Fires != game.FiresCreatureAttacks {
+		fail("sets DamageDefender on a row that does not fire on each creature its controller attacks with (#6724)")
+	}
+	if (p.AttackersAtLeast > 0) != (p.Fires == game.FiresPlayerAttacks) {
+		fail("sets AttackersAtLeast without Fires player_attacks, or player_attacks without AttackersAtLeast — the row fires on an attack of that many creatures (#6922)")
+	}
 	once := p
-	once.Fires, once.Answers, once.PerOpponent = "", 0, false
+	once.Fires, once.Answers, once.PerOpponent, once.AttackersAtLeast = "", 0, false, 0
 	once.EnteringCounters, once.DrawsAtPower, once.LoseLifeThatMuch, once.DrawerLosesLife = 0, 0, false, 0
 	if once.IsZero() && p.EnteringCounters == 0 && !p.LoseLifeThatMuch && p.DrawerLosesLife == 0 {
 		fail("sets Fires on a row that declares nothing one firing does (#6595)")
@@ -519,7 +581,7 @@ func checkLandfallPayoff(l *game.LandfallPayoff, fail func(string)) {
 	if l == nil {
 		return
 	}
-	if l.Draws < 0 || l.LifeGain < 0 || l.Tokens < 0 || l.Mana < 0 || l.Counters < 0 || l.Energy < 0 || l.DamageEachOpponent < 0 {
+	if l.Draws < 0 || l.LifeGain < 0 || l.Tokens < 0 || l.Mana < 0 || l.Counters < 0 || l.Energy < 0 || l.DamageEachOpponent < 0 || l.Mills < 0 {
 		fail("has a negative landfall amount")
 	}
 	if *l == (game.LandfallPayoff{}) {
@@ -558,6 +620,27 @@ func checkLifeGainPayoff(g *game.LifeGainPayoff, fail func(string)) {
 	checkLandfallPayoff(&l, fail)
 	if g.LifeGain != 0 {
 		fail("is a lifegain payoff that gains life — it would trigger itself; leave LifeGain out (#4979)")
+	}
+}
+
+// checkPickedRemoval is checkPurpose's half for a declared
+// PickedRemoval (#6921): on the card only, a known class, a way that
+// takes no amount, and who picks.
+func checkPickedRemoval(r game.PickedRemoval, slot PurposeSlot, fail func(string)) {
+	if r.IsZero() {
+		return
+	}
+	if slot != PurposeOnCard {
+		fail("sets PickedRemoval off the card — it is what a spell removes as it resolves (#6921)")
+	}
+	if !slices.Contains(game.SweepMatches, r.Matches) {
+		fail(fmt.Sprintf("picks from an unknown class %q", r.Matches))
+	}
+	if !slices.Contains(game.SweepHows, r.How) || r.How == game.SweepDamage || r.How == game.SweepMinus {
+		fail(fmt.Sprintf("removes its pick in a way %q that is not destroy, exile, bounce or sacrifice", r.How))
+	}
+	if !slices.Contains(game.PickedBys, r.By) {
+		fail(fmt.Sprintf("names an unknown picker %q", r.By))
 	}
 }
 
@@ -844,6 +927,20 @@ func checkTargetPurposes(name, where string, p game.Purpose, stmt *game.TargetSp
 			fail(fmt.Sprintf("sets ExileGrows %q on slot %d, which is neither %q nor %q (#4559)", e.ExileGrows, e.Slot, game.ExileGrowsPermanent, game.ExileGrowsCreature))
 		}
 		checkUntilEndOfTurn(e, clause, fail)
+		checkLasting(e, clause, fail)
+		checkBites(e, clause, stmt.ClauseCount(), fail)
+		if e.PhasesOut && !slices.Contains(clause.Zones, game.ZoneBattlefield) {
+			fail(fmt.Sprintf("phases out slot %d, whose clause %q cannot target a permanent (#6788)", e.Slot, clause.Label))
+		}
+		if e.PhasesOut && (e.UntilEndOfTurn != "" || e.Lasting != "" || e.Bites || e.Damage != 0 || e.DamageIsX || e.DamagePerTapped != 0 || !e.Returns.IsZero()) {
+			fail(fmt.Sprintf("phases out slot %d beside another change to the same pick (#6788)", e.Slot))
+		}
+		if e.Copies && !clause.Abilities && !slices.Contains(clause.Zones, game.ZoneStack) {
+			fail(fmt.Sprintf("copies slot %d, whose clause %q cannot target a spell or an ability on the stack (#6758)", e.Slot, clause.Label))
+		}
+		if e.Copies && (e.HasPlayerAmount() || e.Damage != 0 || e.DamageIsX || e.UntilEndOfTurn != "" || e.Lasting != "" || e.Bites || e.PhasesOut || !e.Returns.IsZero()) {
+			fail(fmt.Sprintf("copies slot %d beside another change to the same pick (#6758)", e.Slot))
+		}
 		if r := e.Returns; !r.IsZero() {
 			if !slices.Contains(clause.Zones, game.ZoneBattlefield) {
 				fail(fmt.Sprintf("returns something to the controller of slot %d, whose clause %q cannot target a permanent", e.Slot, clause.Label))
@@ -895,6 +992,47 @@ func checkUntilEndOfTurn(e game.TargetPurpose, clause *game.TargetClause, fail f
 	}
 	if e.UntilEndOfTurn == game.TargetBenefit && pm.CantBlock {
 		fail(fmt.Sprintf("declares a benefit on slot %d that says it can't block — that is a harm (#4977)", e.Slot))
+	}
+}
+
+// checkLasting is checkTargetPurposes' half for a lasting change
+// (#6757): a direction of benefit or harm, on a clause that can pick a
+// permanent, and not beside a removal of the same target (damage, an
+// exile, a gift back to its controller).
+func checkLasting(e game.TargetPurpose, clause *game.TargetClause, fail func(string)) {
+	switch e.Lasting {
+	case "":
+		return
+	case game.TargetBenefit, game.TargetHarm:
+	default:
+		fail(fmt.Sprintf("sets Lasting %q on slot %d, which is neither benefit nor harm (#6757)", e.Lasting, e.Slot))
+	}
+	if !slices.Contains(clause.Zones, game.ZoneBattlefield) {
+		fail(fmt.Sprintf("changes slot %d lastingly, whose clause %q cannot target a permanent (#6757)", e.Slot, clause.Label))
+	}
+	if e.Damage != 0 || e.DamageIsX || e.DamagePerTapped != 0 || e.Exiles || !e.Returns.IsZero() {
+		fail(fmt.Sprintf("declares a lasting change on slot %d beside a removal of it (#6757)", e.Slot))
+	}
+}
+
+// checkBites is checkTargetPurposes' half for a biter (#6700): a clause
+// that picks a permanent, in a statement with another clause for the
+// damage to go to, and no other amount of its own on the slot.
+func checkBites(e game.TargetPurpose, clause *game.TargetClause, clauses int, fail func(string)) {
+	if !e.Bites {
+		return
+	}
+	if !slices.Contains(clause.Zones, game.ZoneBattlefield) {
+		fail(fmt.Sprintf("bites with slot %d, whose clause %q cannot target a permanent (#6700)", e.Slot, clause.Label))
+	}
+	if clauses < 2 {
+		fail(fmt.Sprintf("bites with slot %d, but the statement has no other clause to take the damage (#6700)", e.Slot))
+	}
+	plain := e
+	plain.Bites = false
+	plain.Slot = 0
+	if !plain.IsZero() {
+		fail(fmt.Sprintf("declares Bites beside another amount on slot %d (#6700)", e.Slot))
 	}
 }
 
@@ -990,6 +1128,23 @@ func CantBlockUntilEOT(slot, power, toughness int) game.TargetPurpose {
 	}
 	e.Pump.CantBlock = true
 	return e
+}
+
+// PhasesOutTarget is the target entry for a clause that phases its pick
+// out (CR 702.26, #6788): Teferi, Master of Time's "−3: Target creature
+// you don't control phases out." is ForTargets(PhasesOutTarget(0)). The
+// bot prices the pick by the turns it is gone, not as removal.
+func PhasesOutTarget(slot int) game.TargetPurpose {
+	return game.TargetPurpose{Slot: slot, PhasesOut: true}
+}
+
+// CopiesTarget is the target entry for a clause that copies its pick on
+// the stack for the row's controller (CR 707.10, #6758): Stella Lee's
+// "Copy target instant or sorcery spell you control" is
+// ForTargets(CopiesTarget(0)). The bot prices the pick by what the copy
+// does, not as a counter of the bot's own spell.
+func CopiesTarget(slot int) game.TargetPurpose {
+	return game.TargetPurpose{Slot: slot, Copies: true}
 }
 
 // ForTargets is a Purpose that declares only what happens to the

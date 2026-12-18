@@ -322,20 +322,39 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 			return d, true
 		}
 	}
+	// #6970: a kill its defender can still answer keeps the spare
+	// attackers as margin (lethal_push.go).
+	if seat := p.answerableKill(st, secured, push); seat != "" && (keepHome == 0 || len(available) > keepHome) {
+		if d, ok := p.marginAttack(st, moves, seat); ok {
+			d.Reason = "attack: margin at a kill its defender can still answer"
+			return d, true
+		}
+	}
 
 	// #1409: no kill this turn, but maybe one next turn that nothing
 	// can stop in between. A committed race decides the whole attack —
 	// who swings, at whom, and that everyone else stays home — because
 	// its crack-back check counted on exactly that reserve (race.go).
 	if len(push) == 0 && len(secured) == 0 {
+		// #6897: a planeswalker near its ultimate before any plan
+		// that prices only seats (attack_ultimate.go).
+		var walkerHome []*protocol.CardView
+		if p.cfg.AttackKeepsBlockers {
+			walkerHome = homeBlockers(st)
+		}
+		if d, ok := p.urgentWalkerAttack(st, moves, walkerHome, keepHome, len(available)); ok {
+			return d, true
+		}
 		if plan := p.planRace(st, moves, focus); plan != nil {
-			return p.raceAttack(st, moves, plan)
+			d, ok := p.raceAttack(st, moves, plan)
+			return p.redirectToUltimate(st, moves, d), ok
 		}
 		// #1548: no race inside two turns, but maybe one after a few
 		// even trades that keep the edge (attrition.go). The plan is
 		// sent exactly as a race is, reserve and all.
 		if plan := p.planAttrition(st, moves, focus); plan != nil {
-			return p.raceAttack(st, moves, plan)
+			d, ok := p.raceAttack(st, moves, plan)
+			return p.redirectToUltimate(st, moves, d), ok
 		}
 	}
 
@@ -358,7 +377,15 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 		}
 	}
 
+	// #6897: attackers with an untaxed seat to hit (attack_ultimate.go).
+	var untaxed map[string]bool
+	if p.cfg.UntaxedFocus {
+		untaxed = untaxedSeatAttackers(st, moves)
+	}
 	best, bestVal, bestReason := -1, 0.0, ""
+	// #6795: the best attack at a seat that cannot block it
+	// (attack_open_free.go).
+	free, freeVal, freeReason := -1, 0.0, ""
 	for i := range moves {
 		if !plainAttack(moves[i]) {
 			continue
@@ -416,7 +443,8 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 				reason += fmt.Sprintf(" (threat ×%.2f)", f)
 			}
 		}
-		if ap.Target == focus && p.focusApplies(v) && !(push[ap.Target] && p.cfg.PushByKill && p.cfg.PushLeastPower) {
+		if ap.Target == focus && p.focusApplies(v) && !(push[ap.Target] && p.cfg.PushByKill && p.cfg.PushLeastPower) &&
+			!(untaxed[ap.Attacker] && attackTaxValue(moves[i]) > 0) {
 			v += p.focusBonus(atk)
 			reason += " (focus)"
 		}
@@ -436,6 +464,9 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 		}
 		if best < 0 || v > bestVal {
 			best, bestVal, bestReason = i, v, reason
+		}
+		if v > 0 && (free < 0 || v > freeVal) && p.freeAttack(st, moves[i]) {
+			free, freeVal, freeReason = i, v, reason
 		}
 		// ADR 0130 §9: the twin that exerts this attacker, taken when
 		// the exert's gain is worth more than its cost (exert.go).
@@ -463,10 +494,14 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 		}
 	}
 	if best >= 0 && bestVal > p.cfg.PassThreshold {
-		return aiseat.Decision{
+		d := aiseat.Decision{
 			Index:  best,
 			Reason: fmt.Sprintf("attack: %s (+%.2f)", bestReason, bestVal),
-		}, true
+		}
+		if !push[decode[attackParams](moves[best].Params).Target] {
+			d = p.redirectToUltimate(st, moves, d)
+		}
+		return d, true
 	}
 	// #6640: no one attacker is worth sending alone, but a swing
 	// of several may be (attack_wide.go).
@@ -476,6 +511,12 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 				return aiseat.Decision{Index: i, Reason: why}, true
 			}
 		}
+	}
+	if free >= 0 {
+		return aiseat.Decision{
+			Index:  free,
+			Reason: fmt.Sprintf("attack: %s, free damage (+%.2f)", freeReason, freeVal),
+		}, true
 	}
 	return aiseat.Decision{}, false
 }
@@ -583,6 +624,10 @@ func (p *Policy) lethalPushAs(st *state, def *SeatEval, as *protocol.CardView) b
 	// (attack_tokens.go).
 	if p.cfg.AttackTokensInKill && len(attackers) > 0 {
 		attackers = append(attackers, st.attackTokens(def.ID)...)
+		// #6723: Adeline's power counts the tokens the attack makes.
+		if p.cfg.ProtectionEvasion {
+			attackers = grownByAttackTokens(attackers, st.attackTokensMade())
+		}
 	}
 	// #6728: commander damage and poison kill a seat this turn too
 	// (kill_tracks.go), whatever its life.
@@ -724,6 +769,16 @@ func byPower(attackers []*protocol.CardView) []int {
 // commander kill it and lose the Soldier, and neither kills it alone.
 // A commander attacker that dies also costs its next cast's tax.
 func (p *Policy) attackValue(st *state, atk *protocol.CardView, def *SeatEval, declared, declaredPower int) (float64, string) {
+	v, reason := p.attackValueOf(st, atk, def, declared, declaredPower)
+	// #6868 (attack_ping_price.go): Hellrider's ping lands whatever blocks.
+	if ping, _ := p.pingPrice(st, def, []*protocol.CardView{atk}); ping > 0 {
+		v += ping
+	}
+	return v, reason
+}
+
+// attackValueOf is attackValue without the attacker's pings.
+func (p *Policy) attackValueOf(st *state, atk *protocol.CardView, def *SeatEval, declared, declaredPower int) (float64, string) {
 	damage := float64(combatPower(atk)) * p.cfg.DamageToOpponent
 	if hasKeyword(atk, "lifelink") && st.myEval != nil {
 		damage += float64(combatPower(atk)) * st.w.MarginalLife(st.myEval.Life)
@@ -864,6 +919,10 @@ func couldBlock(st *state, defender string, atk, blk *protocol.CardView) bool {
 		return false
 	}
 	if landwalkBites(st, defender, atk) {
+		return false
+	}
+	if st != nil && st.protectionEvades && protectedFrom(atk, blk) {
+		// #6723 (protection_evasion.go): CR 702.16f.
 		return false
 	}
 	if hasKeyword(atk, "fear") && !isArtifact(blk) && !hasColor(blk, "B") {
@@ -1015,6 +1074,9 @@ func (p *Policy) decideBlock(st *state, moves []legal.Move) (aiseat.Decision, bo
 		life = st.myEval.Life
 	}
 	desperate := life-through <= p.cfg.BlockChumpLife
+	// #6791 (Config.BlockNextAttack): spare tokens chump when what this
+	// combat leaves is inside the attackers' next swing.
+	nextLethal := !desperate && p.nextAttackLethal(life, through, incoming)
 
 	// #3066 (Config.BlockSetSurvives): when finishing now would kill
 	// the bot, a block after which no way of spending the free
@@ -1026,7 +1088,7 @@ func (p *Policy) decideBlock(st *state, moves []legal.Move) (aiseat.Decision, bo
 			set = b
 		}
 	}
-	best, bestVal, bestReason := -1, 0.0, ""
+	best, bestVal, bestReason, bestLead := -1, 0.0, "", 0.0
 	saving, savingVal, savingReason := -1, 0.0, ""
 	// #6701 (Config.BlockPairKills): a first pass records each
 	// creature's best single block by attacker, so a double block is
@@ -1079,18 +1141,35 @@ func (p *Policy) decideBlock(st *state, moves []legal.Move) (aiseat.Decision, bo
 				// fewer losses, or less trample damage over the top.
 				reason = "gang block"
 			}
-			if saved := connects(atk, have) - connects(atk, gang) + bandSaved; saved > 0 {
+			if wv, ok := p.walkerSaved(st, atk, have, gang); ok {
+				// #6899 (Config.BlockSavesWalkers): loyalty, not life.
+				if wv > 0 {
+					v += wv
+					reason = "block for my planeswalker"
+				}
+			} else if saved := connects(atk, have) - connects(atk, gang) + bandSaved; saved > 0 {
+				sv := 0.0
 				if desperate {
-					v += p.desperateSaved(st, life, through, saved)
+					sv = p.desperateSaved(st, life, through, saved)
 					if len(have) == 0 {
 						reason = "chump to survive"
 					}
+				} else if nextLethal && allSpareTokens(adding) {
+					sv = p.desperateSaved(st, life, through, saved)
+					reason = "chump before the next attack"
 				} else {
-					v += float64(saved) * st.w.MarginalLife(life)
+					sv = float64(saved) * st.w.MarginalLife(life)
 				}
+				// #6796 (Config.BlockCommanderDamage): the commander's
+				// own track, when it is the nearer.
+				if cv := p.commanderSaved(st, atk, connects(atk, have), saved); cv > sv {
+					sv = cv
+					reason = "block for commander damage"
+				}
+				v += sv
 			}
 			if gangKills(atk, gang) && !gangKills(atk, have) {
-				v += p.blockKillValue(st, atk)
+				v += p.tradeKillValue(st, atk)
 				// #6701: the attacking player's death triggers.
 				v -= p.attackerDeathCost(st, atk)
 				if len(have) > 0 {
@@ -1101,7 +1180,19 @@ func (p *Policy) decideBlock(st *state, moves []legal.Move) (aiseat.Decision, bo
 			// the group loses whichever of them that damage can kill
 			// (losses), and this block costs what that adds to the loss
 			// the group without it was already taking.
-			v -= p.blockLossValue(st, atk, gang) - p.blockLossValue(st, atk, have)
+			//
+			// #6637 (Config.GrantCombatSaves): a lone new blocker that a
+			// grant the bot holds would save is not lost.
+			var kept []*protocol.CardView
+			if len(adding) == 1 && containsCard(st.losses(atk, gang), adding[0]) && p.heldGrantSaves(st, atk, adding[0]) {
+				kept = adding
+				reason += ", saved by a grant"
+			}
+			v -= p.blockLossValue(st, atk, gang, kept...) - p.blockLossValue(st, atk, have)
+			// #6797 (Config.BlockTradeCosts): a card traded at a
+			// comfortable total, and a blocker a pump would kill.
+			v -= p.cardTradeCost(st, atk, gang, have, desperate, kept...)
+			v -= p.trickRisk(st, atk, gang, adding, desperate)
 			// #6701 (Config.BlockPairKills): the first of two blockers
 			// that kill the attacker together.
 			if !record && p.cfg.BlockPairKills && len(have) == 0 && len(adding) == 1 && bandSaved == 0 {
@@ -1145,8 +1236,14 @@ func (p *Policy) decideBlock(st *state, moves []legal.Move) (aiseat.Decision, bo
 				}
 				continue
 			}
-			if best < 0 || v > bestVal {
-				best, bestVal, bestReason = i, v, reason
+			// #6899 (Config.BlockPairLeadsBest): the two halves of one
+			// double block tie; the better blocker alone goes first.
+			lead := 0.0
+			if p.cfg.BlockPairLeadsBest && len(have) == 0 && len(adding) == 1 && single != nil {
+				lead = single[adding[0].InstanceID][atk.InstanceID]
+			}
+			if best < 0 || v > bestVal+pairTie || v > bestVal-pairTie && lead > bestLead {
+				best, bestVal, bestReason, bestLead = i, v, reason, lead
 			}
 			if set != nil && set.after(atk, adding) == blockSurvives && (saving < 0 || v > savingVal) {
 				saving, savingVal, savingReason = i, v, reason
@@ -1170,6 +1267,10 @@ func (p *Policy) decideBlock(st *state, moves []legal.Move) (aiseat.Decision, bo
 	}
 	return aiseat.Decision{}, false
 }
+
+// pairTie is how close two block scores are to count as a tie for
+// Config.BlockPairLeadsBest.
+const pairTie = 1e-9
 
 // desperateSaved prices the damage a desperate block saves: a flat
 // DesperateDamage a point, or with Config.BlockLifeCurve (#6570) at

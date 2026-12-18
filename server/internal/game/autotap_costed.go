@@ -248,12 +248,37 @@ func (g *Game) autoTapCostedLocked(
 // candidate that is not dear (dearSource).
 func cheapSource(s tapSource) bool { return !dearSource(s) }
 
+// plainSource is the candidate filter of #6834's costed retry: a cheap
+// candidate (cheapSource) with no Keep rank (#6690), so the plan it
+// finds leaves every utility land, rock and mana creature untapped.
+func plainSource(s tapSource) bool { return cheapSource(s) && s.Keep == keepPlain }
+
 // autoTapCostedKeepingLocked is autoTapCostedLocked over the candidates
 // `keep` accepts (every candidate when it is nil). #6779's retry passes
 // cheapSource, so a painland's {C} may still fund a Signet while its
 // coloured half, which costs life, may not.
 func (g *Game) autoTapCostedKeepingLocked(
 	p *Player,
+	cost ParsedCost,
+	xValue int,
+	excluded map[uuid.UUID]bool,
+	wish *autoTapWish,
+	keep func(tapSource) bool,
+) (tapPlan, bool) {
+	if p == nil {
+		return nil, false
+	}
+	return g.autoTapCostedPooledLocked(p, p.ManaPool, cost, xValue, excluded, wish, keep)
+}
+
+// autoTapCostedPooledLocked is autoTapCostedKeepingLocked with `pool` as
+// the floating mana the plan may spend: the player's own pool for a
+// payment, none for #6858's question whether a held card could be paid
+// for from the sources a payment leaves (heldJudge.payable), where the
+// pool is the payment's and empties at the end of the step.
+func (g *Game) autoTapCostedPooledLocked(
+	p *Player,
+	pool ManaPool,
 	cost ParsedCost,
 	xValue int,
 	excluded map[uuid.UUID]bool,
@@ -284,7 +309,7 @@ func (g *Game) autoTapCostedKeepingLocked(
 	// #6780: refused before the search when the costed sources, the
 	// ordinary ones and the floating pool together cannot pay the cost
 	// even with every mana ability's own cost waived.
-	all := append(append(append([]tapSource(nil), costed...), ordinary...), floatingSources(p.ManaPool)...)
+	all := append(append(append([]tapSource(nil), costed...), ordinary...), floatingSources(pool)...)
 	if planCannotExist(all, cost, xValue, false) {
 		return nil, false
 	}
@@ -293,7 +318,7 @@ func (g *Game) autoTapCostedKeepingLocked(
 	unkeptOrdinary := append([]tapSource(nil), ordinary...)
 	sortTapSources(costed)
 	sortTapSources(ordinary)
-	plan, ok, exhausted := g.searchCostedLocked(p, costed, ordinary, cost, xValue)
+	plan, ok, exhausted := g.searchCostedLocked(p, pool, costed, ordinary, cost, xValue)
 	if ok || !exhausted {
 		return plan, ok
 	}
@@ -305,7 +330,7 @@ func (g *Game) autoTapCostedKeepingLocked(
 	}
 	sortTapSources(unkeptCosted)
 	sortTapSources(unkeptOrdinary)
-	plan, ok, _ = g.searchCostedLocked(p, unkeptCosted, unkeptOrdinary, cost, xValue)
+	plan, ok, _ = g.searchCostedLocked(p, pool, unkeptCosted, unkeptOrdinary, cost, xValue)
 	return plan, ok
 }
 
@@ -323,9 +348,10 @@ func keepSources(sources []tapSource, keep func(tapSource) bool) []tapSource {
 
 // searchCostedLocked is autoTapCostedLocked's chain search over sources
 // already gathered and sorted. exhausted reports a failure that ran out
-// of search budget rather than of candidates.
-func (g *Game) searchCostedLocked(p *Player, costed, ordinary []tapSource, cost ParsedCost, xValue int) (tapPlan, bool, bool) {
-	floating := floatingSources(p.ManaPool)
+// of search budget rather than of candidates. `pool` is the floating
+// mana it may spend (autoTapCostedPooledLocked).
+func (g *Game) searchCostedLocked(p *Player, pool ManaPool, costed, ordinary []tapSource, cost ParsedCost, xValue int) (tapPlan, bool, bool) {
+	floating := floatingSources(pool)
 
 	budget := AutoTapBudget
 	painBudget := autoTapSpendBudget(g, p.ID)

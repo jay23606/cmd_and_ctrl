@@ -8,14 +8,20 @@ import (
 )
 
 func (p *Policy) landDropValue(st *state, m legal.Move) (float64, string) {
+	// #6696 (landfall_library.go): a drop that empties the library.
+	if p.landDropDecks(st) {
+		return suicideValue, "land drop declined: its landfall draws and mills empty the library"
+	}
 	v, why := p.landDropOrder(st, m)
 	// Only on the drop's ordinary price: a bounce land held back for the
 	// turn's casts (PassThreshold + bounceAfterCasts) keeps its place.
 	if p.cfg.OrderLandDrops && p.cfg.LandDropColours && v >= p.cfg.LandValue-1 {
 		if c := st.castSource(decode[castParams](m.Params).InstanceID); c != nil {
-			if b := st.landDropColourFit(c); b != 0 {
+			if b := p.landDropColourFit(st, c); b != 0 {
 				v += b
 			}
+			// #6900 (Config.LandDropReadsText): Bojuka Bog's exile.
+			v += p.landDropExileValue(st, c)
 			if p.fastlandWhileUntapped(st, c) {
 				v += fastlandFirst
 			}
@@ -57,6 +63,12 @@ func (p *Policy) landDropOrder(st *state, m legal.Move) (float64, string) {
 			return v + 0.25 + taplandOverShock, "land drop: this turn's mana goes unused, the tapped land now"
 		}
 		return v + 0.25, "land drop: this turn's mana goes unused, the tapped land now"
+	}
+	if p.cfg.LandDropByTurnMana && p.cfg.LandDropBySpend && p.landEntersUntapped(st, c) && p.landBuysPlay(st, c) {
+		if p.slowLandOnOffer(st, m) && !p.taplandWaitsForThis(st, m, c) {
+			return v + 0.25, "land drop: unlocks a spell's mana cost"
+		}
+		return v, "land drop"
 	}
 	if p.landEntersUntapped(st, c) && (p.landUnlocksSpell(st, c) || p.cfg.LandDropByTurnMana && p.landUnlocksCommander(st, c)) {
 		for _, other := range st.landChoices {
@@ -105,12 +117,39 @@ func (p *Policy) landUnlocksSpell(st *state, land *protocol.CardView) (unlocks b
 		if isLand(card) || card.ManaCost == "" || card.AdditionalCost != nil || strings.Contains(card.ManaCost, "{X}") {
 			continue
 		}
+		if p.cfg.LandSpellNeedsTarget && handCardHasNoTarget(card) {
+			continue
+		}
 		cost := parseManaCost(card.ManaCost, 0)
 		cost.admits = st.castAdmits(card, "hand", card.ActiveFace, 0)
 		if _, ok := payMana(append([]manaUnit(nil), before...), cost, nil); ok {
 			continue
 		}
 		if _, ok := payMana(append([]manaUnit(nil), after...), cost, nil); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// handCardHasNoTarget reports that a hand card's spell needs a target
+// it has none of now (#6625): a target clause of at least one target
+// whose legal set, as the server stamped it for this seat, is empty
+// (CR 601.2c: a spell with no legal target can't be cast). A clause
+// counted by X, and a counterspell's (target_mode stack_spell, held up
+// for a spell to come), are not read.
+func handCardHasNoTarget(card *protocol.CardView) bool {
+	if card.TargetMode == "stack_spell" {
+		return false
+	}
+	empty := func(lt *protocol.LegalTargetsView) bool {
+		return lt != nil && lt.Min >= 1 && !lt.CountFromX && lt.Relation == nil && len(lt.Cards) == 0 && len(lt.Players) == 0
+	}
+	if empty(card.LegalTargets) {
+		return true
+	}
+	for i := range card.Clauses {
+		if empty(&card.Clauses[i]) {
 			return true
 		}
 	}
@@ -155,19 +194,30 @@ const (
 // (Evolving Wilds, Prismatic Vista: no mana row, a row declaring lands)
 // is worth the best single colour. The sum is scaled and capped, less
 // landDropLifeCost when each coloured mana row costs life.
-func (st *state) landDropColourFit(c *protocol.CardView) float64 {
+//
+// With Config.LandDropReadsText (#6900, land_text.go) an Exotic
+// Orchard's colours are the opponents' lands', and a land whose
+// coloured mana costs life or damage is worth only the colours the hand
+// asks for that the bot makes no source of: for any other, a painless
+// land gives the same.
+func (p *Policy) landDropColourFit(st *state, c *protocol.CardView) float64 {
 	if c == nil || !isLand(c) || st.seat == nil {
 		return 0
 	}
 	need, have := st.handColorNeed(), st.colorSources()
+	hurts := p.colouredManaHurts(c)
+	painOnlyNew := hurts && p.cfg.LandDropReadsText
 	worth := func(k string) float64 {
+		if painOnlyNew && (need[k] == 0 || have[k] > 0) {
+			return 0
+		}
 		if need[k] == 0 {
 			return landColorUnneeded
 		}
 		return float64(min(need[k], landDropPipCap)) / float64(1+have[k])
 	}
 	var fit float64
-	colours := producedColors(c)
+	colours := p.landDropColours(st, c)
 	for k := range colours {
 		fit += worth(k)
 	}
@@ -177,7 +227,7 @@ func (st *state) landDropColourFit(c *protocol.CardView) float64 {
 		}
 	}
 	v := min(landDropColourScale*fit, landDropColourCap)
-	if len(colours) > 0 && colouredManaCostsLife(c) {
+	if len(colours) > 0 && hurts {
 		v -= landDropLifeCost
 	}
 	return v
@@ -237,6 +287,13 @@ func (p *Policy) landEntry(st *state, c *protocol.CardView) string {
 		}
 		return "tapped"
 	}
+	if n := c.Purpose.LandEntryBasicsAtLeast; n > 0 && p.cfg.BattleLandEntry {
+		// A battle land (#6765): untapped once the bot controls n basics.
+		if st.myBasics(c.InstanceID) >= n {
+			return "untapped"
+		}
+		return "tapped"
+	}
 	if c.Purpose.LandEntryOtherLandsAtMost <= 0 {
 		return c.Purpose.LandEntry
 	}
@@ -269,6 +326,18 @@ func (st *state) myLands(except string) int {
 	n := 0
 	for _, c := range st.bf {
 		if c.Controller == st.me && isLand(c) && c.InstanceID != except {
+			n++
+		}
+	}
+	return n
+}
+
+// myBasics counts the basic lands the bot controls, other than the one
+// with instance ID except.
+func (st *state) myBasics(except string) int {
+	n := 0
+	for _, c := range st.bf {
+		if c.Controller == st.me && isLand(c) && c.InstanceID != except && typeLineWord(c.TypeLine, "Basic") {
 			n++
 		}
 	}

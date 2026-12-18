@@ -141,6 +141,10 @@ In the turn's last main-phase window (§5's first window: the bot's own last mai
 
 It is `Config.IdleLateRocks`, on in `DefaultConfig()` and off in `BaselineConfig()`. It is a price, not part of ADR 0136's plan, so `heuristic-noplan` has it too. Measured in [ADR 0136](0136-planning-the-turns-mana.md#amendment-2026-10-09-a-rock-against-a-spell-over-two-turns)'s PR 4c, which also carries the same day's two-turn amendment.
 
+#### Amendment 2026-12-18: an idle rock in the first main phase
+
+#6835 and round 11's judged study (#3615): the 2026-10-09 amendment left the first main phase unchanged "because combat and the draw may still give that mana a use", and the bot passed its first main phase with Fellwar Stone in hand, seven mana open, Aetherize and Swan Song in hand (five mana between them) and Sai, Master Thopterist making a Thopter for the cast. In the bot's own first main phase its draw step has passed; what is left is combat and the opponents' turns, and what they can spend the mana on is what the bot holds at instant speed. So the first main phase is now an idle-rock window too, under the same conditions and vetoes, when the rock leaves untapped mana, net of what it makes at once and counted by ADR 0136's mana model, for every instant and flash card in hand together plus the dearest activation on offer that needs no sorcery timing and costs only mana and taps. It is `Config.IdleRockFirstMain`, on in `DefaultConfig()`, off in `BaselineConfig()` and in the arena's `heuristic-lateidlerock`.
+
 ### 3. Other permanents: priced by mana value and by what their rows say
 
 Ranked second. This covers the enchantment and artifact engines, Equipment, Vehicles, Altars, and every small creature.
@@ -3179,3 +3183,41 @@ mono-red-aggro's wins: 15/48 against 20/48 on seeds 2000–2047, 19/48 against 2
 - A team pump of a subtype, one counted at resolution, a spell (Overrun) and a triggered row: they declare none and keep their prices.
 - A gang block's shared damage: each block is read one on one.
 - The self-pumps with no toughness ("{R}: This creature gets +1/+0 until end of turn"), which `TestSelfPumpRowsDeclareTheirPump` skips: a declared self `pump` is still priced only in answer to removal, and otherwise at `ActivateBase`.
+
+## Amendment 2026-12-18 (#6757): a lasting benefit on a target is no removal
+
+**Status:** Accepted. The code is in the PR that adds this section, behind one `Config` switch, `BenefitsNoThreat`, on in `DefaultConfig()` and off in `BaselineConfig()`; the arena's `heuristic-benefitthreats` is `DefaultConfig()` with it off.
+**Issue:** [#6757](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6757). Sprint: S75 — Agents at the table: a current seat, quieter turns, sharper bots.
+**Amends:** the amendment of 2026-10-24 (a change until end of turn, priced by whose permanent it is).
+
+### The problem
+
+`threatsTo` (`aiseat/heuristic/answers.go`, ADR 0142 decision 6) reads any opponent's spell or ability that targets the bot's creature and declares no damage on that slot as removal. In seed 32022 (`m3c` precon table, #3615 round 11) Omo, Queen of Vesuva's attack trigger, "put an everything counter on each of up to one target land and up to one target creature", targeted the bot's Mortivore, and the bot regenerated it in answer (`answer: survive it (+10.14)`), 25 times before #6810 stopped the repeats. The counter changes creature types and removes nothing, and nothing on the wire said so: `until_end_of_turn` is for a change that ends with the turn, and a triggered row may declare only `remove` among the answers.
+
+### Decision
+
+1. **A target entry declares a lasting direction.** `TargetPurpose.Lasting` (`lasting` on the wire), `"benefit"` or `"harm"`: which way a change to the picked permanent that does not end with the turn (a counter, a type) cuts for its controller. `effects.Register` refuses another value, a clause that cannot pick a permanent, and a lasting change beside a removal of the same target (damage, an exile, a removal's gift). Omo declares a lasting benefit on both slots. Nothing else declares it yet.
+2. **A declared benefit is no threat** (`BenefitsNoThreat`). An opponent's item whose declared entry for the bot's creature is a benefit, until end of turn or lasting, with no damage, exile or gift beside it, is not read as removal: a spell's entry by `castEntryFor`, an activated item's by its row in `activated_abilities`, a triggered item's by the `ability_rows` row whose label is the stack item's label less the card's name and separator, capitalised (`game.abilityRowLabel`'s form). An item that declares nothing stays presumed removal: Ravenous Chupacabra's and Banisher Priest's triggers declare nothing.
+
+### Measurements
+
+`docs/bot-testing.md` has the runs. The strength position `benefit-ab02fe75-2294-s3` is seed 32022's window before the first shield, derived from #6810's `reshield-ab02fe75-2294-s3` with the shield cut from the log and Omo's row declared: today's heuristic passes; with the switch off it regenerates.
+
+## Amendment 2026-12-18 (#6700): a bite's damage comes from the biter
+
+**Status:** Accepted. The code is in the PR that adds this section, behind one `Config` switch, `PriceBites`, on in `DefaultConfig()` and off in `BaselineConfig()`; the arena's `heuristic-nobites` is `DefaultConfig()` with it off.
+**Issue:** [#6700](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6700). Sprint: S75 — Agents at the table: a current seat, quieter turns, sharper bots.
+**Amends:** the amendment of 2026-10-08 (target entries) and its damage pricing (`DamageByLethality`).
+
+### The problem
+
+Bite Down ("target creature you control deals damage equal to its power to target creature or planeswalker you don't control") declared only `remove`. The heuristic priced both picks as removal: the bot's own biter as a creature it loses (#6566's own-removal price) and the recipient as removed, whatever bit it and whatever protected it. In #3615's round 9 (`judged-a8d07aa9-807-s2`) the bot cast Bite Down with Elvish Mystic at Aurelia, the Law Above, whose Spirit Mantle gives protection from creatures: the damage is prevented (CR 702.16e) and the card was wasted. Its best real pick, the biggest biter at a creature it kills, was priced below the Mystic because the bigger biter cost more to "lose". A `damage` entry cannot say this: the amount is the biter's power, counted at resolution, and the source is the biter, not the spell.
+
+### Decision
+
+1. **A target entry declares a biter.** `TargetPurpose.Bites` (`bites` on the wire), on the biter's slot: the picked creature deals damage equal to its power to the move's picks in the other slots, as that damage's source. `effects.Register` refuses it on a clause that cannot pick a permanent, in a statement with one clause, and beside any other amount on the same slot. `effects.BitingSpell` declares it, so Bite Down, Master's Rebuke, Thrash and Hard-Hitting Question do. Other bites and fights (a two-sided fight, a doubled bite, a bite inside a mode) declare nothing yet and keep their prices.
+2. **A bite is priced by the biter's damage** (`PriceBites`, `aiseat/heuristic/bites.go`). The biter's pick costs nothing and is not an own-removal pick. Every other pick is priced as declared damage equal to the biter's power from the biter, through `damageCardValue` (removal if it kills, `DamageChip` if not; deathtouch counts), and at nothing when the recipient has protection from the biter.
+
+### Measurements
+
+`docs/bot-testing.md` has the runs. The judged position's view is frozen without the declaration, so it stays a known miss; `bite-a8d07aa9-807-s2` is the same board with today's view of Bite Down: today's heuristic passes, and with the switch off it bites Aurelia.

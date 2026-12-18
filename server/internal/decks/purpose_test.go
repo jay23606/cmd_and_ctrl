@@ -87,7 +87,6 @@ var valueIsTheirTarget = map[string]string{
 	"Doom Blade":         "removal",
 	"Go for the Throat":  "removal",
 	"Infernal Grasp":     "removal",
-	"Feed the Swarm":     "removal",
 	"Withering Torment":  "removal",
 	"Anguished Unmaking": "removal",
 	"Mortify":            "removal",
@@ -100,13 +99,11 @@ var valueIsTheirTarget = map[string]string{
 	"Krosan Grip":        "removal",
 	"Ashes to Ashes":     "removal",
 	"Stitch Together":    "reanimation of the target, or its return to hand",
-	// The first three are stompy and weenie removal; Council's Judgment
-	// has no target at all (each player votes), but it is removal and
-	// its value is the permanent the table picks.
-	"Naturalize":         "removal",
-	"Bite Down":          "removal",
-	"Fateful Absence":    "removal",
-	"Council's Judgment": "removal",
+	// The first two are stompy and weenie removal. Bite Down declares its
+	// biter (#6700), and Council's Judgment, which has no target, its
+	// pick (picked_removal, #6921), so both are off this list.
+	"Naturalize":      "removal",
+	"Fateful Absence": "removal",
 	// orzhov-aristocrats
 	"Vindicate": "removal",
 }
@@ -118,7 +115,6 @@ var valueIsTheirTarget = map[string]string{
 // the generic floors.
 var noPrintedAmount = map[string]string{
 	"Dread Summons":           "each player mills X; the Zombies are counted at resolution",
-	"Living Death":            "a symmetric mass reanimation: a sweep purpose would price the sacrifice and miss the return",
 	"Rise of the Dark Realms": "mass reanimation from every graveyard",
 	"Call the Coppercoats":    "makes one token per creature the chosen opponents control, counted at resolution",
 	"Secure the Wastes":       "makes X tokens",
@@ -315,9 +311,12 @@ func specDeclaresPurpose(s effects.Spec) bool {
 	return false
 }
 
-// declaresBeyondAnswers reports whether p declares anything but Answers.
+// declaresBeyondAnswers reports whether p declares anything but Answers
+// and the flags that only qualify them: how a removal removes and when a
+// survive holds (#6789), which PurposeView.Priced leaves out too.
 func declaresBeyondAnswers(p game.Purpose) bool {
 	p.Answers = 0
+	p.RemovesByExile, p.SurviveNeedsGift = false, false
 	return !p.IsZero()
 }
 

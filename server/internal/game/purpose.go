@@ -58,6 +58,11 @@ type Purpose struct {
 	// N, with LandEntry left empty. The reader counts its controller's
 	// other lands: at least N, it enters untapped.
 	LandEntryOtherLandsAtLeast int
+	// LandEntryBasicsAtLeast is projected from a land's own "enters
+	// tapped unless you control N or more basic lands" (the battle
+	// lands): N, with LandEntry left empty. The reader counts its
+	// controller's basic lands: at least N, it enters untapped.
+	LandEntryBasicsAtLeast int
 	// CreatureAtDevotion is projected from a God's own devotion gate
 	// (#6659): "as long as your devotion to <colours> is less than N,
 	// this isn't a creature". Nil for every other card. The reader
@@ -84,8 +89,9 @@ type Purpose struct {
 	// cards equal to the greatest power among non-Human creatures you
 	// control" (Return of the Wildspeaker). Draws is then zero, since no
 	// printed number would be true; the reader counts from the view, as
-	// it does for TokensPerControlled. Declared on the card or a spell's
-	// mode only.
+	// it does for TokensPerControlled. Declared on the card, a spell's
+	// mode or an activated row (#6790: Garruk, Primal Hunter's −3,
+	// DrawCountGreatestPower).
 	DrawsCounted DrawCount
 	// EachPlayerDrawsX is set when each player, its controller among
 	// them, draws the announced X (#6714): Folio of Fancies' "{X}{X},
@@ -104,6 +110,39 @@ type Purpose struct {
 	// any-player activated row, where the activator and the
 	// controller differ (ADR 0106 §1 decision 8).
 	ControllerLosesLife int
+	// UntapsLands is set on an activated row that untaps every land its
+	// controller controls (#6713): Beledros Witherbloom's "Pay 10 life:
+	// Untap all lands you control". What it buys is the mana those lands
+	// make again this turn, so a reader prices it by what that mana casts.
+	UntapsLands bool
+	// LosesLifeTargetManaValue is set on a spell whose controller loses
+	// life equal to its target's mana value on resolution (#6713): Feed
+	// the Swarm. The life is not a cost (CR 118.1), so a reader takes it
+	// from the target the move names.
+	LosesLifeTargetManaValue bool
+	// UpkeepDamageEachPlayerGrows is set on a permanent that, at the
+	// beginning of its controller's upkeep, puts this many counters on
+	// itself and then deals damage equal to its counters to each player,
+	// its controller among them (#6793): Descent into Avernus 2. The
+	// damage grows each upkeep and hits every player alike, so whoever
+	// has the least life dies to it first. Declared on the card only.
+	UpkeepDamageEachPlayerGrows int
+	// PowerCountsCreatures is set on a creature whose power is the number
+	// of creatures its controller controls (#6723): Adeline, Resplendent
+	// Cathar. The tokens its controller makes as it attacks add to the
+	// damage it deals. Declared on the card only.
+	PowerCountsCreatures bool
+	// RemovesByExile is set on a spell whose removal of its target
+	// permanent exiles it (#6789): Deadly Rollick, Swords to Plowshares.
+	// Indestructible and regeneration do not answer it, so a reader does
+	// not pay for them against it. Declared on the card only.
+	RemovesByExile bool
+	// SurviveNeedsGift is set on a spell whose `survive` answer holds only
+	// when its gift was promised (#6789): Dawn's Truce's "if the gift was
+	// promised, permanents you control also gain indestructible". A
+	// reader prices the survive only on a cast that promises the gift.
+	// Declared on the card only.
+	SurviveNeedsGift bool
 	// Discards is how many cards its controller discards on
 	// resolution: a loot's 1, Faithless Looting's 2. A discard that is
 	// a COST is not here; it is the additional cost's own field.
@@ -139,6 +178,13 @@ type Purpose struct {
 	// entering is what a CreatureEnterPayoff pays on, so the heuristic
 	// prices only these by it (#3165). Never more than Tokens.
 	CreatureTokens int
+	// CreatureTokenPower and CreatureTokenToughness are each creature
+	// token's printed power and toughness, when every one of them is the
+	// same and the row declares it (#6851: Autarch Mammoth's 3/3
+	// Elephant). Zero when undeclared; the bot then prices a token at its
+	// flat token weight. Not an amount.
+	CreatureTokenPower     int
+	CreatureTokenToughness int
 	// TokensPerControlled makes the creature tokens an amount counted at
 	// resolution: the lowercase creature subtype whose count under its
 	// controller's control is how many it creates ("goblin" on Krenko,
@@ -153,6 +199,12 @@ type Purpose struct {
 	// Sweep marks a board wipe and says which permanents it removes
 	// (ADR 0126 §4). The zero Sweep is "not a wipe".
 	Sweep Sweep
+	// PickedRemoval marks a spell that removes ONE permanent of a class
+	// that nobody targets: it is chosen as the spell resolves, by a vote
+	// or by its controller (#6921). Council's Judgment exiles the
+	// nonland permanent its caster doesn't control with the most votes.
+	// The zero value is "none". Declared on the card only.
+	PickedRemoval PickedRemoval
 	// DeathPayoff is set on a TRIGGERED row that pays out whenever a
 	// creature its controller controls dies: Blood Artist, Zulaport
 	// Cutthroat (ADR 0126 §7). Refused on every other slot.
@@ -163,6 +215,17 @@ type Purpose struct {
 	// Its amounts are still what one death does. Refused without
 	// DeathPayoff.
 	DeathPayoffAnyCreature bool
+	// DeathPayoffOthersOnly: a DeathPayoff row that does not fire on
+	// its own source's death, "whenever another creature dies" (#6918):
+	// Syr Konrad, the Grim, Pitiless Plunderer. Refused without
+	// DeathPayoff.
+	DeathPayoffOthersOnly bool
+	// ReturnsGraveyardCreatures: the spell then puts every creature card
+	// each player exiled from their graveyard onto the battlefield under
+	// its owner's control (#6923: Living Death). It sits beside a Sweep
+	// that sacrifices every creature, which says what leaves. Refused
+	// off the card, or without that Sweep.
+	ReturnsGraveyardCreatures bool
 	// DiscardPayoff is set on a TRIGGERED row that pays out whenever
 	// its controller discards a card it matches: Mary Read and Anne
 	// Bonny's Treasure for an Island, Pirate or Vehicle card, Marauding
@@ -225,6 +288,10 @@ type Purpose struct {
 	// LandfallPayoff, CreatureEnterPayoff, LifeGainPayoff), and on a row
 	// that declares nothing one firing does.
 	Fires TriggerFrequency
+	// AttackersAtLeast is the creatures a player must attack with to
+	// fire a FiresPlayerAttacks row (#6922): Aurelia, the Law Above's 3
+	// and 5. Refused off such a row, and such a row needs it.
+	AttackersAtLeast int
 	// PerOpponent: one firing does its amounts once for each opponent
 	// of its controller (#6659): Adeline, Resplendent Cathar's attack
 	// trigger is {Fires: you_attack, Tokens: 1, CreatureTokens: 1,
@@ -297,6 +364,10 @@ type Purpose struct {
 	// Resolute Survivors' 1. (DiscardPayoff.DamageEachOpponent is the
 	// same amount PER discarded card, on a discard payoff.)
 	DamageEachOpponent int
+	// DamageDefender is the damage one firing of a creature_attacks row
+	// deals the player or planeswalker the attacking creature attacks
+	// (#6724): Hellrider's 1. Refused on any other row.
+	DamageDefender int
 	// LifeGain is the life its controller gains: Resolute Survivors' 1.
 	LifeGain int
 	// LoseLifeEachOpponent is the life each opponent loses, on a
@@ -319,6 +390,20 @@ type Purpose struct {
 	// the reader counts. Refused off the card and on a letter outside
 	// WUBRG.
 	DevotionDrain string
+	// DamageBonus is set on a permanent that makes the damage its
+	// controller's sources deal to opponents bigger while it is on the
+	// battlefield (#6638): Torbran, Thane of Red Fell's "plus 2" for a
+	// red source, Fiery Emancipation's triple. The engine's replacement
+	// does the damage; this only says what it adds, so a reader can
+	// price the amplifier by the sources it adds to. Refused off the
+	// card.
+	DamageBonus *DamageBonus
+	// OpponentsCantBlock is set on a spell after which no creature its
+	// controller's opponents control can block this turn (#6610): Taunt
+	// from the Rampart's "those creatures can't block". The engine's
+	// restriction does it; this only says so, so a reader can count the
+	// attack it opens. Refused off the card.
+	OpponentsCantBlock bool
 	// CounterRefundsMana is set on a counterspell whose controller later
 	// adds mana equal to the countered spell's mana value (#6657): Mana
 	// Drain's "At the beginning of your next main phase, add an amount
@@ -377,6 +462,11 @@ type Purpose struct {
 	// TriggerDoubler, as InstantSorceryExtraTriggers; the heuristic
 	// multiplies the bot's death payoffs by it.
 	DeathExtraTriggers int
+	// ControlPassesEachUpkeep: the permanent's control passes to the
+	// player whose upkeep begins, every upkeep (#6924: Alexios, Deimos of
+	// Kosmos), so whoever holds it now holds it for one turn. Refused off
+	// the card.
+	ControlPassesEachUpkeep bool
 
 	// DoublesPlusOneCounters: whenever one or more +1/+1 counters would
 	// be put on a creature its controller controls, twice that many are
@@ -390,8 +480,30 @@ type Purpose struct {
 	// Bristly Bill, Spine Sower's "{3}{G}{G}: Double the number of
 	// +1/+1 counters on each creature you control." The amount is the
 	// board's, so it is a flag the reader counts from the view. Refused
-	// off an activated row of its controller's own.
+	// off an activated row of its controller's own, or a triggered row
+	// that fires on its source's attack (Kalonian Hydra, #6921).
 	DoublesTeamCounters bool
+	// TeamCounters is the +1/+1 counters an activated row puts on each
+	// creature its controller controls, to stay, as it resolves (#6665):
+	// Leyline of Abundance's "{6}{G}{G}: Put a +1/+1 counter on each
+	// creature you control." 1. The creatures are the board's, so the
+	// reader counts them from the view, as it does DoublesTeamCounters'.
+	// Refused off an activated row of its controller's own.
+	TeamCounters int
+	// LandsFromGraveyard: an activated row puts every land card in its
+	// controller's graveyard onto the battlefield (#6809): Aftermath
+	// Analyst's "{3}{G}, Sacrifice this creature: Return all land cards
+	// from your graveyard to the battlefield tapped." The amount is the
+	// graveyard's, so it is a flag the reader counts from the view, as
+	// Lands with none entering untapped. Refused off an activated row of
+	// its controller's own.
+	LandsFromGraveyard bool
+	// EachOpponentDiscards is how many cards each opponent of its
+	// controller discards, with no target (#6665): Tinybones, Bauble
+	// Burglar's "{3}{B}, {T}: Each opponent discards a card." 1. A
+	// target player's discard is that row's Targets entry instead.
+	// Refused off an activated row of its controller's own.
+	EachOpponentDiscards int
 	// TeamBaseX: the row sets each creature its controller controls to
 	// base power and toughness X/X until end of turn, X the activation's
 	// announced X (#6693): Mirror Entity's "{X}: Until end of turn,
@@ -463,6 +575,13 @@ type Purpose struct {
 	// TeamPump {Power: 1, Toughness: 1, Keywords: [trample]} with 4.
 	// Zero is every creature. Refused without a TeamPump.
 	TeamPumpMinPower int
+	// TeamPumpSubtype limits TeamPump to the creatures its controller
+	// controls with this creature subtype (#6723): Edgar Markov's "put a
+	// +1/+1 counter on each Vampire you control" as it attacks is
+	// TeamPump {Power: 1, Toughness: 1} with "Vampire". The counters
+	// stay, but the bot reads them for the swing they join. Empty is
+	// every creature.
+	TeamPumpSubtype string
 	// ResolutionMana is the mana an activated row of its controller's
 	// own adds on one numbered resolution of it in a turn (#4980):
 	// Soulbright Seeker's "If this is the third time this ability has
@@ -623,12 +742,34 @@ const (
 	// creature (#6659; Adeline, Resplendent Cathar's "whenever you
 	// attack", CR 508.1).
 	FiresYouAttack TriggerFrequency = "you_attack"
+	// FiresSelfDies: once, when its source dies (#6712; Kokusho, the
+	// Evening Star's "When Kokusho dies, each opponent loses 5 life").
+	// The row's amounts are what that one death does; the bot charges
+	// an opponent's into a sweep that kills the source.
+	FiresSelfDies TriggerFrequency = "self_dies"
+	// FiresCreatureAttacks: once for each creature its controller
+	// attacks with (#6724; Hellrider's "whenever a creature you control
+	// attacks"). The row's DamageDefender is what one firing deals the
+	// player that creature attacks.
+	FiresCreatureAttacks TriggerFrequency = "creature_attacks"
+	// FiresPlayerAttacks: once each combat ANY player attacks with at
+	// least AttackersAtLeast creatures (#6922; Aurelia, the Law Above's
+	// "whenever a player attacks with five or more creatures"). The
+	// row's amounts are what one firing does for its controller, and
+	// its DamageEachOpponent goes to its controller's opponents, the
+	// attacker among them, whoever attacked.
+	FiresPlayerAttacks TriggerFrequency = "player_attacks"
+	// FiresSaddledAttacks: once each time its source attacks while
+	// saddled (#6851; Autarch Mammoth's "whenever it attacks while
+	// saddled, create a 3/3 green Elephant"). The row's amounts are what
+	// saddling the Mount buys each attack; the bot prices a saddle by it.
+	FiresSaddledAttacks TriggerFrequency = "saddled_attacks"
 )
 
 // Known reports whether f is one of the declared frequencies.
 func (f TriggerFrequency) Known() bool {
 	switch f {
-	case FiresYourUpkeep, FiresOpponentDraw, FiresCombatDamageToPlayer, FiresCreatureEnters, FiresLifeGain, FiresSelfAttacks, FiresYouAttack:
+	case FiresYourUpkeep, FiresOpponentDraw, FiresCombatDamageToPlayer, FiresCreatureEnters, FiresLifeGain, FiresSelfAttacks, FiresYouAttack, FiresSelfDies, FiresCreatureAttacks, FiresPlayerAttacks, FiresSaddledAttacks:
 		return true
 	}
 	return false
@@ -642,6 +783,9 @@ const (
 	// DrawCountGreatestPowerNonHuman is the greatest power among the
 	// non-Human creatures its controller controls.
 	DrawCountGreatestPowerNonHuman DrawCount = "greatest_power_non_human"
+	// DrawCountGreatestPower is the greatest power among the creatures
+	// its controller controls (#6790: Garruk, Primal Hunter's −3).
+	DrawCountGreatestPower DrawCount = "greatest_power"
 )
 
 // AuraPurpose is Purpose.Aura: what an Aura does to what it enchants.
@@ -760,10 +904,43 @@ type TargetPurpose struct {
 	// TargetBenefit.
 	PumpPowerIsX     bool
 	PumpToughnessIsX bool
+	// Lasting is which way a change to the picked permanent that does
+	// not end with the turn cuts for its controller (#6757): a counter
+	// that helps (Omo, Queen of Vesuva's everything counter, a +1/+1
+	// counter), a type or an ability it keeps. TargetBenefit tells a bot
+	// that an opponent's item aimed at its creature is not removal, which
+	// nothing else on the wire says of a trigger that declares no damage.
+	// The zero value is "not declared". A change that also removes,
+	// damages or exiles the target declares nothing here.
+	Lasting TargetEffect
+	// Bites is set when the picked creature deals damage equal to its
+	// power to the move's picks in the other slots (#6700): Bite Down's
+	// "target creature you control deals damage equal to its power to
+	// target creature or planeswalker you don't control". The creature
+	// is the damage's source, so its protection, deathtouch
+	// and power decide what the other pick takes, and a recipient with
+	// protection from creatures takes nothing (CR 702.16e). Declared on
+	// the biter's slot; the biter itself is not harmed.
+	Bites bool
+	// PhasesOut is set when the clause phases its picked permanent out
+	// (CR 702.26): Teferi, Master of Time's "−3: Target creature you don't
+	// control phases out." The permanent is treated as though it does not
+	// exist until it phases in during its controller's next untap step
+	// (CR 702.26a, 702.26b), so a reader prices the pick by the turns it
+	// is gone, not as removal (#6788). Declared only on a clause that can
+	// pick a permanent, and on no other change to the same pick.
+	PhasesOut bool
+	// Copies is set when the clause copies the picked spell or ability on
+	// the stack for the row's controller (CR 707.10): Stella Lee's "Copy
+	// target instant or sorcery spell you control", Twincast, Strionic
+	// Resonator's "Copy target triggered ability you control". A reader
+	// prices the pick by what the copy does, not as a counter of it
+	// (#6758, #6667). Declared only on a clause that picks from the stack.
+	Copies bool
 }
 
-// TargetEffect is TargetPurpose.UntilEndOfTurn: which way a change that
-// ends with the turn cuts for the target's controller (#4302).
+// TargetEffect is TargetPurpose.UntilEndOfTurn and TargetPurpose.Lasting:
+// which way a change cuts for the target's controller (#4302, #6757).
 type TargetEffect string
 
 const (
@@ -820,7 +997,7 @@ func (r TargetReturn) IsZero() bool { return r == TargetReturn{} }
 func (t TargetPurpose) IsZero() bool {
 	return !t.HasPlayerAmount() && t.Damage == 0 && !t.DamageIsX && t.DamagePerTapped == 0 && t.Returns.IsZero() && !t.Reanimates &&
 		!t.Exiles && t.ExileGrows == "" && t.UntilEndOfTurn == "" && t.Pump == nil &&
-		!t.PumpPowerIsX && !t.PumpToughnessIsX
+		!t.PumpPowerIsX && !t.PumpToughnessIsX && t.Lasting == "" && !t.Bites && !t.PhasesOut && !t.Copies
 }
 
 // HasPlayerAmount reports whether the entry names an amount only a
@@ -936,6 +1113,18 @@ type LandfallPayoff struct {
 	// DamageEachOpponent is the damage its source deals to each
 	// opponent: Sabotender 1.
 	DamageEachOpponent int
+	// Mills is the cards its controller mills (#6696): Icetill Explorer
+	// 1. Not a payoff the bot prices, but cards the library loses, which
+	// a nearly empty library cannot spare.
+	Mills int
+	// TeamCounters is the +1/+1 counters it puts on each creature its
+	// controller controls of TeamSubtype, or on each creature it controls
+	// when TeamSubtype is empty (#6658): Avenger of Zendikar 1 on each
+	// Plant. The board it grows a land at a time is what a wipe or a
+	// removal of the source denies.
+	TeamCounters int
+	// TeamSubtype is the creature subtype TeamCounters reaches ("Plant").
+	TeamSubtype string
 }
 
 // CreatureEnterPayoff is what a row pays its controller for each
@@ -996,6 +1185,36 @@ type LifeGainPayoff LandfallPayoff
 func (p Purpose) IsZero() bool {
 	return p == Purpose{}
 }
+
+// PickedRemoval is a removal spell's untargeted pick (#6921): the class
+// it picks from (a SweepMatch), how it removes the pick (a SweepHow that
+// takes no amount), who picks, and whether only a permanent its
+// controller doesn't control can be picked.
+type PickedRemoval struct {
+	Matches SweepMatch
+	How     SweepHow
+	// By is PickedByVote (each player votes, CR 701.38) or
+	// PickedByController.
+	By PickedBy
+	// NotYours: "a permanent you don't control".
+	NotYours bool
+}
+
+// IsZero reports whether no picked removal is declared.
+func (r PickedRemoval) IsZero() bool { return r == PickedRemoval{} }
+
+// PickedBy is who chooses a PickedRemoval's permanent.
+type PickedBy string
+
+const (
+	// PickedByVote: each player votes for one (CR 701.38).
+	PickedByVote PickedBy = "vote"
+	// PickedByController: the spell's controller chooses one.
+	PickedByController PickedBy = "controller"
+)
+
+// PickedBys is every PickedBy, for validation.
+var PickedBys = []PickedBy{PickedByVote, PickedByController}
 
 // Sweep describes a board wipe: which permanents it matches, how it
 // removes them, and for damage or -N/-N, how much.
@@ -1208,6 +1427,8 @@ func CardPurposeOfPtr(c *Card) Purpose {
 			p.LandEntryUnlessLandTypes = d.Replacements[0].SelfUntappedWithLandTypes
 			// A slowland's only replacement.
 			p.LandEntryOtherLandsAtLeast = d.Replacements[0].SelfUntappedWithOtherLandsAtLeast
+			// A battle land's only replacement.
+			p.LandEntryBasicsAtLeast = d.Replacements[0].SelfUntappedWithBasicsAtLeast
 		}
 		for _, r := range d.Replacements {
 			if r.SelfEntersTapped {
@@ -1240,17 +1461,27 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		PileSplit:                   p.PileSplit + o.PileSplit,
 		EachPlayerDrawsX:            p.EachPlayerDrawsX || o.EachPlayerDrawsX,
 		ControllerLosesLife:         p.ControllerLosesLife + o.ControllerLosesLife,
+		UntapsLands:                 p.UntapsLands || o.UntapsLands,
+		LosesLifeTargetManaValue:    p.LosesLifeTargetManaValue || o.LosesLifeTargetManaValue,
+		UpkeepDamageEachPlayerGrows: p.UpkeepDamageEachPlayerGrows + o.UpkeepDamageEachPlayerGrows,
+		PowerCountsCreatures:        p.PowerCountsCreatures || o.PowerCountsCreatures,
+		RemovesByExile:              p.RemovesByExile || o.RemovesByExile,
+		SurviveNeedsGift:            p.SurviveNeedsGift || o.SurviveNeedsGift,
 		Discards:                    p.Discards + o.Discards,
 		Lands:                       p.Lands + o.Lands,
 		Tutors:                      p.Tutors + o.Tutors,
 		SelfMillTutor:               p.SelfMillTutor + o.SelfMillTutor,
 		Tokens:                      p.Tokens + o.Tokens,
 		CreatureTokens:              p.CreatureTokens + o.CreatureTokens,
+		CreatureTokenPower:          p.CreatureTokenPower,
+		CreatureTokenToughness:      p.CreatureTokenToughness,
 		TokensPerControlled:         p.TokensPerControlled,
 		Energy:                      p.Energy + o.Energy,
 		Sweep:                       p.Sweep,
 		DeathPayoff:                 p.DeathPayoff || o.DeathPayoff,
 		DeathPayoffAnyCreature:      p.DeathPayoffAnyCreature || o.DeathPayoffAnyCreature,
+		DeathPayoffOthersOnly:       p.DeathPayoffOthersOnly || o.DeathPayoffOthersOnly,
+		ReturnsGraveyardCreatures:   p.ReturnsGraveyardCreatures || o.ReturnsGraveyardCreatures,
 		DiscardPayoff:               p.DiscardPayoff,
 		OnOpponentDiscard:           p.OnOpponentDiscard,
 		LandfallPayoff:              p.LandfallPayoff,
@@ -1263,12 +1494,14 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		PreventCombatDamageToSelf:   p.PreventCombatDamageToSelf || o.PreventCombatDamageToSelf,
 		DamageToCreature:            p.DamageToCreature + o.DamageToCreature,
 		DamageEachOpponent:          p.DamageEachOpponent + o.DamageEachOpponent,
+		DamageDefender:              p.DamageDefender + o.DamageDefender,
 		LifeGain:                    p.LifeGain + o.LifeGain,
 		AwakenLand:                  p.AwakenLand + o.AwakenLand,
 		ExtraLandDrops:              p.ExtraLandDrops + o.ExtraLandDrops,
 		LandfallExtraTriggers:       p.LandfallExtraTriggers + o.LandfallExtraTriggers,
 		InstantSorceryExtraTriggers: p.InstantSorceryExtraTriggers + o.InstantSorceryExtraTriggers,
 		DeathExtraTriggers:          p.DeathExtraTriggers + o.DeathExtraTriggers,
+		ControlPassesEachUpkeep:     p.ControlPassesEachUpkeep || o.ControlPassesEachUpkeep,
 		LoseLifeEachOpponent:        p.LoseLifeEachOpponent + o.LoseLifeEachOpponent,
 		CastPayoff:                  p.CastPayoff,
 		ExtraLoyaltyActivations:     p.ExtraLoyaltyActivations + o.ExtraLoyaltyActivations,
@@ -1281,6 +1514,10 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		out.Fires, out.EnteringCounters, out.DrawsAtPower, out.LoseLifeThatMuch, out.DrawerLosesLife = o.Fires, o.EnteringCounters, o.DrawsAtPower, o.LoseLifeThatMuch, o.DrawerLosesLife
 	}
 	out.DoublesPlusOneCounters = p.DoublesPlusOneCounters || o.DoublesPlusOneCounters
+	out.PickedRemoval = p.PickedRemoval
+	if out.PickedRemoval.IsZero() {
+		out.PickedRemoval = o.PickedRemoval
+	}
 	out.CreatureEntryCounters = p.CreatureEntryCounters + o.CreatureEntryCounters
 	// #4978: the riders. A discover's N is one discover's, so a fused
 	// spell keeps the half that declares one rather than adding them.
@@ -1339,4 +1576,22 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 	}
 	out.Targets = ForTargets(targets...)
 	return out
+}
+
+// DamageBonus is what a damage amplifier adds to each damage event a
+// source of its controller deals an opponent or an opponent's permanent
+// (Purpose.DamageBonus, #6638). The event's amount is multiplied by
+// Times (when it is 2 or more) and then Plus is added; when both kinds
+// apply, the affected player orders them (CR 616.1), so a reader counts
+// the smaller "×Times then +Plus".
+type DamageBonus struct {
+	// Plus is added to each event: Torbran's 2.
+	Plus int
+	// Times multiplies each event: Fiery Emancipation's 3. 0 or 1 is
+	// no multiplier.
+	Times int
+	// Colors, when set, are the colour letters a source must have one of
+	// for the bonus to apply: Torbran's "R". Empty is any source its
+	// controller controls.
+	Colors string
 }

@@ -1260,6 +1260,22 @@ type PendingChoice struct {
 	// otherwise take every offer and ping-pong forever.
 	DeclineEndsLoop bool
 
+	// AcceptKeepsCard marks a confirm whose ACCEPT keeps a card in its
+	// chooser's hand that the decline puts elsewhere (#6713): Sylvan
+	// Library's "pay 4 life to keep it". A hint on the wire, like
+	// DeclineEndsLoop: a policy prices the keep by the room left in the
+	// hand, since a card kept past the hand size is discarded at cleanup.
+	AcceptKeepsCard bool
+
+	// AcceptDraws is how many cards a "yes" draws for the chooser, on a
+	// "you may draw" confirm (MayChoice.Draws: Rhystic Study's offer) or
+	// an optional trigger whose row declares its yes a draw
+	// (CatalogOptionalDraws: Solemn Simulacrum's death). Zero when the
+	// prompt declares none. A hint on the wire, like AcceptKeepsCard
+	// (#6920): a policy charges the draw what an opponent's per-draw
+	// punisher takes, and refuses one its library can't cover.
+	AcceptDraws int
+
 	// private marks a prompt whose WORDS name a card in a hidden zone
 	// (ADR 0133: the question an opening-hand action asks names the
 	// card in the chooser's hand). The wire keeps the prompt — the
@@ -4246,6 +4262,11 @@ func (g *Game) queuePickTargetLocked(tc TriggerContext, source Card, lki Charact
 //
 // Caller must hold g.mu.
 func (g *Game) queuePickTargetStepLocked(f *pickTargetFrame) {
+	// #6946, CR 603.3d: the targets are the board's as the trigger goes
+	// on the stack. A state-based action that has just moved a permanent
+	// only marks the layers stale, so a God whose devotion fell with it
+	// would still read as a creature and be offered for "any target".
+	g.layersCurrentForTargetsLocked()
 	for f.step < len(f.steps) {
 		clause := f.currentClause()
 		// The frame's source is a VALUE COPY taken when the trigger

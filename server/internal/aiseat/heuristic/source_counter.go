@@ -44,7 +44,7 @@ import "github.com/krakenhavoc/cmd_and_ctrl/server/internal/protocol"
 // sourceCounterValue prices the +1/+1 counters row declares it puts on
 // src, false when this Config or the window does not price them.
 func (p *Policy) sourceCounterValue(st *state, src *protocol.CardView, row *protocol.ActivatedAbilityView) (float64, bool) {
-	if !p.cfg.PriceSourceCounters || src == nil || row == nil || row.Purpose == nil || row.Purpose.SourceCounters <= 0 {
+	if !p.pricesSourceCounters(row) || src == nil || row.Purpose == nil || row.Purpose.SourceCounters <= 0 {
 		return 0, false
 	}
 	if st.bf[src.InstanceID] == nil || src.Controller != st.me || !isCreature(src) || row.SacrificeSelf {
@@ -65,4 +65,32 @@ var blockersStillToCome = map[string]bool{
 	"precombat_main":    true,
 	"begin_combat":      true,
 	"declare_attackers": true,
+}
+
+// pricesSourceCounters reports whether this Config prices row's counters
+// on its source: every such row under PriceSourceCounters, and under
+// PriceUntappedSourceCounters (#6809) a row whose cost does not tap its
+// source. The arena case against the switch above is a Walker that grew
+// before combat and stayed tapped through every opponent's turn; a row
+// that does not tap (Bristling Hydra's "Pay {E}{E}{E}: Put a +1/+1
+// counter on this creature") gives up no blocker, so the counter it
+// puts is the whole of the trade, and such a row is not charged the
+// flat tappedBlocker a non-tap row of a creature otherwise pays
+// (moves.go). Its energy, mana or other cost is charged as before.
+//
+// Under PriceSorcerySourceCounters (#6665) a row that may be activated
+// only as a sorcery is priced too, tap or not: outlast (Abzan Falconer's
+// "{W}, {T}: Put a +1/+1 counter on this creature. Outlast only as a
+// sorcery"). The case against the switch is a row that could wait for
+// the end step before the bot's untap and tap for free there; a
+// sorcery-speed row has no such window, so the flat price only ever
+// left it unused (0 of 6 seat-games offered in #6665's sweep). Its tap
+// is still charged by tapCreatureCost: before combat the attack it
+// gives up, after combat the blocker.
+func (p *Policy) pricesSourceCounters(row *protocol.ActivatedAbilityView) bool {
+	if row == nil {
+		return false
+	}
+	return p.cfg.PriceSourceCounters || (p.cfg.PriceUntappedSourceCounters && !row.TapCost) ||
+		(p.cfg.PriceSorcerySourceCounters && row.SorcerySpeed)
 }

@@ -18,8 +18,13 @@ import (
 //   - DrawsCounted "creatures": the creatures the bot controls;
 //   - DrawsCounted "greatest_power_non_human": the greatest power among
 //     its non-Human creatures;
-//   - PileSplit n: the pile the bot keeps of an opponent's split, which
-//     the splitter makes as small as it can: (n−1)/2 cards, 2 of 5.
+//   - DrawsCounted "greatest_power": the greatest power among all its
+//     creatures (#6790, Garruk, Primal Hunter's −3, an activated row);
+//   - PileSplit n: the pile the bot keeps of an opponent's split. The
+//     bot takes the pile worth more, so whatever the split, it keeps at
+//     least half of what the n cards are worth: n/2 cards, 2.5 of 5
+//     (Config.PricePileHalf). Off, it is (n−1)/2 cards, 2 of 5: the
+//     smaller pile of a near-even split, which the bot never takes.
 //
 // Config.PriceDrawRoom: a card past the hand the bot can hold through
 // its next cleanup is discarded there (CR 514.1), so it is worth only
@@ -34,8 +39,9 @@ import (
 const drawOverflowShare = 0.25
 
 // drawnCards is how many cards a purpose puts into the bot's hand on
-// this board, with `x` the announced X.
-func (st *state) drawnCards(ps purposeSet, x int) float64 {
+// this board, with `x` the announced X, and a pile split's kept pile at
+// half the cards revealed when pileHalf is set.
+func (st *state) drawnCards(ps purposeSet, x int, pileHalf bool) float64 {
 	n := float64(ps.draws)
 	if ps.drawsX {
 		n += float64(max(x, 0))
@@ -45,8 +51,14 @@ func (st *state) drawnCards(ps purposeSet, x int) float64 {
 		n += float64(st.controlledCreatures(false))
 	case "greatest_power_non_human":
 		n += float64(st.greatestPower(true))
+	case "greatest_power":
+		// #6790: Garruk, Primal Hunter's −3.
+		n += float64(st.greatestPower(false))
 	}
-	if ps.pileSplit > 1 {
+	switch {
+	case ps.pileSplit > 1 && pileHalf:
+		n += float64(ps.pileSplit) / 2
+	case ps.pileSplit > 1:
 		n += float64(ps.pileSplit-1) / 2
 	}
 	return n
@@ -87,6 +99,26 @@ func (st *state) eachOwnCreature(nonHuman bool, f func(*protocol.CardView)) {
 // Config.PriceDrawRoom. `self` is the card being cast, which leaves the
 // hand.
 func (p *Policy) drawsValue(st *state, n float64, self *protocol.CardView) float64 {
+	if n <= 0 {
+		return 0
+	}
+	// #6920: an opponent's Sheoldred charges each card (draw_punisher.go).
+	punish, dies := st.drawPunishCost(p.cfg, n)
+	if dies {
+		return suicideValue
+	}
+	return p.drawsValueUnpunished(st, n, self) - punish
+}
+
+// drawsValueUnpunished is drawsValue before the opponents' per-draw
+// punishers.
+func (p *Policy) drawsValueUnpunished(st *state, n float64, self *protocol.CardView) float64 {
+	// #6790 (library_clock.go): a draw past the library's last card
+	// loses the game, and the cards under the clock's floor buy nothing.
+	n, decks := p.libraryDraws(st, n)
+	if decks {
+		return suicideValue
+	}
 	if n <= 0 {
 		return 0
 	}

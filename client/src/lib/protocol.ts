@@ -5290,6 +5290,16 @@ export interface PurposeView {
   // #6595: the death_payoff row also fires on another player's
   // creature's death (Blood Artist, Falkenrath Noble).
   death_payoff_any_creature?: boolean;
+  // #6918: the death_payoff row does not fire on its own source's
+  // death ("another creature": Syr Konrad, Pitiless Plunderer).
+  death_payoff_others_only?: boolean;
+  // #6924: the permanent's control passes to the player whose upkeep
+  // begins, every upkeep (Alexios, Deimos of Kosmos).
+  control_passes_each_upkeep?: boolean;
+  // #6923: the spell returns every creature card each player exiled
+  // from their graveyard, beside a Sweep that sacrifices every creature
+  // (Living Death).
+  returns_graveyard_creatures?: boolean;
   // #6610: the life each opponent loses on one firing of a triggered
   // row (one death of a death_payoff row: Zulaport Cutthroat 1).
   lose_life_each_opponent?: number;
@@ -5341,6 +5351,15 @@ export interface PurposeView {
   // #6595: an activated row that doubles the +1/+1 counters on each
   // creature its controller controls (Bristly Bill, Spine Sower).
   doubles_team_counters?: boolean;
+  // #6665: an activated row that puts this many +1/+1 counters on each
+  // creature its controller controls (Leyline of Abundance 1).
+  team_counters?: number;
+  // #6809: an activated row that returns every land card in its
+  // controller's graveyard to the battlefield (Aftermath Analyst).
+  lands_from_graveyard?: boolean;
+  // #6665: an activated row whose controller's opponents each discard
+  // this many cards (Tinybones, Bauble Burglar 1).
+  each_opponent_discards?: number;
   // #4320: on an activated row of its controller's own, or (#6594) on the
   // card, or (#6610) on a spell's mode, what it gives each creature its controller controls until end
   // of turn, with no target (Purphoros, God of the Forge's {2}{R} row:
@@ -5430,6 +5449,12 @@ export interface TargetPurposeView {
   pump_power_is_x?: boolean;
   pump_toughness_is_x?: boolean;
   // #4977: `pump.cant_block` is a harm's "can't block this turn".
+  // #6757: which way a change that does not end with the turn (a
+  // counter, a type) cuts for the picked permanent's controller.
+  lasting?: "benefit" | "harm";
+  // #6700: the picked creature deals damage equal to its power to the
+  // move's picks in the other slots, as their source (Bite Down).
+  bites?: boolean;
 }
 
 // TargetReturnView is what a removal spell hands the controller of the
@@ -5455,6 +5480,8 @@ export interface LandfallPayoffView {
   counters?: number;
   energy?: number;
   damage_each_opponent?: number;
+  // #6696: the cards its controller mills per land.
+  mills?: number;
 }
 
 // ActivationPurposeView is ADR 0106's name for PurposeView.

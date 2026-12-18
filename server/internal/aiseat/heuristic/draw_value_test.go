@@ -3,6 +3,7 @@ package heuristic_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"testing"
 
 	"github.com/google/uuid"
@@ -125,14 +126,21 @@ func TestReturnOfTheWildspeakerCountsTheGreatestNonHumanPower(t *testing.T) {
 	}
 }
 
-// Fact or Fiction keeps two of its five, so it is priced at two cards
-// drawn, the same as a Divination of its cost would be.
-func TestFactOrFictionIsPricedAsTwoCards(t *testing.T) {
+// Fact or Fiction keeps the pile worth more of its five, so it is priced
+// at half of them, 2.5 cards (Config.PricePileHalf); off, at two, the
+// same as a Divination of its cost.
+func TestFactOrFictionIsPricedAsHalfItsCards(t *testing.T) {
 	cfg := heuristic.DefaultConfig()
 	fof := drawRank(t, cfg, factOrFiction(cardID(1)), -1, 1)
 	two := drawRank(t, cfg, sorcery(cardID(1), 0, "Divination", "{3}{U}", &protocol.PurposeView{Draws: 2}), -1, 1)
-	if fof != two {
-		t.Errorf("Fact or Fiction %.2f, a two-card draw %.2f — want the same", fof, two)
+	if d, want := fof-two, 0.5*cfg.Weights.Hand; math.Abs(d-want) > 1e-9 {
+		t.Errorf("Fact or Fiction %.2f, a two-card draw %.2f: want half a card (%.2f) more", fof, two, want)
+	}
+	off := cfg
+	off.PricePileHalf = false
+	if fof, two := drawRank(t, off, factOrFiction(cardID(1)), -1, 1),
+		drawRank(t, off, sorcery(cardID(1), 0, "Divination", "{3}{U}", &protocol.PurposeView{Draws: 2}), -1, 1); fof != two {
+		t.Errorf("PricePileHalf off: Fact or Fiction %.2f, a two-card draw %.2f, want the same", fof, two)
 	}
 }
 
@@ -160,5 +168,20 @@ func TestCountedDrawSwitchesAreOnOnlyInDefaultConfig(t *testing.T) {
 	}
 	if b := heuristic.BaselineConfig(); b.PriceCountedDraws || b.PriceDrawRoom {
 		t.Error("BaselineConfig prices counted draws or the draw room; want both off")
+	}
+}
+
+// #6790: Garruk, Primal Hunter's −3 counts every creature's power, a
+// Human's too.
+func TestGreatestPowerCountsEveryCreature(t *testing.T) {
+	cfg := heuristic.DefaultConfig()
+	w := sorcery(cardID(1), 0, "Garruk's draw", "{4}{G}",
+		&protocol.PurposeView{DrawsCounted: "greatest_power", Answers: &[]string{"value"}})
+	beast := creature(cardID(20), 0, "Beast", 4, 4)
+	human := creature(cardID(21), 0, "Knight", 6, 6)
+	human.TypeLine = "Creature — Human Knight"
+	withBeast := drawRank(t, cfg, w, -1, 1, beast)
+	if both := drawRank(t, cfg, w, -1, 1, beast, human); both <= withBeast {
+		t.Errorf("a 6-power Human: %.2f, a 4-power Beast alone: %.2f — want the Human counted", both, withBeast)
 	}
 }

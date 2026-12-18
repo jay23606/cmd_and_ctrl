@@ -63,6 +63,12 @@ func (p *Policy) sacrificeCost(st *state, ids []string) float64 {
 		if p.cfg.SacrificeDyingAnyway {
 			keep -= p.dyingAnyway(st, c)
 		}
+		// #6850 (sacrifice_exiled.go): an exile takes it for certain, and
+		// its own death triggers with it.
+		if p.exiledAnyway(st, c) {
+			keep = 0
+			v -= p.cfg.DeathPayoff * float64(ownDeathRows(c))
+		}
 		// #4991: a spare creature token costs the blocker it is, not
 		// its body (spare_token.go).
 		lost := p.sacrificedValue(st, c)
@@ -344,11 +350,28 @@ func (p *Policy) dyingAnywayEligible(st *state, m legal.Move) bool {
 	if !p.cfg.SacrificeDyingAnyway {
 		return false
 	}
-	if c := m.Cost; c != nil && (c.Life > 0 || c.Loyalty != 0 || len(c.Counters) > 0 || c.Hand > 0 || c.Energy > 0) {
+	lifeOK := p.doomedLifeOK(st, m.Cost)
+	if c := m.Cost; c != nil && ((c.Life > 0 && !lifeOK) || c.Loyalty != 0 || c.Hand > 0 || c.Energy > 0) {
 		return false
 	}
 	var ids []string
+	// #6682 (doomed_counters.go): counters removed from a permanent the
+	// bot is about to lose are spent the same way.
+	if c := m.Cost; c != nil && len(c.Counters) > 0 {
+		if !p.cfg.DoomedCounters || !p.cfg.PriceAnswers {
+			return false
+		}
+		for _, cp := range c.Counters {
+			ids = append(ids, cp.CardID.String())
+		}
+	}
 	switch m.Kind {
+	case legal.KindMana:
+		// #6850: an Altar's sacrifice of what an exile is taking.
+		if !p.cfg.SacrificeExiledAnyway {
+			return false
+		}
+		ids = manaSacrificeIDs(m)
 	case legal.KindCast:
 		if paramsSet(m.Params, without(nonManaCastKeys, "sacrifice_ids")) {
 			return false
@@ -366,6 +389,11 @@ func (p *Policy) dyingAnywayEligible(st *state, m legal.Move) bool {
 		}
 		keys := without(nonManaActivateKeys, "sacrifice_ids")
 		cp := *row
+		if lifeOK {
+			// doomed_life_outlet.go: the row's little life is priced
+			// with the move, and does not keep it off the bar.
+			cp.LifeCost = 0
+		}
 		ids = append(ids, ap.SacrificeIDs...)
 		// ADR 0142 decision 6: the outlets the cost does not name in
 		// sacrifice_ids — the row's own source, and a `sac_outlet`

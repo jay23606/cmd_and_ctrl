@@ -39,12 +39,18 @@ import (
 //
 // A held cast is not the window's best move and no member of the turn
 // plan (plan.go), so the mana goes to what the bot develops; it passes
-// when nothing else clears the bar. The card stays in hand, and the end
-// step before the bot's turn casts it with whatever mana is left.
+// when nothing else clears the bar. Since #6770 (Config.HoldRemovalMana)
+// it is a hold card for holdup.go, which keeps its mana open when that
+// is worth more than what the mana develops. The card stays in hand, and
+// the end step before the bot's turn casts it with whatever mana is left.
 
 // holdsRemoval reports whether m is instant removal held for an
 // opponent's turn (Config.HoldInstantRemoval).
 func (p *Policy) holdsRemoval(st *state, m legal.Move) bool {
+	if p.discardedAtCleanup(st, m) {
+		// #6969 (cleanup_release.go): the cleanup would discard it.
+		return false
+	}
 	if p.keepsAnswer(st, m) {
 		// #6626 (keep_answers.go): the only answer, kept for a real threat.
 		return true
@@ -78,6 +84,10 @@ func (p *Policy) holdsRemoval(st *state, m legal.Move) bool {
 			return false
 		}
 		if st.inCombatWithMe(bc.InstanceID) {
+			return false
+		}
+		if p.cfg.ReleaseMarkedKills && killsOnlyWithMarked(card, cp, t, bc) {
+			// marked_damage.go (#6771): the kill ends at cleanup.
 			return false
 		}
 		if p.cfg.HoldRemovalThroughStack && st.opponentTargetsOnStack(bc.InstanceID) {

@@ -48,7 +48,7 @@ func (p *Policy) blockerLoss(st *state, c *protocol.CardView) float64 {
 	if diesRow(c) {
 		// The row pays out as it dies: the body is lost, its abilities
 		// are cashed, and what they pay is worth about a card.
-		v = max(v-st.w.Hand, 0)
+		v = max(v-p.diesRowCredit(st, c), 0)
 	} else if !c.IsToken || c.IsCommander {
 		v = max(v, st.permanentValue(c))
 	}
@@ -60,17 +60,23 @@ func (p *Policy) blockerLoss(st *state, c *protocol.CardView) float64 {
 
 // blockLossValue is lossValue with each lost blocker priced by
 // blockerLoss.
-func (p *Policy) blockLossValue(st *state, atk *protocol.CardView, blockers []*protocol.CardView) float64 {
+// A blocker in kept is not lost (#6637: a grant the bot holds saves it).
+func (p *Policy) blockLossValue(st *state, atk *protocol.CardView, blockers []*protocol.CardView, kept ...*protocol.CardView) float64 {
 	if !p.cfg.BlockTradesByCard {
 		return st.lossValue(atk, blockers)
 	}
 	v := 0.0
 	for _, blk := range st.losses(atk, blockers) {
+		if containsCard(kept, blk) {
+			continue
+		}
 		l := p.blockerLoss(st, blk)
 		if hasKeyword(atk, "deathtouch") {
 			l *= 1.25
 		}
-		v += l
+		// #6796 (Config.BlockDeathCredits): what my death payoffs pay
+		// for it.
+		v += max(l-p.ownDeathCredit(st, blk), 0)
 	}
 	return v
 }

@@ -38,12 +38,19 @@ func TestTriggerFrequencyDeclarations(t *testing.T) {
 		{"72deedab-7c17-4505-aeca-4bc8596d80a5", "Tribute to the World Tree", []game.Purpose{
 			{Fires: game.FiresCreatureEnters, Draws: 1, EnteringCounters: 2, DrawsAtPower: 3},
 		}},
+		// #6903: The Great Henge, a counter and a card for each nontoken
+		// creature that enters.
+		{"78427103-9543-41fb-b6d4-72963fe87275", "The Great Henge", []game.Purpose{
+			{Fires: game.FiresCreatureEnters, Draws: 1, EnteringCounters: 1},
+		}},
 		{"73089a39-a2f6-4aa2-a058-e6551475153d", "Sanguine Bond", []game.Purpose{{Fires: game.FiresLifeGain, LoseLifeThatMuch: true}}},
 		{"34f34409-326d-4994-a0ea-1a69aa278f03", "Sheoldred, the Apocalypse", []game.Purpose{{Fires: game.FiresOpponentDraw, DrawerLosesLife: 2}}},
 		// #6659: a Human for each opponent, each time its controller attacks.
 		{"38515f89-348b-4cf3-b7bd-1f6fe4ce2fba", "Adeline, Resplendent Cathar", []game.Purpose{
 			{Fires: game.FiresYouAttack, Tokens: 1, CreatureTokens: 1, PerOpponent: true},
 		}},
+		// #6724: 1 to the defender, once for each creature its controller attacks with.
+		{"f02557b0-f422-48cb-875e-2c814c39967d", "Hellrider", []game.Purpose{{Fires: game.FiresCreatureAttacks, DamageDefender: 1}}},
 	} {
 		got := rows(c.oracle, c.name)
 		if len(got) != len(c.want) {
@@ -97,6 +104,11 @@ func TestTriggerFrequencyGuard(t *testing.T) {
 		{"the drawer loses", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresOpponentDraw, DrawerLosesLife: 2}, ""},
 		{"the drawer loses on upkeep", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresYourUpkeep, DrawerLosesLife: 2}, "does not fire on an opponent drawing"},
 		{"the drawer loses without fires", effects.PurposeOnTriggered, game.Purpose{DrawerLosesLife: 2}, "without Fires"},
+		{"a ping per attacker", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresCreatureAttacks, DamageDefender: 1}, ""},
+		{"a ping per attacker on its own attack", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresSelfAttacks, DamageDefender: 1}, "does not fire on each creature"},
+		{"a ping without fires", effects.PurposeOnTriggered, game.Purpose{DamageDefender: 1}, "without Fires"},
+		{"a negative ping", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresCreatureAttacks, DamageDefender: -1}, "negative"},
+		{"a firing that does nothing", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresCreatureAttacks}, "declares nothing one firing does"},
 		{"per opponent", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresYouAttack, Tokens: 1, CreatureTokens: 1, PerOpponent: true}, ""},
 		{"per opponent without fires", effects.PurposeOnTriggered, game.Purpose{Tokens: 1, PerOpponent: true}, "without Fires"},
 		{"per opponent alone", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresYouAttack, PerOpponent: true}, "declares nothing one firing does"},

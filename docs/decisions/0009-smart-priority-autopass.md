@@ -1837,6 +1837,100 @@ The agreement fixture gains `own_beginning_of_combat_manland_and_keyword_grant`
 (verdict pass at the default settings), and the browser test asserts the
 ticked half. The text of `docs/protocol.md` and `docs/mcp-seat.md` follows.
 
+### Amendment of 2026-12-18 (#6860): an opponent's empty end step holds a flash creature or an instant-speed token maker
+
+**Problem.** Flash creatures declare `makes_blocker` (ADR 0142 sweep ruling
+7), and so do the instant-speed token makers (Raise the Alarm, Secure the
+Wastes). Under #4734 `makes_blocker` matches only a combat that involves
+you, so at an opponent's empty end step those casts carried `answers_now:
+false` and were no response. Rule 7's opponent's-end-step key window never
+held for them. That contradicted #2877's promise that a value instant
+still stops you at an opponent's end step, and the end step is exactly
+where these cards are held. The round-12 audit (#6860) counted 50 such
+passes in 308 games, every one a window where the heuristic seat cast
+Faerie Mastermind, Raise the Alarm, High Fae Trickster or another such
+card.
+
+**Decision.** The owner's direction for the round-13 routines
+(2026-12-18): smart auto-pass stops at an opponent's end step while the
+player holds a flash or instant-speed play of this kind. This is the
+recommended option of #6860, and it applies at the default settings.
+
+**The rule.** At an opponent's end step with nothing on the stack, a cast
+that declares `makes_blocker` matches (`answerWindow.oppEndEmpty`,
+`castAnswersNow`). Rule 7's key window then holds, in Smart and Careful
+alike, and the browser and the MCP seat read the same verdict. These are
+unchanged:
+
+- an activation that declares `makes_blocker` (a manland, Castle
+  Ardenvale's token) does not match there. An activated row the player
+  can use every turn would stop every opponent's end step, the #4734
+  complaint;
+- with an opponent's item on the stack, the cast is judged as before
+  (rule 6);
+- `survive`, `pump` and the other kinds a flash card may declare beside
+  it (Ripples of Potential) do not match there. A cast with no declared
+  answer still keeps its class, so it already stopped there.
+
+**Fixture.** `smart_pass_agreement.json` gains
+`opponent_end_step_flash_creature` (Faerie Mastermind) and
+`opponent_end_step_instant_token_maker` (Raise the Alarm), both "stop".
+`TestAnswersNowMakesBlockerCastAtAnOpponentsEndStep` (internal/legal)
+pins the window and what it leaves out.
+
+### Amendment of 2026-12-18 (#6941): ninjutsu holds your own declare blockers step
+
+**Problem.** A ninjutsu row (CR 702.49a, commander ninjutsu included)
+declares `survive` (ADR 0142's retag: the return pulls an attacker out of
+reach of what is on the stack). In the declare blockers step `survive`
+matches only a creature of yours that is blocking or blocked, so with an
+unblocked attacker, the one board on which ninjutsu can be activated at all
+(its cost returns an unblocked attacker, CR 509.1h), the move carried
+`answers_now: false`. Smart auto-pass then passed the step, and once
+combat damage is dealt the swap no longer gets the Ninja's combat damage
+trigger. The data14 audit (develop `a50bef6da`, 2026-12-18) found the
+heuristic seat taking ninjutsu in windows smart auto-pass passed.
+
+**Decision.** A missed window is the failure this ADR ranks worst (§3: a
+stop over a missed window). The keyword's whole use is this step, and the
+cost already keeps the move off every other board, so the stop costs a
+player nothing on a turn without a Ninja to swap in.
+
+**The rule.** In the declare blockers and first-strike damage steps, a
+ninjutsu activation matches while the seat controls an unblocked attacker
+(`answerWindow.ownUnblocked`, `ninjutsuVerdict`). These are unchanged:
+
+- any other row that declares `survive` keeps the table above: it matches
+  there only for a creature of yours that is blocking or blocked;
+- the regular combat damage step and end of combat still match nothing.
+
+`TestAnswersNowNinjutsuWithAnUnblockedAttacker` (internal/legal) pins the
+window and the survive row it leaves alone.
+
+### Amendment of 2026-12-18 (#6965): an opponent's empty end step holds a draw instant
+
+**Problem.** The #6860 amendment above covers a cast that declares
+`makes_blocker`. A draw instant that also declares another kind fell
+between it and #2877: Intellectual Offering draws three and declares
+`combat_grant`, which matches no combat at an opponent's end step, so its
+cast carried `answers_now: false` and smart auto-pass passed the window a
+careful player casts it in (the passaudit routine, seeds 20609 turn 13 and
+20621 turn 9). An undeclared or `value`-only draw spell already stopped
+there.
+
+**The rule.** At an opponent's end step with nothing on the stack, a cast
+whose announcement draws its controller cards (the declared purpose's
+`draws`, `draws_is_x`, `draws_counted` or `each_player_draws_x`, read from
+the chosen modes or a spell-changing alternative cost as the answers are)
+matches, whatever else it declares (`castDraws`, `castAnswersNow`). The
+limits of the #6860 amendment hold: activations are unchanged, and with an
+opponent's item on the stack the cast is judged as before.
+
+**Fixture.** `smart_pass_agreement.json` gains
+`opponent_end_step_draw_instant` (Intellectual Offering, "stop").
+`TestAnswersNowDrawCastAtAnOpponentsEndStep` (internal/legal) pins the
+window and what it leaves out.
+
 ## Context
 
 S13 shipped the per-step "stops" grid and a global `autoPassPriority`

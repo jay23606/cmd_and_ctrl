@@ -67,7 +67,12 @@ import (
 //   - a counter (targets_stack, read from the announcement, not a kind):
 //     an opponent's item on the stack;
 //   - combat_grant, animate, makes_blocker: a combat that involves you,
-//     in the steps where they can still change it (Q1). Not beginning of
+//     in the steps where they can still change it (Q1). A CAST that
+//     declares makes_blocker (a flash creature, an instant-speed token
+//     maker) also matches an opponent's end step with an empty stack
+//     (#6860, ADR 0009's amendment of 2026-12-18), and so does a CAST
+//     that draws its controller cards, whatever else it declares
+//     (#6965). Not beginning of
 //     combat, your own or anyone's. They matched your own beginning of
 //     combat (CR 507.2: the last priority before attacks) until the owner
 //     decided on 2026-10-31 (#4734) that a manland, a Crew row or a
@@ -144,10 +149,20 @@ type answerWindow struct {
 	// combat_grant move carries no verdict (the owner's decision of
 	// 2026-10-31, #4734) instead of false.
 	ownBeginCombat bool
+	// oppEndEmpty is set at an opponent's end step with nothing on the
+	// stack: where a cast that declares makes_blocker (a flash creature,
+	// an instant-speed token maker) matches (#6860, ADR 0009's amendment
+	// of 2026-12-18). An activation does not.
+	oppEndEmpty bool
 	// ownTopTrigger is the top item of the stack when it is a triggered
 	// ability the seat controls (#6523), else uuid.Nil: the item a move
 	// that targets it answers (ownTriggerVerdict).
 	ownTopTrigger uuid.UUID
+	// ownUnblocked is set in the declare blockers and first-strike damage
+	// steps when the seat controls an unblocked attacker: the window a
+	// ninjutsu activation exists for (ninjutsuVerdict, ADR 0009's
+	// amendment of 2026-12-18, #6941).
+	ownUnblocked bool
 }
 
 // answerWindow is the enumerator's window, read on first use.
@@ -169,6 +184,7 @@ func readAnswerWindow(g *game.Game, seat uuid.UUID) answerWindow {
 		w.matched |= game.AnswerRestrict
 	}
 	w.ownBeginCombat = active && g.Turn.Step == game.StepBeginCombat && !w.oppItem
+	w.oppEndEmpty = !active && g.Turn.Step == game.StepEnd && len(stackEntries(g)) == 0
 	w.ownTopTrigger = ownTopTrigger(g, seat)
 	return w
 }
@@ -196,6 +212,23 @@ func ownTopTrigger(g *game.Game, seat uuid.UUID) uuid.UUID {
 		return uuid.Nil
 	}
 	return top.ID
+}
+
+// ninjutsuVerdict is ADR 0009's amendment of 2026-12-18 (#6941), laid
+// over a move's verdict: a ninjutsu activation (CR 702.49a, commander
+// ninjutsu included) matches in the declare blockers and first-strike
+// damage steps while the seat controls an unblocked attacker. Its row
+// declares `survive` (ADR 0142's retag: the return pulls an attacker out
+// of reach), which matches only a blocked or blocking creature there, so
+// before this the move carried false in the one window the keyword is
+// for, and smart auto-pass passed the step and the ninjutsu with it. Any
+// other move keeps `v`.
+func (w *answerWindow) ninjutsuVerdict(ninjutsu bool, v *bool) *bool {
+	if !ninjutsu || !w.ownUnblocked {
+		return v
+	}
+	yes := true
+	return &yes
 }
 
 // ownTriggerVerdict is #6523's match, laid over a move's verdict: a cast
@@ -404,6 +437,8 @@ func (w *answerWindow) readCombat(g *game.Game, seat uuid.UUID) {
 				attacking = true
 				if g.BlockedAttackerForEffect(c.InstanceID) {
 					blocked = true
+				} else if g.UnblockedAttackerForEffect(c.InstanceID) {
+					w.ownUnblocked = true
 				}
 			}
 			if g.DefendingPlayerForAttackForEffect(c.AttackingTarget) == seat && g.UnblockedAttackerForEffect(c.InstanceID) {
@@ -471,9 +506,25 @@ func selfSacrificed(source *game.Card, zone game.ZoneKind, sacrificesSelf bool) 
 // give up a creature is a sacrifice outlet beside whatever it declares
 // (castValueOnly's rule, ADR 0142 owner answer 4); one that declares
 // nothing, or exactly `value`, keeps today's class.
-func (w *answerWindow) castAnswersNow(g *game.Game, answers game.Answers, targetsStack bool, costIDs ...[]uuid.UUID) *bool {
+//
+// draws is whether the announcement draws its controller cards
+// (castDraws): at an opponent's empty end step such a cast matches
+// whatever else it declares (#6965).
+func (w *answerWindow) castAnswersNow(g *game.Game, answers game.Answers, targetsStack, draws bool, costIDs ...[]uuid.UUID) *bool {
 	if answers != 0 && answers != game.AnswerValue && givesUpCreature(g, costIDs...) {
 		answers |= game.AnswerSacOutlet
+	}
+	// #6860: an opponent's empty end step is the window a flash creature
+	// or an instant-speed token maker is held for, so its cast matches
+	// there, as #2877 kept a value instant stopping you there.
+	// #6965: and an instant that draws cards (Intellectual Offering),
+	// whatever else it declares: the last window before your own turn,
+	// where a careful player casts a draw spell they held up. A
+	// value-only or undeclared cast already stops there (#2877), so this
+	// only reaches a draw that also declares another kind.
+	if w.oppEndEmpty && (answers.HasAny(game.AnswerMakesBlocker) || (draws && answers != 0 && answers != game.AnswerValue)) {
+		now := true
+		return &now
 	}
 	return w.verdict(answers, targetsStack, nil)
 }

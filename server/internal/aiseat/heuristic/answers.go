@@ -3,6 +3,9 @@ package heuristic
 import (
 	"slices"
 	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/krakenhavoc/cmd_and_ctrl/server/internal/protocol"
 )
@@ -123,6 +126,8 @@ type threats struct {
 	// beyondDestroy is set when some declared sweep takes the creature
 	// by something other than destroy or damage: exile, sacrifice,
 	// bounce, −N/−N. Indestructible and persist are no answer to those.
+	// Under Config.SurviveSavesByThreat a targeted spell that declares
+	// RemovesByExile sets it too (#6789: Deadly Rollick).
 	beyondDestroy bool
 }
 
@@ -166,17 +171,28 @@ func (st *state) threatsTo(c *protocol.CardView, conf float64) (threats, bool) {
 					continue
 				}
 				dmg := 0
+				var e *protocol.TargetPurposeView
 				if it.Kind == "spell" && card != nil {
 					cp := castParams{AlternativeCost: it.AltCost, Modes: it.Modes}
-					if e := castEntryFor(card, cp, targetRef{Slot: ref.Slot, Mode: ref.Mode}); e != nil {
+					if e = castEntryFor(card, cp, targetRef{Slot: ref.Slot, Mode: ref.Mode}); e != nil {
 						dmg = e.Damage
 					}
+				} else if it.Kind != "spell" && src != nil && ref.Mode == 0 {
+					e = entryAt(stackRowPurpose(src, it.Kind, it.Label), ref.Slot)
+				}
+				if st.benefitsNoThreat && declaredBenefit(e) {
+					// #6757: a pump, a grant or a helpful counter removes
+					// nothing.
+					continue
 				}
 				if dmg > 0 {
 					t.fromSpell = true
 					add(i, threatDamage, conf, dmg, src, cantPrevent || it.DamageCantBePrevented)
 				} else {
 					t.fromSpell = t.fromSpell || it.Kind == "spell"
+					if it.Kind == "spell" && card != nil && card.Purpose != nil && card.Purpose.RemovesByExile && st.exileRemovalKnown {
+						t.beyondDestroy = true
+					}
 					add(i, threatRemoval, conf, 0, nil, false)
 				}
 			}
@@ -220,6 +236,68 @@ func (st *state) threatsTo(c *protocol.CardView, conf float64) (threats, bool) {
 		return t, false
 	}
 	return t, true
+}
+
+// declaredBenefit reports whether e, a stack item's declared entry for
+// one target, says the item helps that target and does nothing that
+// removes it (#6757): a benefit until end of turn (a pump, a keyword)
+// or a lasting one (Omo, Queen of Vesuva's everything counter), with no
+// damage, exile or removal's gift beside it.
+func declaredBenefit(e *protocol.TargetPurposeView) bool {
+	if e == nil || e.Damage > 0 || e.DamageIsX || e.DamagePerTapped > 0 || e.Exiles || e.Returns != nil {
+		return false
+	}
+	return e.UntilEndOfTurn == "benefit" || e.Lasting == "benefit"
+}
+
+// stackRowPurpose is the declared purpose of the row of src the stack
+// item labelled label came from, nil when none or more than one
+// answers it. An activated item carries its row's label; a triggered
+// item's label is the row's with the card's name in front ("Omo, Queen
+// of Vesuva — put an everything counter ..."), which the row's drops
+// and capitalises (game.abilityRowLabel).
+func stackRowPurpose(src *protocol.CardView, kind, label string) *protocol.PurposeView {
+	if src == nil || label == "" {
+		return nil
+	}
+	if kind == "activated" {
+		for i := range src.ActivatedAbilities {
+			if r := &src.ActivatedAbilities[i]; r.Label == label {
+				return r.Purpose
+			}
+		}
+		return nil
+	}
+	want := triggerRowLabel(label, src.Name)
+	var out *protocol.PurposeView
+	n := 0
+	for i := range src.AbilityRows {
+		if r := &src.AbilityRows[i]; r.Kind == "triggered" && r.Label == want {
+			out = r.Purpose
+			n++
+		}
+	}
+	if n != 1 {
+		return nil
+	}
+	return out
+}
+
+// triggerRowLabel is a triggered stack item's label as its ability row
+// spells it: the source's name and separator dropped from the front,
+// the first letter capitalised.
+func triggerRowLabel(label, name string) string {
+	for _, sep := range []string{" — ", ": ", " - "} {
+		if name != "" && strings.HasPrefix(label, name+sep) {
+			label = strings.TrimSpace(label[len(name)+len(sep):])
+			break
+		}
+	}
+	r, size := utf8.DecodeRuneInString(label)
+	if unicode.IsLower(r) {
+		return string(unicode.ToUpper(r)) + label[size:]
+	}
+	return label
 }
 
 // dies reports whether creature c dies to the declared damage and
@@ -285,6 +363,9 @@ func (p *Policy) answerSave(st *state, src *protocol.CardView, row *protocol.Act
 	saved := t.chance * st.permanentValue(src)
 	switch {
 	case pv.Declares("survive"):
+		if p.cfg.SurviveSavesByThreat {
+			return p.surviveSave(src, row, t, saved)
+		}
 		return saved, "answer: survive it", true
 	case pv.Declares("protect") && !t.sweep:
 		return saved, "answer: protect it from the targeted item", true
@@ -495,6 +576,11 @@ func (p *Policy) valueWaits(st *state, src *protocol.CardView, row *protocol.Act
 // Config.PriceSpareManaSources, spare_mana.go) is worth
 // SpareManaSourceCost here: Mind Stone's draw late in the game.
 func (p *Policy) selfSacrificeCost(st *state, src *protocol.CardView) float64 {
+	// #6759: a one-shot source (Wayfarer's Bauble) cracked with mana
+	// that would otherwise go unused (one_shot.go).
+	if p.crackedFree(st, src) {
+		return 0
+	}
 	v := p.spareManaCost(st, src, nil, st.permanentValue(src))
 	if !p.cfg.PriceAnswers || !p.cfg.SacrificeDyingAnyway {
 		return v

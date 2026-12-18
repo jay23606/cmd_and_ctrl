@@ -28,15 +28,39 @@ import (
 //
 //   - a token or creature maker before what counts the board or pumps
 //     the team until end of turn (the new bodies are counted or pumped);
-//   - +1/+1 counters before what reads a creature's power;
+//   - +1/+1 counters before what reads a creature's power, and before
+//     what proliferates or doubles them or counts the creatures with one
+//     (#6863; evolve is a counter maker);
 //   - a draw before a discard ("you may discard", a loot's second half)
-//     and before "put a land from your hand" (the new card may be one);
-//   - a scry or surveil before a draw (the draw takes the kept card);
+//     and before "put a land from your hand" or "put a creature card from
+//     your hand onto the battlefield" (the new card may be one), and such
+//     a put is itself a creature maker (#6864);
+//   - a scry or surveil before a draw (the draw takes the kept card), and
+//     "reveal the top card of your library and put it into your hand" is
+//     a draw (#6864);
 //   - life gain before life the controller loses or damage dealt to
 //     them, by far when the loss would otherwise take them to 0, and
 //     before what reads their life total;
 //   - what destroys or sacrifices before what counts the creatures that
-//     died this turn.
+//     died this turn;
+//   - a trigger that copies its controller's other triggered abilities
+//     before the ones it would copy (#6862, Ulalek, Fused Atrocity);
+//   - an untap (Amulet of Vigor's "untap it") before a bounce land's
+//     "return a land you control to its owner's hand": the land untaps
+//     first, its controller may tap it for mana while the return waits,
+//     and may then return it (#6962);
+//   - a pump until end of turn ("it gets +2/+2", Trail of Mystery)
+//     before what reads power, and a fight reads power (Temur War
+//     Shaman: the face-up creature fights with the +2/+2) (#6963);
+//   - a mill or a sacrifice before what counts the cards or card types
+//     in a graveyard, and an optional exile of a dying card (Mimic Vat)
+//     before that card's own "put it on the bottom of its owner's
+//     library" (#6964). A surveil is not moved ahead of a graveyard
+//     count: the cards it keeps on top are what a later mill takes.
+//   - energy ("you get {E}{E}") before what pays energy ("you may pay
+//     {E}{E}") or reads how much its controller has ("the amount of {E}
+//     you have"), #6942: Satya, Aetherflux Genius before Razorfield
+//     Ripper, Filigree Racer and Aetherstorm Roc.
 //
 // None of it changes what a trigger does, only which resolves first, and
 // a suggestion is display: the answer is validated as any other order.
@@ -57,6 +81,10 @@ type TriggerTraits struct {
 	CountsSubtype string
 	Creates       string
 	ReadsPower    bool
+	// ReadsCounters is a trigger whose result grows with the +1/+1
+	// counters already there (#6863): proliferate, "double the +1/+1
+	// counters", "for each creature … with a +1/+1 counter".
+	ReadsCounters bool
 	Draws         bool
 	Discards      bool
 	LandFromHand  bool
@@ -66,6 +94,41 @@ type TriggerTraits struct {
 	ReadsLife     bool
 	CausesDeaths  bool
 	CountsDeaths  bool
+	// CopiesTriggers is a trigger that copies its controller's other
+	// triggered abilities on the stack as it resolves (#6862, Ulalek,
+	// Fused Atrocity): it copies only what has not resolved yet.
+	CopiesTriggers bool
+	// Untaps is a trigger that untaps a permanent of its controller's
+	// (Amulet of Vigor's "untap it"), and ReturnsLand a bounce land's
+	// "return a land you control to its owner's hand" (#6962).
+	Untaps      bool
+	ReturnsLand bool
+	// Pumps is a trigger that gives a creature +N/+N, or +X/+0, until
+	// end of turn (#6963): what reads power reads it once it resolves.
+	Pumps bool
+	// FeedsGraveyard is a trigger that only adds cards to graveyards
+	// (#6964): a mill, or what destroys or sacrifices (an annihilator, an
+	// edict). A surveil is not one: it may put nothing there, and the
+	// cards it keeps on top are what a later mill takes.
+	FeedsGraveyard bool
+	// CountsGraveyard is a trigger whose result reads how many cards, or
+	// card types, are in a graveyard (#6964): Altar of the Goyf's "card
+	// types among cards in all graveyards", Cemetery Tampering's "twenty
+	// or more cards in your graveyard".
+	CountsGraveyard bool
+	// TakesDyingCard is an optional take of the card that died (#6964):
+	// Mimic Vat's "you may exile that card. If you do, …".
+	TakesDyingCard bool
+	// MovesDyingCard is a dying card's own move out of the graveyard
+	// (#6964): Murderous Rider's "put it on the bottom of its owner's
+	// library".
+	MovesDyingCard bool
+	// MakesEnergy is a trigger that gives its controller energy ("you
+	// get {E}{E}"), and ReadsEnergy one that pays it or grows with the
+	// amount they have (#6942). Razorfield Ripper is both: its +X/+X
+	// counts the {E} it has just given.
+	MakesEnergy bool
+	ReadsEnergy bool
 }
 
 // TriggerTraitsOf reads a pending trigger from its declared row purpose
@@ -101,8 +164,18 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 			t.MakesCreatures = true
 		}
 	}
-	if has("+1/+1 counter") && !has("remove") {
+	if has("+1/+1 counter") && !has("remove") &&
+		strings.Count(text, "+1/+1 counter") > strings.Count(text, "with a +1/+1 counter") {
 		t.MakesCounters = true
+	}
+	// #6863: evolve puts a +1/+1 counter on its creature; its stack
+	// label is "Evolve — <creature> entered", with no clause to read.
+	if strings.HasPrefix(text, "evolve") {
+		t.MakesCounters = true
+	}
+	if has("proliferate") || has("double the number of +1/+1 counters") || has("double its +1/+1 counters") ||
+		has("double the +1/+1 counters") || has("with a +1/+1 counter") {
+		t.ReadsCounters = true
 	}
 	if counts, creatures := boardCount(text); counts {
 		t.CountsCreatures = creatures && !t.CountsBoard
@@ -111,12 +184,25 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	if t.CountsCreatures {
 		t.CountsSubtype = countedSubtype(text)
 	}
+	// #6864: "Alandra and Drakes you control each get +X/+X until end
+	// of turn" pumps the Drakes there when it resolves.
+	if kind, ok := pumpedKind(text); ok && !t.CountsBoard {
+		t.CountsBoard, t.CountsCreatures, t.CountsSubtype = true, true, kind
+	}
 	if i := strings.Index(text, "create"); i >= 0 && t.MakesTokens {
 		t.Creates = text[i:]
 	}
 	if has("equal to its power") || has("equal to that creature's power") || has("equal to the greatest power") ||
 		has("equal to its toughness") {
 		t.ReadsPower = true
+	}
+	// #6963: each creature in a fight deals damage equal to its power
+	// (CR 701.14a), so a fight reads it.
+	if has("fight") {
+		t.ReadsPower = true
+	}
+	if (has("gets +") || has("get +")) && has("until end of turn") {
+		t.Pumps = true
 	}
 	// "Each player draws" includes the controller (#6766); "target
 	// player draws" may not.
@@ -133,6 +219,23 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	}
 	if has("land", "from your hand") {
 		t.LandFromHand = true
+	}
+	// #6864: "put a permanent card … from your hand onto the
+	// battlefield" (Kodama of the East Tree), "put any number of
+	// creature cards from your hand onto the battlefield" (Ghalta) put
+	// a body onto the battlefield as a maker does, and choose from the
+	// hand as "put a land from your hand" does, so a draw goes first.
+	if has("from your hand onto the battlefield") {
+		t.LandFromHand = true
+		if has("creature card") || has("permanent card") {
+			t.MakesCreatures = true
+		}
+	}
+	// "Reveal the top card of your library and put it into your hand"
+	// (Twilight Prophet) is a draw for ordering: a scry or surveil
+	// before it picks the card it takes.
+	if has("reveal the top card of your library") && has("into your hand") {
+		t.Draws = true
 	}
 	if has("scry") || has("surveil") {
 		t.Filters = true
@@ -155,7 +258,55 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	if has("died this turn") {
 		t.CountsDeaths = true
 	}
+	if has("copy all") && has("triggered abilities you control") {
+		t.CopiesTriggers = true
+	}
+	// #6962: "untap it", "untap target land", not "doesn't untap during
+	// its controller's next untap step" (Junk Winder taps).
+	if (has("untap it") || has("untap that") || has("untap target") || has("untap up to")) &&
+		!has("doesn't untap") && !has("don't untap") {
+		t.Untaps = true
+	}
+	if has("return a land you control to its owner's hand") {
+		t.ReturnsLand = true
+	}
+	// #6964: annihilator's stack label may carry no reminder text.
+	if has("annihilator") {
+		t.CausesDeaths = true
+	}
+	if t.CausesDeaths || has("mill ") || has("mills ") {
+		t.FeedsGraveyard = true
+	}
+	if has("cards in your graveyard") || has("cards in all graveyards") || has("cards in graveyards") ||
+		has("card types among cards in") || has("for each", "card in your graveyard") {
+		t.CountsGraveyard = true
+	}
+	// The Vat's stack label reads "exile that card; if you do, …".
+	if has("exile that card") && (has("you may") || has("if you do")) {
+		t.TakesDyingCard = true
+	}
+	if has("put it on the bottom of its owner's library") || has("shuffle it into its owner's library") {
+		t.MovesDyingCard = true
+	}
+	t.MakesEnergy, t.ReadsEnergy = energyUse(text)
 	return t
+}
+
+// energyUse reads whether a trigger gives its controller energy and
+// whether it pays energy or reads how much they have (#6942). A delayed
+// trigger the ability sets up is not read: Satya's "at the beginning of
+// the next end step, sacrifice that token unless you pay an amount of
+// {E}" pays later, not as Satya's trigger resolves.
+func energyUse(text string) (makes, reads bool) {
+	if i := strings.Index(text, "at the beginning of the next"); i >= 0 {
+		text = text[:i]
+	}
+	makes = strings.Contains(text, "you get {e}")
+	reads = strings.Contains(text, "pay {e}") || strings.Contains(text, "pay an amount of {e}") ||
+		strings.Contains(text, "amount of {e} you have") ||
+		// Razorfield Ripper's label, "you get {E}, then it gets +X/+X".
+		strings.Contains(text, "{e}, then it gets +x/+x")
+	return makes, reads
 }
 
 // boardCount reports whether a trigger reads how many creatures,
@@ -176,6 +327,38 @@ func boardCount(text string) (counts, creaturesOnly bool) {
 		others = others || countsKind(text, "for each artifact")
 	}
 	return creatures || others, creatures && !others
+}
+
+// pumpedKind reads a team pump by creature type, "drakes you control
+// each get +x/+x" or "goblins you control get +1/+0", as the type
+// ("drake"), and "creatures you control each get +1/+1" as "" (every
+// creature). ok is false for a text with no such pump, or one that
+// pumps a kind that is not a creature type (artifacts, lands, tokens).
+func pumpedKind(text string) (kind string, ok bool) {
+	for _, verb := range []string{" you control each get +", " you control get +"} {
+		i := strings.Index(text, verb)
+		if i < 0 {
+			continue
+		}
+		head := strings.TrimSpace(text[:i])
+		if j := strings.LastIndexAny(head, " ,"); j >= 0 {
+			head = head[j+1:]
+		}
+		switch head {
+		case "creatures":
+			return "", true
+		case "", "artifacts", "lands", "enchantments", "permanents", "tokens", "planeswalkers":
+			return "", false
+		}
+		switch {
+		case strings.HasSuffix(head, "ves"): // elves, wolves, dwarves
+			return strings.TrimSuffix(head, "ves") + "f", true
+		case strings.HasSuffix(head, "s"):
+			return strings.TrimSuffix(head, "s"), true
+		}
+		return "", false
+	}
+	return "", false
 }
 
 // countedSubtype is the creature type a "+1/+1 counter on each <type>"
@@ -230,6 +413,12 @@ type triggerOrderRule struct {
 }
 
 var triggerOrderRules = []triggerOrderRule{
+	{"a copy of every trigger before the triggers it copies", func(a, b TriggerTraits, _ int) float64 {
+		// #6862: whatever resolves before Ulalek's trigger is not
+		// there to copy. Weighed above the other rules: the copy
+		// repeats the whole of what it copies.
+		return 2 * b2f(a.CopiesTriggers && !b.CopiesTriggers)
+	}},
 	{"tokens before what counts them", func(a, b TriggerTraits, _ int) float64 {
 		if b.CountsSubtype != "" {
 			// #6766: a Saproling gets no counter "on each Plant".
@@ -243,6 +432,11 @@ var triggerOrderRules = []triggerOrderRule{
 	}},
 	{"counters before what reads power", func(a, b TriggerTraits, _ int) float64 {
 		return b2f(a.MakesCounters && b.ReadsPower)
+	}},
+	{"counters before what reads them", func(a, b TriggerTraits, _ int) float64 {
+		// #6863: a doubling or a proliferate both makes and reads
+		// counters; a plain maker goes before it, not the reverse.
+		return b2f(a.MakesCounters && !a.ReadsCounters && b.ReadsCounters)
 	}},
 	{"draws before discards", func(a, b TriggerTraits, _ int) float64 {
 		return b2f(a.Draws && (b.Discards || b.LandFromHand))
@@ -265,6 +459,35 @@ var triggerOrderRules = []triggerOrderRule{
 	}},
 	{"removal before what counts deaths", func(a, b TriggerTraits, _ int) float64 {
 		return b2f(a.CausesDeaths && b.CountsDeaths)
+	}},
+	{"pumps before what reads power", func(a, b TriggerTraits, _ int) float64 {
+		// #6963: Trail of Mystery's +2/+2 before Temur War Shaman's
+		// fight. A pump that also reads power keeps its place.
+		return b2f(a.Pumps && !a.ReadsPower && b.ReadsPower)
+	}},
+	{"untap before a land returns to hand", func(a, b TriggerTraits, _ int) float64 {
+		// #6962: Amulet of Vigor's untap before Simic Growth Chamber's
+		// return, so the untapped land can be tapped for mana first.
+		return b2f(a.Untaps && !a.ReturnsLand && b.ReturnsLand)
+	}},
+	{"graveyard feeders before what counts the graveyard", func(a, b TriggerTraits, _ int) float64 {
+		// #6964: a mill or a sacrifice only adds to a graveyard, so
+		// what counts it later counts at least as many cards and card
+		// types (Annihilator before Altar of the Goyf). A count that
+		// feeds too (Cemetery Tampering's own mill) is weighed both
+		// ways and cancels against another such trigger.
+		return b2f(a.FeedsGraveyard && b.CountsGraveyard)
+	}},
+	{"an optional take of a dying card before its own move", func(a, b TriggerTraits, _ int) float64 {
+		// #6964: Mimic Vat may exile Murderous Rider before the
+		// Rider's trigger puts it on the bottom of its owner's
+		// library; the Vat's "may" lets the player decline.
+		return b2f(a.TakesDyingCard && !a.MovesDyingCard && b.MovesDyingCard)
+	}},
+	{"energy before what spends or counts it", func(a, b TriggerTraits, _ int) float64 {
+		// #6942: Razorfield Ripper both gets and counts energy; a plain
+		// maker goes before it, not the reverse.
+		return b2f(a.MakesEnergy && !a.ReadsEnergy && b.ReadsEnergy)
 	}},
 }
 

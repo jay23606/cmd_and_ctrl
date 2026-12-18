@@ -937,6 +937,16 @@ type PendingChoiceView struct {
 	// Harm). A hint, not a rule: both answers stay legal, and declining
 	// is how the loop ends. Bots read it; the client may ignore it.
 	DeclineEndsLoop bool `json:"decline_ends_loop,omitempty"`
+	// AcceptKeepsCard marks a "confirm" whose accept keeps a card in the
+	// chooser's hand that the decline puts elsewhere (#6713, Sylvan
+	// Library's "pay 4 life to keep it"). A hint: a bot prices the keep
+	// by the room left in its hand. The client may ignore it.
+	AcceptKeepsCard bool `json:"accept_keeps_card,omitempty"`
+	// AcceptDraws is how many cards a "yes" draws for the chooser, on a
+	// "you may draw" confirm or trigger_prompt (#6920: Rhystic Study's
+	// offer, Solemn Simulacrum's death). A hint: a bot charges the draw
+	// an opponent's per-draw punisher. Absent when none is declared.
+	AcceptDraws int `json:"accept_draws,omitempty"`
 
 	// Coin-call answers and the public progress of a flip chain.
 	AllowStop     bool `json:"allow_stop,omitempty"`
@@ -4107,6 +4117,13 @@ type CardView struct {
 	// simply stops showing it otherwise. Survives the non-knower
 	// redaction.
 	PhasedOut bool `json:"phased_out,omitempty"`
+	// Dredge is N on a card in a GRAVEYARD that has dredge N of its own
+	// (CR 702.52a, #6900): the card returns to its owner's hand in place
+	// of a draw. Printed on the card, and a graveyard is public, so every
+	// viewer reads it. Zero (omitted) for every other card, every other
+	// zone and a dredge another permanent grants. Computed on every view,
+	// never stored.
+	Dredge int `json:"dredge,omitempty"`
 	// KnownByYou reports whether the viewer is currently a knower
 	// of this card's identity (S13.5). Computed per-viewer at
 	// FilterViewFor time. When false, printed characteristics
@@ -5156,6 +5173,26 @@ type CastSurfaceView struct {
 	// Stamped and stripped with `alternative_costs`, which it is only
 	// meaningful beside.
 	AlternativeCostRequired bool `json:"alternative_cost_required,omitempty"`
+	// FlashbackCost is the printed flashback cost (CR 702.34a) of a
+	// card in HAND, in the brace notation ManaCost uses, read off the
+	// catalog's "flashback" alternative cost (#6639). In hand the cost
+	// is no offer (it is claimable only from a graveyard), so
+	// AlternativeCosts leaves it out; this says the card can be cast
+	// again once it is there, which is what a cast from hand keeps.
+	// Printed on the card, so a viewer shown the card reads it too.
+	// Empty for every card without flashback, a flashback whose cost
+	// is not mana alone, and a card anywhere but a hand.
+	FlashbackCost string `json:"flashback_cost,omitempty"`
+	// JumpStartCost and RetraceCost are FlashbackCost's siblings for a
+	// card in HAND with jump-start (CR 702.133a) or retrace (CR 702.81a),
+	// #6639: the mana part of the graveyard cast, which is the card's own
+	// mana cost. Both casts also discard a card (jump-start any card,
+	// retrace a land card) as a cost, so the card is a cast again once it
+	// is in the graveyard, at the price of another card. Empty for every
+	// other card, a cost that asks for more than the mana and the discard,
+	// and a card anywhere but a hand.
+	JumpStartCost string `json:"jump_start_cost,omitempty"`
+	RetraceCost   string `json:"retrace_cost,omitempty"`
 	// PrintedCostTimingClosed says the printed mana cost IS one of the
 	// prices this cast may claim out of this zone (AlternativeCostRequired
 	// is false) but the engine will refuse it RIGHT NOW for timing (CR
@@ -8256,7 +8293,34 @@ func handPublicCastSurface(s CastSurfaceView) CastSurfaceView {
 		AdditionalCost: handPublicAdditionalCost(s.AdditionalCost),
 		OptionalCosts:  s.OptionalCosts,
 		CantCast:       s.CantCast,
+		// #6639: printed on the card.
+		FlashbackCost: s.FlashbackCost,
+		JumpStartCost: s.JumpStartCost,
+		RetraceCost:   s.RetraceCost,
 	}
+}
+
+// flashbackManaOnly reports that a flashback alternative cost is mana
+// and nothing else (#6639): Strike It Rich's {2}{R}, not Dread
+// Return's sacrifice or Conflagrate's discard.
+func flashbackManaOnly(ac *game.AlternativeCost) bool {
+	return ac != nil && ac.ManaCost != "" && ac.XIs == 0 && ac.Life == 0 && ac.Energy == 0 &&
+		ac.Sacrifice == nil && ac.DiscardFromHand == nil && ac.ExileFromHand == nil &&
+		ac.ReturnToHand == nil && ac.ExileFromGraveyard == nil && ac.ExilePermanents == nil &&
+		ac.TapOthers == nil && ac.Behold == nil && ac.CollectEvidence == nil &&
+		ac.ExileAnyFromGraveyard == nil && ac.RemoveCounters == nil && !ac.Forage
+}
+
+// recastManaAndDiscard reports that a jump-start or retrace alternative
+// cost is its mana and one card discarded from hand, and nothing else
+// (#6639).
+func recastManaAndDiscard(ac *game.AlternativeCost) bool {
+	if ac == nil || ac.DiscardFromHand == nil {
+		return false
+	}
+	bare := *ac
+	bare.DiscardFromHand = nil
+	return flashbackManaOnly(&bare)
 }
 
 // handPublicAdditionalCost is the additional cost a viewer shown the card
@@ -8972,6 +9036,22 @@ func castStampsBaseFor(g *game.Game, caster uuid.UUID, c *CardView, f castFace, 
 		faced = &live
 	}
 	out.AlternativeCosts = viewOfAlternativeCosts(g, caster, src, c.InstanceID, f.manaCost, spec, faced, kind, offerGrants)
+	if kind == game.ZoneHand && haveLive && game.HasFlashback(live) {
+		// #6639: what the graveyard cast will cost once the card is there.
+		if ac := game.AlternativeCostByKey(key, "flashback"); flashbackManaOnly(ac) {
+			out.FlashbackCost = ac.ManaCost
+		}
+	}
+	if kind == game.ZoneHand && haveLive && !live.FaceDown {
+		// #6639: jump-start's and retrace's graveyard casts, which add a
+		// discard to the mana.
+		if ac := game.AlternativeCostByKey(key, game.AltCostKeyJumpStart); recastManaAndDiscard(ac) {
+			out.JumpStartCost = ac.ManaCost
+		}
+		if ac := game.AlternativeCostByKey(key, game.AltCostKeyRetrace); recastManaAndDiscard(ac) {
+			out.RetraceCost = ac.ManaCost
+		}
+	}
 	// #1012: and the wire says so when the printed cost is not one of
 	// them. `castable_here` is one bit and means "you may cast this
 	// from here", never "you may cast this from here for the cost in
@@ -9253,11 +9333,16 @@ func phyrexianSymbolsIn(g *game.Game, payer uuid.UUID, costStr string) (total, g
 // mana abilities" is live (Karn's Sylex, #5660), so the client offers no
 // "or 2 life" payment the engine refuses. A mana ability's cost, a tax
 // and a pay-unless cost keep phyrexianSymbolsIn.
+//
+// The world rule is a walk of the battlefield, and the view asks this per
+// ability row, so it is asked only for a cost that has a symbol to zero
+// (#6753): nearly none do.
 func lifePayableSymbolsIn(g *game.Game, payer uuid.UUID, costStr string) (total, granted int) {
-	if g.CantPayLifeToCastOrActivateForEffect() {
+	total, granted = phyrexianSymbolsIn(g, payer, costStr)
+	if (total > 0 || granted > 0) && g.CantPayLifeToCastOrActivateForEffect() {
 		return 0, 0
 	}
-	return phyrexianSymbolsIn(g, payer, costStr)
+	return total, granted
 }
 
 // castableNow is `castable_here` for a card in a graveyard, on a
@@ -12490,6 +12575,11 @@ func viewOfPendingChoices(g *game.Game) []PendingChoiceView {
 			v.LifeCost = c.LifeCost
 			v.PoisonCost = c.PoisonCost
 			v.DeclineEndsLoop = c.DeclineEndsLoop
+			v.AcceptKeepsCard = c.AcceptKeepsCard
+		}
+		// #6920: a "you may draw" says how many it draws.
+		if c.Kind == game.PendingChoiceConfirm || c.Kind == game.PendingChoiceTriggerPrompt {
+			v.AcceptDraws = c.AcceptDraws
 		}
 		// ADR 0115 decision 2: the one computed fact a CR 903.9a
 		// question carries. We are inside ViewOfGame's ReadSnapshot,
@@ -13709,6 +13799,10 @@ func viewOfZone(z *game.Zone, ids *idStrings) ZoneView {
 		// agree about, and this is the one place the wire needs it
 		// spelled out.
 		cards[i].PhasedOut = phasedOut
+		if z.Kind == game.ZoneGraveyard {
+			// #6900: a graveyard's dredge engines, printed and public.
+			cards[i].Dredge = game.DredgeOf(c)
+		}
 		// #29: the position pair is battlefield-only, and on the
 		// battlefield it is ALWAYS sent — including (0, 0), which is
 		// both a legitimate stamp (the clamp lands every negative and
@@ -13731,9 +13825,12 @@ func viewOfZone(z *game.Zone, ids *idStrings) ZoneView {
 			cards[i].AbilityRows = viewOfAbilityRowsPtr(c)
 		}
 		// ADR 0126 §6: what the card does, where a seat decides to
-		// cast it (the hand and, #6659, the command zone), prices it as
-		// a permanent (the battlefield) or sees it coming (the stack).
-		if onBattlefield || z.Kind == game.ZoneHand || command || z.Kind == game.ZoneStack {
+		// cast it (the hand and, #6659, the command zone; #6712, the
+		// exile it casts from: Arcane Bombardment's copies, an
+		// adventure, an impulse draw), prices it as a permanent (the
+		// battlefield) or sees it coming (the stack). A face-down exile
+		// loses it to the redaction with the rest of its text.
+		if onBattlefield || z.Kind == game.ZoneHand || command || z.Kind == game.ZoneStack || z.Kind == game.ZoneExile {
 			cards[i].Purpose = viewOfPurpose(game.CardPurposeOfPtr(c))
 		}
 		// #6657: and, on the stack, what each alternative cost's cast
@@ -14823,6 +14920,12 @@ func redactCardForViewer(c CardView, known bool) CardView {
 	// cost does — "Overload {6}{U}" on a face-down card would give
 	// away the Cyclonic Rift.
 	out.AlternativeCosts = nil
+	// #6639: and so does a printed flashback cost.
+	out.FlashbackCost = ""
+	out.JumpStartCost = ""
+	out.RetraceCost = ""
+	// #6900: a printed dredge names the card too.
+	out.Dredge = 0
 	// #1012: and "this one cannot be cast for the cost in its corner"
 	// says the card prints a zone-bound price, which is the same leak
 	// one step removed.

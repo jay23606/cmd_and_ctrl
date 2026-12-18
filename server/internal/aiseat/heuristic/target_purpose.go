@@ -221,7 +221,16 @@ func tapsNoneForDamage(c *protocol.CardView, cp castParams) bool {
 // return replaces the generic helpful-pick price and is purpose-priced.
 func (p *Policy) pricedTargetsValue(st *state, targets []targetRef, entryOf func(targetRef) *protocol.TargetPurposeView, self, source *protocol.CardView) (float64, bool) {
 	v, priced := p.pricedTargetsGross(st, targets, entryOf, self, source)
-	return v - p.removalReturnsValue(st, targets, entryOf), priced
+	v -= p.removalReturnsValue(st, targets, entryOf)
+	// #6917 (kill_drains.go): and what the kills' deaths drain from the
+	// bot.
+	dv, refuse := p.killDrainCost(st, targets, func(t targetRef, c *protocol.CardView) bool {
+		return entryKills(entryOf(t), c, source)
+	})
+	if refuse {
+		return v + suicideValue, true
+	}
+	return v - dv, priced
 }
 
 // pricedTargetsGross is pricedTargetsValue before the returns.
@@ -235,15 +244,31 @@ func (p *Policy) pricedTargetsGross(st *state, targets []targetRef, entryOf func
 	var cards float64
 	priced := false
 	var noBlock []*protocol.CardView // #4977: can't-block picks, priced together
+	biter := p.biterOf(st, targets, entryOf)
 	for _, t := range targets {
 		e := entryOf(t)
 		if t.Kind != "player" {
+			// #6700: a bite's picks, by the biter's damage (bites.go).
+			if biter != nil {
+				if v, ok := p.biteValue(st, biter, t); ok {
+					cards += v
+					priced = true
+					continue
+				}
+			}
 			if v, ok := p.ownRemovalReturnValue(st, t, e); ok {
 				cards += v
 				priced = true
 				continue
 			}
 			if v, ok := p.reanimationValue(st, t.ID, e); ok {
+				cards += v
+				priced = true
+				continue
+			}
+			// #6758, #6667: a spell or an ability the row copies
+			// (copy_value.go).
+			if v, ok := p.copyPickValue(st, t, e); ok {
 				cards += v
 				priced = true
 				continue
@@ -265,6 +290,13 @@ func (p *Policy) pricedTargetsGross(st *state, targets []targetRef, entryOf func
 			// with the move's other such picks (cant_block.go).
 			if c, ok := p.cantBlockPick(st, t, e); ok {
 				noBlock = append(noBlock, c)
+				priced = true
+				continue
+			}
+			// #6788: a phase-out, by the turns its pick is gone
+			// (phase_out.go).
+			if v, ok := p.phaseOutValue(st, t, e); ok {
+				cards += v
 				priced = true
 				continue
 			}
@@ -339,6 +371,13 @@ func (p *Policy) giftsValue(st *state, gifts map[string]*giftAmounts, self *prot
 			x -= st.w.MarginalLife(e.Life) * float64(g.damage)
 		} else {
 			x -= p.cfg.DamageToOpponent * float64(g.damage)
+			// #6763 (target_outcomes.go): damage at a seat in danger
+			// carries targetsValue's danger premium, as an undeclared
+			// pick does, so a ping goes at the seat it pushes toward
+			// death rather than chipping a creature it does not kill.
+			if p.cfg.PriceTargetOutcomes && g.damage > 0 && !e.CantLoseLife && e.Life <= st.w.DangerLife {
+				lethal += p.cfg.DamageToPlayer * 3
+			}
 		}
 		// CR 704.5a: a player at 0 or less life loses. Only a move that
 		// deals damage is read this way (DamageByLethality); a life loss
@@ -388,7 +427,7 @@ func (p *Policy) damageCardValue(st *state, id string, dmg int, source *protocol
 	if c == nil {
 		return 0, false
 	}
-	mine := c.Controller == st.me
+	mine := c.Controller == st.me && !st.passesAway(c) // #6924
 	switch {
 	case isCreature(c):
 		value := st.w.CreatureValue(c)
@@ -407,14 +446,15 @@ func (p *Policy) damageCardValue(st *state, id string, dmg int, source *protocol
 			if mine {
 				return -value, true
 			}
-			// #2679: a commander comes back from the command zone.
-			value = st.commanderRemovalValue(p.cfg, c, value)
-			return value * p.cfg.RemovalConfidence * st.leaderBoost(p.cfg, c.Controller), true
+			// #2679: a commander comes back from the command zone, unless
+			// its next hit kills the bot (removal_threat.go, #6660).
+			// #6658, #6719: the board an engine grows (engine_growth.go).
+			return st.threatRemovalValue(p.cfg, c, value+st.engineGrowth(p.cfg, c)), true
 		}
 		if mine {
 			return 0, true
 		}
-		return p.cfg.DamageChip * value * p.cfg.RemovalConfidence * st.leaderBoost(p.cfg, c.Controller), true
+		return p.cfg.DamageChip * value * p.cfg.RemovalConfidence * st.removalBoost(p.cfg, c), true
 	case isType(c, "planeswalker"):
 		share := 0.0
 		if !protectedFrom(c, source) {
@@ -432,7 +472,7 @@ func (p *Policy) damageCardValue(st *state, id string, dmg int, source *protocol
 			// #2679: a commander comes back from the command zone.
 			value = st.commanderRemovalValue(p.cfg, c, value)
 		}
-		return share * value * p.cfg.RemovalConfidence * st.leaderBoost(p.cfg, c.Controller), true
+		return share * value * p.cfg.RemovalConfidence * st.removalBoost(p.cfg, c), true
 	}
 	return 0, false
 }

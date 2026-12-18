@@ -1,6 +1,7 @@
 package heuristic_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -183,5 +184,145 @@ func TestBaselineDoesNotHoldDrawsForTheEndStep(t *testing.T) {
 	}
 	if !heuristic.DefaultConfig().HoldDrawsForEndStep {
 		t.Error("DefaultConfig does not hold draws for the end step (#6593)")
+	}
+}
+
+// digTable is seat 0 with Dig Through Time (an instant that takes two
+// chosen cards of seven: a declared Tutors 2) and eight Mountains, in
+// seat `active`'s `step`. delve, when set, casts it delving three
+// graveyard cards for {3}{R}{R}.
+func digTable(t *testing.T, active int, step string, delve bool) aiseat.Input {
+	t.Helper()
+	dig := sorcery(cardID(20), 0, "Dig Through Time", "{6}{R}{R}", &protocol.PurposeView{Tutors: 2, Answers: &[]string{"value"}})
+	dig.TypeLine = "Instant"
+	v := newView(
+		[]protocol.PlayerView{
+			newSeat(0, withHand(dig)),
+			newSeat(1, withHandCount(4)), newSeat(2, withHandCount(4)), newSeat(3, withHandCount(4)),
+		},
+		withBattlefield(manaLands(8, 0, 100)...),
+		withTurn(9, active, step),
+	)
+	v.Turn.PriorityHolder = 0
+	m := castMove(t, 0, dig.InstanceID, "Cast Dig Through Time")
+	if delve {
+		m.Label = "Cast Dig Through Time delving 3"
+		m.Params = mustJSON(t, map[string]any{"instance_id": dig.InstanceID, "from_zone": "hand",
+			"delve_ids": []string{cardID(50), cardID(51), cardID(52)}})
+		m.Cost = &legal.MoveCost{Mana: "{3}{R}{R}"}
+		// Delve's three graveyard cards are lands, which nothing else uses.
+		for i := range 3 {
+			gy := land(cardID(50+i), 0)
+			v.Seats[0].Graveyard.Cards = append(v.Seats[0].Graveyard.Cards, gy)
+			v.Seats[0].Graveyard.Count++
+		}
+	}
+	return input(0, v, passMove(0), m)
+}
+
+// #6593 round 13: card selection (a declared Tutors, delve paid or not)
+// waits through an opponent's turn for the end step before the bot's,
+// as a draw does.
+func TestSelectionInstantWaitsForTheEndStepBeforeMyTurn(t *testing.T) {
+	off := heuristic.DefaultConfig()
+	off.HoldSelectionForEndStep = false
+	for _, delve := range []bool{false, true} {
+		in := digTable(t, 1, "precombat_main", delve)
+		want := in.Moves[1].Label
+		if got := chose(t, in, decide(t, heuristic.NewWithConfig(off), in)); got != want {
+			t.Fatalf("delve %v: without the hold the heuristic chose %q (%s): the test shows nothing", delve, got, decide(t, heuristic.NewWithConfig(off), in).Reason)
+		}
+		d := decide(t, heuristic.New(), in)
+		if got := chose(t, in, d); got != "Pass priority" || !strings.HasPrefix(d.Reason, "hold for the end step before my turn") {
+			t.Errorf("delve %v: chose %q (%q), want Dig Through Time held for the end step", delve, got, d.Reason)
+		}
+		in = digTable(t, 3, "end", delve)
+		if got := chose(t, in, decide(t, heuristic.New(), in)); got != want {
+			t.Errorf("delve %v: chose %q in the end step before my turn, want %q", delve, got, want)
+		}
+	}
+}
+
+// In the bot's own main phase, the only cast and tapping it out, the
+// selection spell waits too.
+func TestSelectionInstantThatTapsOutWaitsInMyMainPhase(t *testing.T) {
+	in := digTable(t, 0, "precombat_main", false)
+	in.View.Seats[0].LandDropsPerTurn, in.View.Seats[0].LandsPlayedThisTurn = 1, 1
+	d := decide(t, heuristic.New(), in)
+	if got := chose(t, in, d); got != "Pass priority" || !strings.HasPrefix(d.Reason, "hold for the end step before my turn") {
+		t.Errorf("chose %q (%q), want Dig Through Time held for the end step", got, d.Reason)
+	}
+}
+
+func TestSelectionSwitchesAreOnOnlyInDefaultConfig(t *testing.T) {
+	if d := heuristic.DefaultConfig(); !d.HoldSelectionForEndStep || !d.PricePileHalf {
+		t.Error("DefaultConfig does not hold selection for the end step or price the pile at half; want both on")
+	}
+	if b := heuristic.BaselineConfig(); b.HoldSelectionForEndStep || b.PricePileHalf {
+		t.Error("BaselineConfig holds selection or prices the pile at half; want both off")
+	}
+}
+
+// pullLadderTable is seat 0 in its own main phase with `lands` Mountains,
+// the land drop made, Pull from Tomorrow ({X}{R}{R}) offered at the
+// largest X the lands pay, as the enumerator offers it, and `others` in
+// hand, each offered as a cast.
+func pullLadderTable(t *testing.T, lands int, others ...protocol.CardView) aiseat.Input {
+	t.Helper()
+	pull := pullFromTomorrow(cardID(20))
+	pull.ManaCost = "{X}{R}{R}"
+	hand := append([]protocol.CardView{pull}, others...)
+	v := newView(
+		[]protocol.PlayerView{
+			newSeat(0, withHand(hand...), landPlayed(1)),
+			newSeat(1, withHandCount(4)), newSeat(2, withHandCount(4)), newSeat(3, withHandCount(4)),
+		},
+		withBattlefield(manaLands(lands, 0, 100)...),
+		withTurn(9, 0, "postcombat_main"),
+	)
+	v.Turn.PriorityHolder = 0
+	in := input(0, v, passMove(0))
+	for _, c := range others {
+		in.Moves = append(in.Moves, castMove(t, 0, c.InstanceID, "Cast "+c.Name))
+	}
+	m := pullX(t, pull.InstanceID, lands-2)
+	m.Label = fmt.Sprintf("Cast Pull from Tomorrow for X=%d", lands-2)
+	in.Moves = append(in.Moves, m)
+	return in
+}
+
+// #6770 (Config.EndStepDrawLadder): on twenty lands, Pull from Tomorrow
+// for 18 alone was the turn plan's best line, so the main phase held it
+// and cast nothing. A 5/5 for five and Pull from Tomorrow for 13 are
+// worth more together: the 5/5 is cast and the draw is still held, at
+// the X the rest of the lands pay.
+func TestHeldXDrawLeavesRoomForDevelopment(t *testing.T) {
+	beast := creature(cardID(21), 0, "Sporemound", 5, 5)
+	beast.ManaCost = "{3}{R}{R}"
+	in := pullLadderTable(t, 20, beast)
+	off := heuristic.DefaultConfig()
+	off.EndStepDrawLadder = false
+	if got := chose(t, in, decide(t, heuristic.NewWithConfig(off), in)); got != "Pass priority" {
+		t.Fatalf("without the ladder the heuristic chose %q: the test shows nothing", got)
+	}
+	d := decide(t, heuristic.New(), in)
+	if got := chose(t, in, d); got != "Cast Sporemound" || !strings.Contains(d.Reason, "develop before the end-step draw") {
+		t.Errorf("chose %q (%q), want the 5/5 cast with the draw held", got, d.Reason)
+	}
+	// With the 5/5 cast, the draw is the only cast left: it is held.
+	in = pullLadderTable(t, 15)
+	if d := decide(t, heuristic.New(), in); !strings.HasPrefix(d.Reason, "hold for the end step before my turn") {
+		t.Errorf("after the 5/5: chose %q (%q), want the draw held", chose(t, in, d), d.Reason)
+	}
+}
+
+// A body worth less than the cards its mana would have drawn is not
+// cast: on eight lands a 2/2 for five leaves Pull from Tomorrow for 1.
+func TestHeldXDrawKeepsItsManaFromASmallBody(t *testing.T) {
+	bear := creature(cardID(21), 0, "Bear", 2, 2)
+	bear.ManaCost = "{3}{R}{R}"
+	in := pullLadderTable(t, 8, bear)
+	if d := decide(t, heuristic.New(), in); !strings.HasPrefix(d.Reason, "hold for the end step before my turn") {
+		t.Errorf("chose %q (%q), want the draw held", chose(t, in, d), d.Reason)
 	}
 }
