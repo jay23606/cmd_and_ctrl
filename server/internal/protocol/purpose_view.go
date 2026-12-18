@@ -175,10 +175,14 @@ type PurposeView struct {
 	// Fires is how often a triggered row fires (#6595): "your_upkeep",
 	// "opponent_draw", "combat_damage_to_player", "creature_enters",
 	// "life_gain", "self_attacks" (#6608), "you_attack" (#6659),
-	// "self_dies" (#6712), "creature_attacks" (#6724) or "saddled_attacks"
-	// (#6851), once per event. The row's other amounts are what one
+	// "self_dies" (#6712), "creature_attacks" (#6724), "saddled_attacks"
+	// (#6851) or "player_attacks" (#6922), once per event. The row's other amounts are what one
 	// firing does. Not an amount: Priced ignores it.
 	Fires string `json:"fires,omitempty"`
+	// AttackersAtLeast: a "player_attacks" row fires when any player
+	// attacks with at least this many creatures (#6922): Aurelia, the
+	// Law Above's 3 and 5. Not an amount: Priced ignores it.
+	AttackersAtLeast int `json:"attackers_at_least,omitempty"`
 	// PerOpponent: one firing does the row's amounts once for each
 	// opponent of its controller (#6659): Adeline's Human for each.
 	PerOpponent bool `json:"per_opponent,omitempty"`
@@ -402,6 +406,7 @@ func (p *PurposeView) Priced() bool {
 	// How often a row fires is not what it does, and a card's counter
 	// statics are read by the permanent's cast price alone (#6595).
 	q.Fires, q.DoublesPlusOneCounters, q.CreatureEntryCounters = "", false, 0
+	q.AttackersAtLeast = 0
 	// A team counter doubling is read by its own price, which a Config
 	// may leave off (team_counters.go).
 	q.DoublesTeamCounters = false
@@ -779,6 +784,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		Aura:                        string(p.Aura),
 		FlashCleanupSacrifice:       p.FlashCleanupSacrifice,
 		Fires:                       string(p.Fires),
+		AttackersAtLeast:            p.AttackersAtLeast,
 		PerOpponent:                 p.PerOpponent,
 		EnteringCounters:            p.EnteringCounters,
 		DrawsAtPower:                p.DrawsAtPower,

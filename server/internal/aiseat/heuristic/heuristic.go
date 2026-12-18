@@ -818,6 +818,14 @@ type Config struct {
 	// Pridemate's +1/+1 counter. Off (the zero value) prices the grant by
 	// its life alone.
 	PriceLifeGainPayoffs bool
+	// AttackPunishers prices the attacker that brings the bot's attack
+	// to an opponent's declared attack-count trigger (#6922,
+	// attack_punisher.go): Aurelia, the Law Above's 3 damage at five
+	// attackers. It is never sent when the damage kills the bot, nor as
+	// a spare attacker in a kill already made, nor when its attack is
+	// worth less than the trigger costs. Off (the zero value) reads such
+	// a permanent as its body.
+	AttackPunishers bool
 	// PricePickedRemoval prices a cast whose card declares an
 	// untargeted pick (Purpose.PickedRemoval, #6921, picked_removal.go)
 	// as removal of the best permanent it may pick, and scores an object
@@ -1735,6 +1743,11 @@ type Config struct {
 	// both open. On in DefaultConfig; off in BaselineConfig and the
 	// arena's `heuristic-rockvetoed`.
 	IdleRockPastWaits bool
+	// IdleRockFirstMain makes the turn's first main phase an idle-rock
+	// window too (idle_rock_first_main.go, #6835), the rock leaving the
+	// mana for every instant and flash card in hand. On in DefaultConfig;
+	// off in BaselineConfig and the arena's `heuristic-lateidlerock`.
+	IdleRockFirstMain bool
 	// SpareManaKeep is the least mana a turn the bot's other sources must
 	// still make for a rock to be spare under PriceSpareManaSources.
 	SpareManaKeep int
@@ -2385,6 +2398,33 @@ type Config struct {
 	// consecutive turns.
 	ConcedeLife  int
 	ConcedeTurns int
+
+	// Lookahead plays the LookaheadWidth best main-phase casts by
+	// today's price one turn cycle forward in the heuristic's own board
+	// model (the crack-back and the bot's next swing) and re-ranks those
+	// the forecast models against today's best cast (lookahead.go,
+	// #6642). Off in DefaultConfig; on in the arena's
+	// `heuristic-lookahead`.
+	Lookahead bool
+	// LookaheadWidth is how many candidates are played forward.
+	LookaheadWidth int
+	// LookaheadWeight scales the forecast's difference.
+	LookaheadWeight float64
+	// LookaheadNextTurn discounts the bot's next swing for what the
+	// opponents do before it.
+	LookaheadNextTurn float64
+	// LookaheadSurvival adds, across every kind of cast, CrackBackDeath
+	// for each lethal crack-back a modelled cast stops (lookahead.go).
+	LookaheadSurvival bool
+	// LookaheadMaxCards skips the lookahead on a bigger battlefield,
+	// the deterministic time budget (0: no cap).
+	LookaheadMaxCards int
+	// LookaheadChannels has the forecast read the mana, cards and drain
+	// channels of the next turn cycle as well as board combat, so ramp,
+	// draw and drain casts are compared with bodies and removal instead
+	// of being left out (lookahead.go, #6642). Off reads combat only,
+	// round 11's like-for-like version.
+	LookaheadChannels bool
 }
 
 // DefaultConfig is the shipped tuning.
@@ -2521,6 +2561,8 @@ func DefaultConfig() Config {
 		PriceFetchLandfall:     true,
 		PriceTokenPayoffs:      true,
 		PriceLifeGainPayoffs:   true,
+		// #6922: Aurelia's five-attacker trigger.
+		AttackPunishers: true,
 		// #6921: Council's Judgment is removal at its best pick.
 		PricePickedRemoval:      true,
 		RemovalSeesAttackGrowth: true,
@@ -2769,6 +2811,11 @@ func DefaultConfig() Config {
 		ActivationsWaitForMain: true,
 		// #6615: a crew that can neither attack nor block is not taken.
 		PriceIdleCrew: true,
+		// #6642: the lookahead's shape, used only with Lookahead on.
+		LookaheadWidth:    3,
+		LookaheadWeight:   1.0,
+		LookaheadNextTurn: 0.5,
+		LookaheadMaxCards: 200,
 		// A crew before attackers is priced by the Vehicle's attack.
 		PriceCrewAttacks: true,
 		// #6681: a plus loyalty ability is used in the end step.
@@ -2802,6 +2849,8 @@ func DefaultConfig() Config {
 		// #6754: a move that waits for the end step keeps its mana and
 		// no more.
 		IdleRockPastWaits: true,
+		// #6835: and in the first main phase too.
+		IdleRockFirstMain: true,
 		// #5085: a spare mana rock costs what is left of it, so Mind
 		// Stone is cashed in for a card late and kept early.
 		PriceSpareManaSources: true,
@@ -3191,6 +3240,7 @@ func BaselineConfig() Config {
 	c.PriceTokenPayoffs = false
 	// #4979: lifegain payoffs on a lifelink attack.
 	c.PriceLifeGainPayoffs = false
+	c.AttackPunishers = false
 	c.PricePickedRemoval = false
 	c.RemovalSeesAttackGrowth = false
 	c.LifelinkTeamDrain = false
@@ -3341,6 +3391,7 @@ func BaselineConfig() Config {
 	// #5085: every sacrificed mana rock cost its board value.
 	c.PriceSpareManaSources = false
 	c.IdleRockPastWaits = false
+	c.IdleRockFirstMain = false
 	c.SpareManaKeep = 0
 	c.SpareManaSourceCost = 0
 	// #4976: a pump of the announced X was a benefit with no amount.
@@ -3770,6 +3821,11 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 			return d, nil, nil
 		}
 		if d, ok := p.decideAttack(st, in.Moves); ok {
+			// #6922: not the attacker that sets off an opponent's
+			// attack-count trigger for nothing (attack_punisher.go).
+			if d2, stop := p.attackPunisherGate(st, in.Moves, d); stop {
+				return d2, nil, nil
+			}
 			return d, nil, nil
 		}
 	}
@@ -3874,6 +3930,9 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 	vals := make([]float64, len(moves))
 	st.generalVals = vals
 	pre := p.noteHeldPicks(st, moves)
+	// #6642 (lookahead.go): the best modelled casts, re-ranked by what
+	// they leave a turn later.
+	ahead := p.lookaheadPrices(ctx, st, moves, threshold, pre)
 	for i := range moves {
 		if i%16 == 0 && ctx.Err() != nil {
 			break
@@ -3887,6 +3946,10 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 			v, reason = pv.value, pv.reason
 		} else {
 			v, reason = p.valueOf(st, moves[i])
+		}
+		if d, ok := ahead[i]; ok {
+			v += d
+			reason += fmt.Sprintf(" (lookahead %+.2f)", d)
 		}
 		vals[i] = v
 		isSink := p.cfg.SinkManaLast && (p.manaSink(st, moves[i]) || p.oneShotCrack(st, moves[i]))

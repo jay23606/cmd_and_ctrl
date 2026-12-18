@@ -391,6 +391,13 @@ const VariantNoTargetOutcomes = "notargetoutcomes"
 // NoTargetOutcomesContestant is an arena name only.
 const NoTargetOutcomesContestant = string(tiers.Heuristic) + "-" + VariantNoTargetOutcomes
 
+// VariantNoAttackPunishers reads Aurelia, the Law Above as a body as before #6922
+// (Config.AttackPunishers false), seated as `heuristic-noattackpunishers`.
+const VariantNoAttackPunishers = "noattackpunishers"
+
+// NoAttackPunishersContestant is an arena name only.
+const NoAttackPunishersContestant = string(tiers.Heuristic) + "-" + VariantNoAttackPunishers
+
 // VariantNoPickedRemoval leaves Council's Judgment at the cast floor,
 // votes by board value and prices Kalonian Hydra at its size now, as
 // before #6921 (Config.PricePickedRemoval and RemovalSeesAttackGrowth
@@ -647,6 +654,13 @@ const VariantNoBlockersAtHome = "noblockersathome"
 
 // NoBlockersAtHomeContestant is an arena name only.
 const NoBlockersAtHomeContestant = string(tiers.Heuristic) + "-" + VariantNoBlockersAtHome
+
+// VariantLookahead is today's heuristic with the one-turn lookahead on
+// (Config.Lookahead, #6642), seated as `heuristic-lookahead`.
+const VariantLookahead = "lookahead"
+
+// LookaheadContestant is an arena name only.
+const LookaheadContestant = string(tiers.Heuristic) + "-" + VariantLookahead
 
 // VariantNoPlayerChoices disables only #3615's answer to a "choose a
 // player / an opponent" by what it does to the seat chosen
@@ -953,6 +967,14 @@ const VariantCastBeforeFetch = "castbeforefetch"
 
 // CastBeforeFetchContestant is an arena name only.
 const CastBeforeFetchContestant = string(tiers.Heuristic) + "-" + VariantCastBeforeFetch
+
+// VariantLateIdleRock is today's heuristic leaving an idle mana rock for
+// the turn's last main phase, as before #6835 (Config.IdleRockFirstMain
+// false), seated as `heuristic-lateidlerock`.
+const VariantLateIdleRock = "lateidlerock"
+
+// LateIdleRockContestant is an arena name only.
+const LateIdleRockContestant = string(tiers.Heuristic) + "-" + VariantLateIdleRock
 
 // VariantKeepOneShots is today's heuristic charging a one-shot source
 // (Wayfarer's Bauble) its board value in every window, as before #6759
@@ -1785,6 +1807,7 @@ const PinnedContestant = pinned.Name
 // `heuristic-attackblocked` (#6609) is one too.
 // `heuristic-attacklocked` (#6762) is one too.
 // `heuristic-noblockersathome` (#6608) is one too.
+// `heuristic-lookahead` (#6642) is one too.
 // `heuristic-noplayerchoices` (#3615) is one too.
 // `heuristic-nodrawcount` (#6593) is one too.
 // `heuristic-noengines` (#6595) is one too.
@@ -1825,6 +1848,7 @@ const PinnedContestant = pinned.Name
 // `heuristic-holdland` (#6787) is one too.
 // `heuristic-xbeforeland` (#6902) is one too.
 // `heuristic-castbeforefetch` (#6903) is one too.
+// `heuristic-lateidlerock` (#6835) is one too.
 // `heuristic-keeponeshots` (#6759) is one too.
 // `heuristic-noholdup` (#6596) is one too.
 // `heuristic-noeotdraws` (#6593) is one too.
@@ -1971,6 +1995,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoMassReturns}, nil
 	case NoTargetOutcomesContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoTargetOutcomes}, nil
+	case NoAttackPunishersContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoAttackPunishers}, nil
 	case NoPickedRemovalContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoPickedRemoval}, nil
 	case NoLifelinkDrainContestant:
@@ -2033,6 +2059,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantAttackLocked}, nil
 	case NoBlockersAtHomeContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBlockersAtHome}, nil
+	case LookaheadContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantLookahead}, nil
 	case NoPlayerChoicesContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoPlayerChoices}, nil
 	case NoDrawCountContestant:
@@ -2125,6 +2153,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantHoldLand}, nil
 	case CastBeforeFetchContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantCastBeforeFetch}, nil
+	case LateIdleRockContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantLateIdleRock}, nil
 	case XBeforeLandContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantXBeforeLand}, nil
 	case KeepOneShotsContestant:
@@ -2552,6 +2582,8 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNoLifelinkDrain:
 		return true
+	case VariantNoAttackPunishers:
+		return true
 	case VariantNoDrawPunishers:
 		return true
 	case VariantNoTaxBeforeMain, VariantNoLifeLethal:
@@ -2600,6 +2632,8 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNoBlockersAtHome:
 		return true
+	case VariantLookahead:
+		return true
 	case VariantNoPlayerChoices:
 		return true
 	case VariantFreeDraws:
@@ -2630,7 +2664,7 @@ func knownVariant(v string) bool {
 		return true
 	case VariantHoldLand, VariantXBeforeLand:
 		return true
-	case VariantCastBeforeFetch:
+	case VariantCastBeforeFetch, VariantLateIdleRock:
 		return true
 	case VariantKeepOneShots:
 		return true
@@ -3427,6 +3461,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.PriceTargetOutcomes = false
 		opt.Heuristic = &h
+	case VariantNoAttackPunishers:
+		h := heuristic.DefaultConfig()
+		h.AttackPunishers = false
+		opt.Heuristic = &h
 	case VariantNoPickedRemoval:
 		h := heuristic.DefaultConfig()
 		h.PricePickedRemoval = false
@@ -3556,6 +3594,9 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoBlockersAtHome:
 		h := heuristic.DefaultConfig()
 		h.AttackKeepsBlockers = false
+		opt.Heuristic = &h
+	case VariantLookahead:
+		h := heuristic.LookaheadConfig()
 		opt.Heuristic = &h
 	case VariantNoPlayerChoices:
 		h := heuristic.DefaultConfig()
@@ -3745,6 +3786,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantCastBeforeFetch:
 		h := heuristic.DefaultConfig()
 		h.FetchBeforeCasts = false
+		opt.Heuristic = &h
+	case VariantLateIdleRock:
+		h := heuristic.DefaultConfig()
+		h.IdleRockFirstMain = false
 		opt.Heuristic = &h
 	case VariantXBeforeLand:
 		h := heuristic.DefaultConfig()
