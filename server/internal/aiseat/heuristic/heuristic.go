@@ -1291,6 +1291,13 @@ type Config struct {
 	// the arena's `heuristic-notargetoutcomes`, the picks are priced as
 	// before. On in DefaultConfig; off in BaselineConfig.
 	PriceTargetOutcomes bool
+	// PriceShrinkPicks prices a Harmful pick of the bot's own creature
+	// whose label puts -1/-1 counters on it (Plague Belcher) by what the
+	// counters cost: the creature when they kill it, else the power and
+	// toughness they take (shrink_picks.go, #6699). Off, the arena's
+	// `heuristic-noshrinkpicks`, the cheapest creature is given up. On in
+	// DefaultConfig; off in BaselineConfig.
+	PriceShrinkPicks bool
 	// PriceBeneficialRows extends PriceBeneficialPicks to the bot's own
 	// activations (#6715, beneficial_pick.go): a pick of an activated
 	// row's Beneficial clause that helps an opponent, a permanent or a
@@ -2424,6 +2431,8 @@ func DefaultConfig() Config {
 		PriceFreeChoiceValue: true,
 		// #6763: fights, pings, Terastodon, Druid Class and Bojuka Bog.
 		PriceTargetOutcomes: true,
+		// #6699: -1/-1 counters on the creature they cost least.
+		PriceShrinkPicks: true,
 		// #6715: and an activation's, and Liliana's sign.
 		PriceBeneficialRows: true,
 		// #6750: an activation is not stacked on one that already takes
@@ -2976,6 +2985,7 @@ func BaselineConfig() Config {
 	c.PriceKillDrains = false
 	c.PriceFreeChoiceValue = false
 	c.PriceTargetOutcomes = false
+	c.PriceShrinkPicks = false
 	c.PriceBeneficialRows = false
 	c.PriceStackRemoval = false
 	c.AbilitiesOnStack = false
