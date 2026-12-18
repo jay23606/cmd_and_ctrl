@@ -460,6 +460,27 @@ type Purpose struct {
 	// off an activated row of its controller's own, or a triggered row
 	// that fires on its source's attack (Kalonian Hydra, #6921).
 	DoublesTeamCounters bool
+	// TeamCounters is the +1/+1 counters an activated row puts on each
+	// creature its controller controls, to stay, as it resolves (#6665):
+	// Leyline of Abundance's "{6}{G}{G}: Put a +1/+1 counter on each
+	// creature you control." 1. The creatures are the board's, so the
+	// reader counts them from the view, as it does DoublesTeamCounters'.
+	// Refused off an activated row of its controller's own.
+	TeamCounters int
+	// LandsFromGraveyard: an activated row puts every land card in its
+	// controller's graveyard onto the battlefield (#6809): Aftermath
+	// Analyst's "{3}{G}, Sacrifice this creature: Return all land cards
+	// from your graveyard to the battlefield tapped." The amount is the
+	// graveyard's, so it is a flag the reader counts from the view, as
+	// Lands with none entering untapped. Refused off an activated row of
+	// its controller's own.
+	LandsFromGraveyard bool
+	// EachOpponentDiscards is how many cards each opponent of its
+	// controller discards, with no target (#6665): Tinybones, Bauble
+	// Burglar's "{3}{B}, {T}: Each opponent discards a card." 1. A
+	// target player's discard is that row's Targets entry instead.
+	// Refused off an activated row of its controller's own.
+	EachOpponentDiscards int
 	// TeamBaseX: the row sets each creature its controller controls to
 	// base power and toughness X/X until end of turn, X the activation's
 	// announced X (#6693): Mirror Entity's "{X}: Until end of turn,

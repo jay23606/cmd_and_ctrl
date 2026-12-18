@@ -880,6 +880,24 @@ const VariantNoFreeCounters = "nofreecounters"
 // NoFreeCountersContestant is an arena name only.
 const NoFreeCountersContestant = string(tiers.Heuristic) + "-" + VariantNoFreeCounters
 
+// VariantNoEngines7 is today's heuristic pricing a sorcery-speed +1/+1
+// counter row of a creature's own (outlast, #6665) and a return of the
+// lands in its graveyard (Aftermath Analyst, #6809) at the flat
+// activation price, as before (Config.PriceSorcerySourceCounters and
+// Config.PriceGraveyardLands false), seated as `heuristic-noengines7`.
+const VariantNoEngines7 = "noengines7"
+
+// NoEngines7Contestant is an arena name only.
+const NoEngines7Contestant = string(tiers.Heuristic) + "-" + VariantNoEngines7
+
+// VariantNoEngines8 is today's heuristic pricing Tinybones' "each
+// opponent discards a card" at the flat activation price, as before #6665
+// (Config.PriceOpponentDiscards false), seated as `heuristic-noengines8`.
+const VariantNoEngines8 = "noengines8"
+
+// NoEngines8Contestant is an arena name only.
+const NoEngines8Contestant = string(tiers.Heuristic) + "-" + VariantNoEngines8
+
 // VariantNoWalkerAttacks is today's heuristic never attacking a
 // planeswalker, as before #6633 (Config.AttackPlaneswalkers
 // false), seated as `heuristic-nowalkerattacks`.
@@ -2001,6 +2019,10 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoWalkerAttacks}, nil
 	case NoFreeCountersContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoFreeCounters}, nil
+	case NoEngines7Contestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoEngines7}, nil
+	case NoEngines8Contestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoEngines8}, nil
 	case HoldLandContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantHoldLand}, nil
 	case CastBeforeFetchContestant:
@@ -2485,6 +2507,10 @@ func knownVariant(v string) bool {
 	case VariantNoWalkerAttacks:
 		return true
 	case VariantNoFreeCounters:
+		return true
+	case VariantNoEngines7:
+		return true
+	case VariantNoEngines8:
 		return true
 	case VariantHoldLand, VariantXBeforeLand:
 		return true
@@ -3560,6 +3586,15 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoFreeCounters:
 		h := heuristic.DefaultConfig()
 		h.PriceUntappedSourceCounters = false
+		opt.Heuristic = &h
+	case VariantNoEngines7:
+		h := heuristic.DefaultConfig()
+		h.PriceSorcerySourceCounters = false
+		h.PriceGraveyardLands = false
+		opt.Heuristic = &h
+	case VariantNoEngines8:
+		h := heuristic.DefaultConfig()
+		h.PriceOpponentDiscards = false
 		opt.Heuristic = &h
 	case VariantHoldLand:
 		h := heuristic.DefaultConfig()
