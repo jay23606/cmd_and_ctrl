@@ -1474,6 +1474,20 @@ type Config struct {
 	// a kill is priced as before. On in DefaultConfig; off in
 	// BaselineConfig.
 	PriceKillDrains bool
+	// PriceVictimDies prices a kill of one opposing creature less the
+	// creature tokens its own declared self_dies rows make for its
+	// controller (victim_dies.go, #6917): Wurmcoil Engine's two 3/3s,
+	// Hangarback Walker's Thopters, Elenda's Vampires. Off, the arena's
+	// `heuristic-novictimdies`, a kill is priced as the body gone. On in
+	// DefaultConfig; off in BaselineConfig.
+	PriceVictimDies bool
+	// PriceCountedTokens prices an activated row of the bot's own whose
+	// creature tokens its source's state counts (Twitching Doll's Spider
+	// per counter, #6665) by each token's declared size
+	// (victim_dies.go). Off, the arena's `heuristic-novictimdies`, the
+	// row keeps the flat activation price. On in DefaultConfig; off in
+	// BaselineConfig.
+	PriceCountedTokens bool
 	// PriceFreeChoiceValue answers three prompts by what they give the
 	// bot (free_value.go, #6764): "you may put two +1/+1 counters on a
 	// creature you control" by the counters, explore's "put it into your
@@ -1503,6 +1517,25 @@ type Config struct {
 	// the arena's `heuristic-notargetoutcomes`, the picks are priced as
 	// before. On in DefaultConfig; off in BaselineConfig.
 	PriceTargetOutcomes bool
+	// KillPricesManaCreatures adds a mana creature's mana to the price
+	// of killing it in a fight (kill_mana_creature.go,
+	// #6763): a fight took a tapped 1/1 Thopter over Palladium Myr. On
+	// in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nokillmana`.
+	KillPricesManaCreatures bool
+	// SurplusRocks caps a mana rock's keep value in the bot's own
+	// discard below a surplus land's once its sources reach RampWantCap
+	// (surplus_rock.go, #6764): the cleanup discard threw away Exotic
+	// Orchard and kept Fellwar Stone at nine sources. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nosurplusrocks`.
+	SurplusRocks bool
+	// PriceEnteredCounters prices an activated row that puts a +1/+1
+	// counter on each creature that entered this turn by the creatures
+	// it counts (entered_counters.go, #6715): Oran-Rief, the Vastwood
+	// was tapped with nothing entered. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-noenteredcounters`.
+	PriceEnteredCounters bool
 	// PriceShrinkPicks prices a Harmful pick of the bot's own creature
 	// whose label puts -1/-1 counters on it (Plague Belcher) by what the
 	// counters cost: the creature when they kill it, else the power and
@@ -1548,6 +1581,21 @@ type Config struct {
 	// the arena's `heuristic-nopassingcontrol`, it is priced as the
 	// bot's own, as before. On in DefaultConfig; off in BaselineConfig.
 	PricePassingControl bool
+	// SweepPassingControl charges a sweep's loss of such a permanent the
+	// bot holds to the opponent who takes it at the next upkeep, not to
+	// the bot (passing_control.go, #6924): Kindred Dominance is not the
+	// dead wipe to discard while the bot holds Alexios. Needs
+	// PricePassingControl. Off, the arena's `heuristic-nosweeppassing`, it
+	// is the bot's loss, as before. On in DefaultConfig; off in
+	// BaselineConfig.
+	SweepPassingControl bool
+	// PriceAdapt prices an adapt row of the bot's own creature by the
+	// +1/+1 counters it puts, read off its "Adapt N" label, and below
+	// passing once the creature has a +1/+1 counter (adapt.go, #6665):
+	// Incubation Druid. Off, the arena's `heuristic-noadapt`, the row
+	// keeps the flat activation price. On in DefaultConfig; off in
+	// BaselineConfig.
+	PriceAdapt bool
 	// PriceStackRemoval extends PriceStackDoom to undeclared removal: a
 	// pending instant or sorcery that declares it removes
 	// (AnswerRemove) and declares nothing else for its pick takes that
@@ -2829,12 +2877,22 @@ func DefaultConfig() Config {
 		PriceDestroyIndestructible: true,
 		// #6917: a kill pays the death drains it sets off.
 		PriceKillDrains: true,
+		// #6917: and less what its own death makes.
+		PriceVictimDies: true,
+		// #6665: Twitching Doll's Spiders by their size.
+		PriceCountedTokens: true,
 		// #6764: counters, explore and Brainstorm's top card.
 		PriceFreeChoiceValue: true,
 		// #6923: Living Death by whose creatures come back.
 		PriceMassReturns: true,
 		// #6763: fights, pings, Terastodon, Druid Class and Bojuka Bog.
 		PriceTargetOutcomes: true,
+		// #6763: a kill takes a mana creature's mana too.
+		KillPricesManaCreatures: true,
+		// #6764: a rock is no keeper past the mana wanted.
+		SurplusRocks: true,
+		// #6715: Oran-Rief by what entered this turn.
+		PriceEnteredCounters: true,
 		// #6699: -1/-1 counters on the creature they cost least.
 		PriceShrinkPicks: true,
 		// #6968: a tap is worth what it stops.
@@ -2847,6 +2905,10 @@ func DefaultConfig() Config {
 		PriceBeneficialRows: true,
 		// #6924: Alexios is the opponents' even while the bot holds it.
 		PricePassingControl: true,
+		// #6924: and a sweep that takes it is the opponents' loss.
+		SweepPassingControl: true,
+		// #6665: adapt by its counters.
+		PriceAdapt: true,
 		// #6750: an activation is not stacked on one that already takes
 		// its pick.
 		AbilitiesOnStack: true,
@@ -3463,15 +3525,22 @@ func BaselineConfig() Config {
 	c.FoodByLife = false
 	c.PriceDestroyIndestructible = false
 	c.PriceKillDrains = false
+	c.PriceVictimDies = false
+	c.PriceCountedTokens = false
 	c.PriceFreeChoiceValue = false
 	c.PriceMassReturns = false
 	c.PriceTargetOutcomes = false
+	c.KillPricesManaCreatures = false
+	c.SurplusRocks = false
+	c.PriceEnteredCounters = false
 	c.PriceShrinkPicks = false
 	c.PriceTapPicks = false
 	c.ReleaseBeforeCleanup = false
 	c.MarginAtAnswerableKill = false
 	c.PriceBeneficialRows = false
 	c.PricePassingControl = false
+	c.SweepPassingControl = false
+	c.PriceAdapt = false
 	c.PriceStackRemoval = false
 	c.AbilitiesOnStack = false
 	c.PriceUntapPicks = false

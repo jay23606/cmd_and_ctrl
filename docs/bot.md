@@ -2444,6 +2444,15 @@ the case against the switch does not apply; its tap is still charged by
 `tapCreatureCost` (the attack before combat, the blocker after).
 `RprB04Outlast` declares `source_counters: 1` for every outlast card.
 
+`PriceAdapt` (#6665, on by default, `adapt.go`) prices an adapt row of
+the bot's own creature by its counters, read off its "Adapt N" label (the
+catalog's nineteen adapt rows declare only `answers: [pump]`): N counters
+at the source-counter price, and less than passing once the creature has
+a +1/+1 counter, when adapt puts none (CR 701.46a). Incubation Druid's
+"{3}{G}{G}: Adapt 3" was offered in 249 windows of #3615's round 13
+judged study and taken in none. `heuristic-noadapt` seats today's
+heuristic without it.
+
 Two more activated rows that declared only what they answer are priced
 by what they put (#6665, #6809). Leyline of Abundance's "{6}{G}{G}: Put
 a +1/+1 counter on each creature you control" declares `team_counters:
@@ -3110,6 +3119,35 @@ counted: its controller can use it in response. Before, Drowner of Hope
 sacrificed a Scion to tap a Steelbane Hydra that was already tapped, at
 +15.99. `heuristic-notappicks` turns it off; `BaselineConfig` leaves it
 off.
+
+With `Config.KillPricesManaCreatures` (`kill_mana_creature.go`, #6763),
+a fight trigger's pick that the bot's creature kills is also worth the
+mana the killed creature makes, priced as an untapped rock of the same
+size (`ManaSource`, plus `ManaPerExtra` per further mana) and scaled like
+the rest of the kill. A creature's price never reached ADR 0126 §2's
+rock arm, so Voracious Hydra's fight took a tapped 1/1 flying Thopter
+over a tapped Palladium Myr. Only fights read it: on damage spells it
+made a turn-two Arc Trail at a mana dork outbid a Talisman.
+`heuristic-nokillmana` turns it off; `BaselineConfig` leaves it off.
+
+With `Config.SurplusRocks` (`surplus_rock.go`, #6764), once the bot's
+mana sources reach `RampWantCap`, a mana rock in hand with no ability row
+besides its mana keeps, in the bot's own discard, at most half of what a
+surplus land keeps per mana it makes. #6816 took the land floor from a
+surplus land but left a rock at its board price, so at nine sources the
+cleanup discard threw away Exotic Orchard and kept Fellwar Stone.
+`heuristic-nosurplusrocks` turns it off; `BaselineConfig` leaves it off.
+
+With `Config.PriceEnteredCounters` (`entered_counters.go`, #6715), an
+activated row of the bot's own whose label puts a +1/+1 counter on each
+creature (of one colour, or that you control) that entered this turn
+(Oran-Rief, the Vastwood and two others) is priced by the counters it
+puts, as Leyline of Abundance's `team_counters` row is: a summoning-sick
+creature stands for one that entered, since the view carries no such
+bit, and an opponent's counts against the row unless the label says
+"you control". With none it is below passing. It was the flat
+`ActivateBase`, so the bot tapped Oran-Rief with nothing entered.
+`heuristic-noenteredcounters` turns it off; `BaselineConfig` leaves it off.
 
 With `Config.PricePickedRemoval` (`picked_removal.go`, #6921), a cast whose
 card declares `picked_removal` (Council's Judgment: each player votes for a
@@ -4351,9 +4389,17 @@ permanent, and the token Beast Within gives its controller is the bot's.
 Attacks, blocks and the board's strength still read it as the bot's
 while it holds it. Before this, the bot held Alexios with Beast Within in
 hand, passed, and died to it the next turn as an opponent's 8/8 trampler
-(lost game E 13001 sw, #3615 round 13). Discard and the hold of an answer
-for it are not changed yet. `BaselineConfig()` turns it off;
+(lost game E 13001 sw, #3615 round 13). `BaselineConfig()` turns it off;
 `heuristic-nopassingcontrol` seats today's heuristic without it.
+
+With `Config.SweepPassingControl` (on, needs `PricePassingControl`), a
+sweep's removal of such a permanent the bot holds is charged to the next
+opponent in seat order, who takes it at the next upkeep, not to the bot.
+The sweep's price is what the cast and the keep value of a wipe in hand
+read (`deadWipeShare`), so the bot no longer discards the wipe that kills
+Alexios as a dead card: Lord Windgrace's +2 had discarded Kindred
+Dominance while the bot held a 12/10 Alexios (lost game E 13026 ns).
+`heuristic-nosweeppassing` seats today's heuristic without it.
 
 ### A drain by devotion (#6724, S75)
 
@@ -4549,10 +4595,32 @@ controller's `death_extra_triggers`; the victim's own `self_dies` drain
 Swords to Plowshares' life and Path to Exile's land mark an exile, which
 is no death. Before this, Niv-Mizzet, Parun pinged creatures into
 Falkenrath Noble under Teysa Karlov until the bot was dead (lost game
-C 13011 sw, #3615 round 13). A creature's own value on dying (Hangarback
-Walker's Thopters, Elenda's Vampires) is not declared yet, so it is not
-counted. `BaselineConfig()` turns it off; `heuristic-nokilldrains` seats
-today's heuristic without it.
+C 13011 sw, #3615 round 13). `BaselineConfig()` turns it off;
+`heuristic-nokilldrains` seats today's heuristic without it.
+
+### A kill priced less what the victim's own death makes (#6917, S75)
+
+With `Config.PriceVictimDies` (on, `victim_dies.go`), the same kills are
+worth less by the creature tokens the victim's own `self_dies` rows
+declare for its controller: a printed number (Wurmcoil Engine's two 3/3s)
+or a count its state gives (`tokens_counted`: Hangarback Walker's +1/+1
+counters, Elenda, the Dusk Rose's power), each at the `CreatureValue` of a
+token of the declared size, on the removal's scale (`RemovalConfidence`
+× `removalBoost`), as a declared gift is (`net_removal.go`). An exile is
+no death and keeps its full price. Before this, Feed the Swarm went at
+Elenda at 24 power and made 24 lifelink Vampires (D 13005 ns), Generous
+Gift went at a five-counter Hangarback Walker over a Mycoloth (C 13017
+ns), and Wurmcoil Engine was the top pick of one-for-one destroy removal
+in six games of six (#3615 round 12). Reveillark's returns are not
+declared, so they are not counted.
+
+`Config.PriceCountedTokens` (on) prices an activated row of the bot's own
+whose tokens its source counts by the same token value: Twitching Doll's
+"{T}, Sacrifice: a 2/2 Spider for each counter" was priced at a flat token
+weight that knows no size, below the Doll, and never used (#6665). It now
+pays for the sacrificed Doll and the tap like any purpose-priced row.
+`BaselineConfig()` turns both off; `heuristic-novictimdies` seats today's
+heuristic without either.
 
 ### Living Death, by whose creatures come back (#6923, S75)
 
