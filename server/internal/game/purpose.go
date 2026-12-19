@@ -192,6 +192,17 @@ type Purpose struct {
 	// since no printed number would be true; the reader counts from the
 	// view (#3165). Refused off a triggered or activated row.
 	TokensPerControlled string
+	// TokensCounted makes the creature tokens an amount its source's own
+	// state counts (#6917, #6665): "source_plus_one_counters" (Hangarback
+	// Walker's Thopter for each +1/+1 counter on it), "source_counters"
+	// (Twitching Doll's Spider for each counter of any kind) or
+	// "source_power" (Elenda, the Dusk Rose's Vampire for each point of
+	// her power). Each token is CreatureTokenPower/CreatureTokenToughness,
+	// which it requires; Tokens and CreatureTokens stay 0, since no
+	// printed number would be true. Allowed on a triggered row that fires
+	// on its source's death (self_dies) and on an activated row of its
+	// controller's own.
+	TokensCounted TokenCount
 	// Energy is how many energy counters it gives its controller ("you
 	// get {E}{E}" is 2; ADR 0129 §7). An amount counted at resolution
 	// ("you get {E} for each creature you control") is not declared.
@@ -233,6 +244,16 @@ type Purpose struct {
 	// 2026-10-06). Nil is "not a discard payoff". Refused on every
 	// other slot. A pointer so Purpose stays comparable.
 	DiscardPayoff *DiscardPayoff
+	// SacrificePayoff is set on a TRIGGERED row that asks "you may
+	// sacrifice <a permanent>" as it resolves and pays out when one goes
+	// ("When you do, ...", "If you do, ...") (#6984): Ziatora's damage
+	// equal to the creature's power and three Treasures, Skyfisher
+	// Spider's "destroy target nonland permanent", Chitterspitter's acorn
+	// counter, Promise of Aclazotz's populate. The heuristic prices each
+	// answer to that prompt as the payoff less the permanent given up.
+	// Nil is "not a sacrifice payoff". Refused on every other slot. A
+	// pointer so Purpose stays comparable.
+	SacrificePayoff *SacrificePayoff
 	// OnOpponentDiscard is set on a TRIGGERED row of a card that pays
 	// out when an opponent's spell or ability makes its controller
 	// discard THAT card ("if a spell or ability an opponent controls
@@ -488,8 +509,14 @@ type Purpose struct {
 	// Leyline of Abundance's "{6}{G}{G}: Put a +1/+1 counter on each
 	// creature you control." 1. The creatures are the board's, so the
 	// reader counts them from the view, as it does DoublesTeamCounters'.
-	// Refused off an activated row of its controller's own.
+	// A triggered DeathPayoff row may declare it too, as what one death
+	// puts (#6899): Cordial Vampire's 1 on each Vampire. Refused on
+	// every other slot.
 	TeamCounters int
+	// TeamSubtype narrows TeamCounters to its controller's creatures of
+	// this subtype ("Vampire"); empty is every creature (#6899). Refused
+	// without TeamCounters.
+	TeamSubtype string
 	// LandsFromGraveyard: an activated row puts every land card in its
 	// controller's graveyard onto the battlefield (#6809): Aftermath
 	// Analyst's "{3}{G}, Sacrifice this creature: Return all land cards
@@ -775,6 +802,30 @@ func (f TriggerFrequency) Known() bool {
 	return false
 }
 
+// TokenCount is Purpose.TokensCounted: what of its source counts the
+// creature tokens a row makes (#6917).
+type TokenCount string
+
+const (
+	// TokenCountSourcePlusOneCounters is the +1/+1 counters on its
+	// source.
+	TokenCountSourcePlusOneCounters TokenCount = "source_plus_one_counters"
+	// TokenCountSourceCounters is every counter on its source, of any
+	// kind.
+	TokenCountSourceCounters TokenCount = "source_counters"
+	// TokenCountSourcePower is its source's power.
+	TokenCountSourcePower TokenCount = "source_power"
+)
+
+// Known reports whether c is one of the declared token counts.
+func (c TokenCount) Known() bool {
+	switch c {
+	case TokenCountSourcePlusOneCounters, TokenCountSourceCounters, TokenCountSourcePower:
+		return true
+	}
+	return false
+}
+
 type DrawCount string
 
 const (
@@ -786,6 +837,11 @@ const (
 	// DrawCountGreatestPower is the greatest power among the creatures
 	// its controller controls (#6790: Garruk, Primal Hunter's −3).
 	DrawCountGreatestPower DrawCount = "greatest_power"
+	// DrawCountSacrificedPower is the power of the creature its cost
+	// sacrifices (#6790: Greater Good). Only an activated row whose cost
+	// sacrifices a creature declares it; a reader counts it from the
+	// move's sacrifice pick.
+	DrawCountSacrificedPower DrawCount = "sacrificed_power"
 )
 
 // AuraPurpose is Purpose.Aura: what an Aura does to what it enchants.
@@ -1084,6 +1140,33 @@ type DiscardPayoff struct {
 	DamageEachOpponent int
 }
 
+// SacrificePayoff is what one optional sacrifice of a triggered row
+// buys (#6984), as printed amounts: the reflexive "when you do" or the
+// "if you do" that follows the permanent that really went.
+type SacrificePayoff struct {
+	// DamageAtPower: its source deals damage equal to the sacrificed
+	// creature's power to any target (Ziatora, the Incinerator).
+	DamageAtPower bool
+	// DestroysNonland: destroy target nonland permanent (Skyfisher
+	// Spider).
+	DestroysNonland bool
+	// Tokens is the tokens it creates for its controller (Ziatora's
+	// three Treasures).
+	Tokens int
+	// Populate is how many times it populates (Promise of Aclazotz 1):
+	// a copy of a creature token its controller controls.
+	Populate int
+	// Draws is the cards its controller draws.
+	Draws int
+	// SubtypeAnthemCounters is the counters it puts on its source when
+	// the source gives creatures of AnthemSubtype +1/+1 for each one
+	// (Chitterspitter's acorn counter, Squirrels).
+	SubtypeAnthemCounters int
+	// AnthemSubtype is the lowercase creature subtype that anthem
+	// reaches. Set with SubtypeAnthemCounters, and only then.
+	AnthemSubtype string
+}
+
 // LandfallPayoff is what a landfall row pays its controller for each
 // land that enters under their control, as printed amounts (#3072). The
 // heuristic prices a land the bot puts onto the battlefield that much
@@ -1114,7 +1197,8 @@ type LandfallPayoff struct {
 	// opponent: Sabotender 1.
 	DamageEachOpponent int
 	// Mills is the cards its controller mills (#6696): Icetill Explorer
-	// 1. Not a payoff the bot prices, but cards the library loses, which
+	// 1. Valakut Exploration's exile of its top card declares it too
+	// (#6790): not a mill, but a card the library loses. Not a payoff the bot prices, but cards the library loses, which
 	// a nearly empty library cannot spare.
 	Mills int
 	// TeamCounters is the +1/+1 counters it puts on each creature its
@@ -1550,6 +1634,10 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 	}
 	if out.OnOpponentDiscard == nil {
 		out.OnOpponentDiscard = o.OnOpponentDiscard
+	}
+	out.SacrificePayoff = p.SacrificePayoff
+	if out.SacrificePayoff == nil {
+		out.SacrificePayoff = o.SacrificePayoff
 	}
 	if out.LandfallPayoff == nil {
 		out.LandfallPayoff = o.LandfallPayoff

@@ -4566,7 +4566,7 @@ Every field is omitted when zero.
 |---|---|---|
 | `draws` | cards its controller draws (on an `any_player` row, the activator) | Night's Whisper 2 |
 | `draws_is_x` | on a card or a spell's mode: its controller draws the X the cast announces, so `draws` stays absent (#6593) | Pull from Tomorrow, Sphinx's Revelation |
-| `draws_counted` | on a card, a spell's mode or an activated row: what a draw counted at resolution counts, so `draws` stays absent: `creatures` (a card for each creature its controller controls), `greatest_power_non_human` (the greatest power among its non-Human creatures) (#6593) or `greatest_power` (the greatest power among its creatures: Garruk, Primal Hunter's −3, #6790) | Shamanic Revelation `creatures` |
+| `draws_counted` | on a card, a spell's mode or an activated row: what a draw counted at resolution counts, so `draws` stays absent: `creatures` (a card for each creature its controller controls), `greatest_power_non_human` (the greatest power among its non-Human creatures) (#6593), `greatest_power` (the greatest power among its creatures: Garruk, Primal Hunter's −3, #6790) or `sacrificed_power` (the power of the creature an activated row's cost sacrifices: Greater Good, #6790) | Shamanic Revelation `creatures` |
 | `pile_split` | on a card or a spell's mode: the cards it reveals for an opponent to split into two piles, one of which goes to its controller's hand (#6593) | Fact or Fiction 5 |
 | `controller_loses_life` | life the source's controller loses; `any_player` activated rows only (ADR 0106) | Xantcha 2 |
 | `untaps_lands` | an activated row that untaps every land its controller controls (#6713) | Beledros Witherbloom |
@@ -4591,10 +4591,12 @@ Every field is omitted when zero.
 | `self_mill_tutor` | cards it searches out into the graveyard | Entomb 1 |
 | `tokens` | tokens it creates for its controller | Big Score 2 |
 | `creature_tokens` | how many of `tokens` are creature tokens, which trigger "whenever a creature enters" rows ([#3165](https://github.com/krakenhavoc/cmd_and_ctrl/issues/3165)) | Dragon Fodder 2 |
+| `tokens_counted` | on a triggered row that `fires` on `self_dies`, or an activated row of the controller's own: what of its source counts the creature tokens it creates, each `creature_token_power`/`creature_token_toughness`, so `tokens` stays absent ([#6917](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6917)): `source_plus_one_counters` (its +1/+1 counters), `source_counters` (every counter on it, of any kind) or `source_power` (its power) | Hangarback Walker's dies trigger `source_plus_one_counters`, 1/1; Twitching Doll's sacrifice row `source_counters`, 2/2; Elenda, the Dusk Rose's dies trigger `source_power`, 1/1 |
 | `tokens_per_controlled` | on a triggered or activated row: a lowercase creature subtype whose count under its controller's control is the number of creature tokens it creates, counted at resolution, so `tokens` stays absent (#3165) | Krenko, Mob Boss `goblin` |
 | `energy` | energy counters it gives its controller ([ADR 0129](decisions/0129-energy-getting-and-paying-it.md) §7) | Glimmer of Genius 2 |
 | `sweep` | present on a board wipe; see below | Wrath of God |
 | `picked_removal` | on a card: a spell that removes ONE permanent nobody targets, chosen as it resolves: `{matches, how, by, not_yours}`, `matches` and `how` in `sweep`'s vocabulary (`how` never `damage` or `minus`), `by` `vote` (each player votes, CR 701.38) or `controller`, `not_yours` for "a permanent you don't control" ([#6921](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6921)) | Council's Judgment `{"matches": "nonland_permanents", "how": "exile", "by": "vote", "not_yours": true}` |
+| `sacrifice_payoff` | on a triggered row that asks "you may sacrifice …" as it resolves: what one sacrifice buys, `{damage_at_power, destroys_nonland, tokens, populate, draws, subtype_anthem_counters, anthem_subtype}` ([#6984](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6984)) | Ziatora, the Incinerator `{"damage_at_power": true, "tokens": 3}`, Skyfisher Spider `{"destroys_nonland": true}`, Chitterspitter `{"subtype_anthem_counters": 1, "anthem_subtype": "squirrel"}` |
 | `death_payoff` | on a triggered row: it pays out whenever a creature its controller controls dies; the row's other amounts (`lose_life_each_opponent`, `damage_each_opponent`, `life_gain`, a target entry's `life_loss`) are what one death does ([ADR 0241](decisions/0241-how-often-a-trigger-fires.md#amendment-2026-12-15-what-one-death-does)) | Blood Artist |
 | `death_payoff_any_creature` | on a `death_payoff` row: it also fires when a creature another player controls dies ("whenever another creature dies"), what one death does unchanged (#6595) | Blood Artist, Falkenrath Noble |
 | `lose_life_each_opponent` | on a triggered row with `death_payoff` or `fires`: the life each opponent loses on one firing (#6610) | Zulaport Cutthroat 1 |
@@ -4757,7 +4759,8 @@ controller for each land, as printed amounts:
   Untamed 1).
 - `damage_each_opponent`: damage its source deals to each opponent
   (Sabotender 1).
-- `mills`: cards its controller mills (Icetill Explorer 1,
+- `mills`: cards its controller mills (Icetill Explorer 1; Valakut
+  Exploration's exile of its top card 1, #6790,
   [#6696](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6696)). Not a
   payoff; a bot counts it, with `draws`, against the cards left in its
   library.

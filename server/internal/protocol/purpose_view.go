@@ -63,7 +63,9 @@ type PurposeView struct {
 	// controls) or "greatest_power_non_human" (the greatest power among
 	// the non-Human creatures its controller controls) or
 	// "greatest_power" (the greatest power among its controller's
-	// creatures, #6790). Draws is then zero.
+	// creatures, #6790) or "sacrificed_power" (the power of the creature
+	// an activated row's cost sacrifices: Greater Good, #6790). Draws is
+	// then zero.
 	DrawsCounted string `json:"draws_counted,omitempty"`
 	// EachPlayerDrawsX: each player, its controller among them, draws the
 	// X the move announces (#6714, Folio of Fancies). Draws is then zero.
@@ -122,6 +124,12 @@ type PurposeView struct {
 	// under its controller's control is the number of creature tokens it
 	// creates, counted at resolution (#3165).
 	TokensPerControlled string `json:"tokens_per_controlled,omitempty"`
+	// TokensCounted names what of its source counts the creature tokens
+	// a row makes, each CreatureTokenPower/CreatureTokenToughness
+	// (#6917): "source_plus_one_counters" (Hangarback Walker's dies
+	// trigger), "source_counters" (Twitching Doll's sacrifice row),
+	// "source_power" (Elenda, the Dusk Rose's dies trigger).
+	TokensCounted string `json:"tokens_counted,omitempty"`
 	// Energy is the energy counters it gives its controller (ADR 0129
 	// §7).
 	Energy int `json:"energy,omitempty"`
@@ -152,6 +160,9 @@ type PurposeView struct {
 	// whenever its controller discards a card it matches (ADR 0126's
 	// amendment of 2026-10-06).
 	DiscardPayoff *DiscardPayoffView `json:"discard_payoff,omitempty"`
+	// SacrificePayoff is present on a triggered row that asks "you may
+	// sacrifice" as it resolves and pays out when one goes (#6984).
+	SacrificePayoff *SacrificePayoffView `json:"sacrifice_payoff,omitempty"`
 	// OnOpponentDiscard is present on a triggered row of a card that
 	// pays out when an opponent's spell or ability makes its controller
 	// discard that card, in discard_payoff's units (ADR 0153 §5).
@@ -275,6 +286,9 @@ type PurposeView struct {
 	// controller's own puts on each creature its controller controls
 	// (#6665): Leyline of Abundance 1.
 	TeamCounters int `json:"team_counters,omitempty"`
+	// TeamSubtype narrows TeamCounters to the creatures of this subtype
+	// (#6899): a death_payoff row's "on each Vampire you control".
+	TeamSubtype string `json:"team_subtype,omitempty"`
 	// LandsFromGraveyard: an activated row of the controller's own puts
 	// every land card in its controller's graveyard onto the battlefield
 	// (#6809): Aftermath Analyst.
@@ -411,7 +425,7 @@ func (p *PurposeView) Priced() bool {
 	// may leave off (team_counters.go).
 	q.DoublesTeamCounters = false
 	// So are counters on the team (team_counters.go, #6665).
-	q.TeamCounters = 0
+	q.TeamCounters, q.TeamSubtype = 0, ""
 	// And the lands a graveyard holds (graveyard_lands.go, #6809).
 	q.LandsFromGraveyard = false
 	// And the opponents' discards (opponent_discard.go, #6665).
@@ -422,6 +436,9 @@ func (p *PurposeView) Priced() bool {
 	q.DeathPayoffAnyCreature, q.DeathPayoffOthersOnly = false, false
 	// A creature token's size qualifies CreatureTokens (#6851).
 	q.CreatureTokenPower, q.CreatureTokenToughness = 0, 0
+	// Tokens its source counts are read by their own price (#6917,
+	// victim_dies.go).
+	q.TokensCounted = ""
 	// A row's untap and a spell's life loss are read by their own price
 	// (#6713, life_buys.go).
 	q.UntapsLands, q.LosesLifeTargetManaValue = false, false
@@ -584,6 +601,26 @@ type DiscardPayoffView struct {
 	DamageEachOpponent int `json:"damage_each_opponent,omitempty"`
 }
 
+// SacrificePayoffView is game.SacrificePayoff on the wire: what one
+// optional sacrifice of a triggered row buys (#6984).
+type SacrificePayoffView struct {
+	// DamageAtPower: damage equal to the sacrificed creature's power to
+	// any target.
+	DamageAtPower bool `json:"damage_at_power,omitempty"`
+	// DestroysNonland: destroy target nonland permanent.
+	DestroysNonland bool `json:"destroys_nonland,omitempty"`
+	// Tokens is the tokens it creates for its controller.
+	Tokens int `json:"tokens,omitempty"`
+	// Populate is how many times it populates.
+	Populate int `json:"populate,omitempty"`
+	// Draws is the cards its controller draws.
+	Draws int `json:"draws,omitempty"`
+	// SubtypeAnthemCounters is the counters it puts on its source, each
+	// giving creatures of AnthemSubtype +1/+1.
+	SubtypeAnthemCounters int    `json:"subtype_anthem_counters,omitempty"`
+	AnthemSubtype         string `json:"anthem_subtype,omitempty"`
+}
+
 // LandfallPayoffView is game.LandfallPayoff on the wire: what a landfall
 // row pays its controller for each land that enters under their control
 // (#3072). Every field is omitted when zero.
@@ -743,6 +780,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		CreatureTokenPower:          p.CreatureTokenPower,
 		CreatureTokenToughness:      p.CreatureTokenToughness,
 		TokensPerControlled:         p.TokensPerControlled,
+		TokensCounted:               string(p.TokensCounted),
 		Energy:                      p.Energy,
 		DeathPayoff:                 p.DeathPayoff,
 		DeathPayoffAnyCreature:      p.DeathPayoffAnyCreature,
@@ -773,6 +811,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		SourceCounters:              p.SourceCounters,
 		DoublesTeamCounters:         p.DoublesTeamCounters,
 		TeamCounters:                p.TeamCounters,
+		TeamSubtype:                 p.TeamSubtype,
 		LandsFromGraveyard:          p.LandsFromGraveyard,
 		EachOpponentDiscards:        p.EachOpponentDiscards,
 		TeamBaseX:                   p.TeamBaseX,
@@ -881,6 +920,17 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 			}
 		}
 		v.Targets = &out
+	}
+	if sp := p.SacrificePayoff; sp != nil {
+		v.SacrificePayoff = &SacrificePayoffView{
+			DamageAtPower:         sp.DamageAtPower,
+			DestroysNonland:       sp.DestroysNonland,
+			Tokens:                sp.Tokens,
+			Populate:              sp.Populate,
+			Draws:                 sp.Draws,
+			SubtypeAnthemCounters: sp.SubtypeAnthemCounters,
+			AnthemSubtype:         sp.AnthemSubtype,
+		}
 	}
 	if w := p.Answers.Wire(); len(w) > 0 {
 		v.Answers = &w

@@ -3018,6 +3018,39 @@ group-hug deck holds Alexios), the same dump and settings as #6918 above:
 Within noise. The change is kept for the decision it fixes, with no
 regression in the games or the suite.
 
+**The discard half.** `Config.SweepPassingControl` charges a sweep's
+removal of a held Alexios to the next opponent, so a wipe that kills it is
+no longer read as a dead card. `sweep_passing_test.go` pins it on the
+E 13026 ns board (a 12/10 Alexios, Kindred Dominance and Withering Torment
+at the cleanup discard): the wipe is kept, and with the switch off it is
+discarded. `sweep-passing-alexios-s0` is that board as a hand-built
+strength position; it passes, and develop misses it. E 13028 sw (Deadly
+Rollick held until Alexios moved on) is the removal half above: with
+`PricePassingControl` the instant's pick of a held Alexios is priced as
+an opponent's threat.
+
+**Adapt (#6665).** `Config.PriceAdapt` (bot.md, beside outlast).
+`adapt_test.go`: Incubation Druid adapts after combat with the mana
+spare (4.35), and passes once it has a +1/+1 counter.
+
+Measured on develop `e668d7687` plus the change, 2026-12-18 UTC, the
+`work/s82-cards` dump with its 35 `reversible_card` printings flattened,
+lockstep, rotation, turn budget 60:
+
+| run | tables | seeds | games | result | deal pairs won both ways |
+|---|---|---|---:|---|---|
+| head to head, `--baseline heuristic-nosweeppassing` | E (group-hug holds Alexios) | 63000–63011 | 24 | 9 / 7, 56.2% (33.2–76.9), Elo +44, 8 draws at the wall clock | 1 current, 0 other, 11 split |
+| head to head, `--baseline heuristic-noadapt` | C and M2 (gruul-counters and otc-desert-bloom hold Incubation Druid) | 62000–62007 | 32 | 16 / 16, 50.0% (33.6–66.4), Elo +0 | none: 16 split |
+| against the pin | mixed M1–M8 | 64000–64003 | 64 | 44 / 20, 68.8% (56.6–78.8), Elo +137 (+46 to +228); every game the same winner and turn as develop `e668d7687` | 14 current, 2 pinned, 16 split |
+| strength suite | | | 1,023 positions | 871 (+1, the new position; no new miss), the pin 451 | |
+
+Table E's draws are both seatings of four deals that ran out the
+10-minute per-game wall on a loaded machine, in both seatings alike: a
+table E deal (61003) ran out the wall the same way with all four seats at
+develop's settings, and seed 63001 played alone ends at turn 21 in four
+minutes. Within noise; kept for the decisions it fixes
+with no regression in the games or the suite.
+
 ## A damage amplifier (#6638, S75)
 
 judged-57d52b68-1157-s2: Purphoros, two Goblins and five mana, Torbran,
@@ -7185,9 +7218,7 @@ pins it: at 2 life the Bolt into a 2-point drain is refused, and at 30 it
 is cast. `kill-drains-cdc6b359-1532-s0` is the C 13011 sw window at 1
 life, replayed on develop `2c5df9b77` with decision logs: ping an
 opponent, never a creature that dies. It passes, and the pin misses it.
-A creature's own value on dying (Hangarback Walker's Thopters, Elenda's
-Vampires) is not declared, so D 13005 ns (Feed the Swarm on Elenda) and
-C 13017 ns (Generous Gift on Hangarback Walker) are not fixed yet.
+The victim's own value on dying is the next section.
 
 Measured on develop `a50bef6da` plus the change, 2026-12-18 UTC, curated
 tables, the same dump and settings as #6918 above:
@@ -7198,6 +7229,39 @@ tables, the same dump and settings as #6918 above:
 
 Within noise, leaning ahead. The change is kept for the decision it fixes
 with no regression in the games or the suite.
+
+## A kill priced less what the victim's own death makes (#6917, S75)
+
+`Config.PriceVictimDies` and `Config.PriceCountedTokens` (bot.md [A kill
+priced less what the victim's own death makes](bot.md#a-kill-priced-less-what-the-victims-own-death-makes-6917-s75)).
+The rest of #6917: Feed the Swarm on Elenda at 24 power (D 13005 ns),
+Generous Gift on a five-counter Hangarback Walker over Mycoloth (C 13017
+ns), and Wurmcoil Engine the top pick of one-for-one destroy removal in
+six of six games of round 12's judged study. Hangarback Walker, Elenda and
+Wurmcoil Engine now declare their `self_dies` tokens (the new
+`tokens_counted` for a count off the source), and Twitching Doll's
+sacrifice row its Spider per counter (#6665). `victim_dies_test.go` pins
+the three removal picks and the Doll. Two hand-built strength positions,
+`victim-dies-elenda-s0` and `victim-dies-hangarback-s0` (the D 13005 ns
+and C 13017 ns boards), pass; develop and the pin miss both.
+
+Measured on develop `e668d7687` plus the change, 2026-12-18 UTC, the
+`work/s82-cards` dump with its 35 `reversible_card` printings flattened,
+lockstep, rotation, turn budget 60:
+
+| run | tables | seeds | games | result | deal pairs won both ways |
+|---|---|---|---:|---|---|
+| head to head, `--baseline heuristic-novictimdies` | all (A–E) | 61000–61007 | 80 | 40 / 38, 51.3% (40.4–62.1), Elo +9 (−68 to +85) | 2 current, 1 other, 37 split |
+| against the pin | mixed M1–M8 | 64000–64003 | 64 | 43 / 21, 67.2% (55.0–77.4), Elo +124 (+35 to +214) | 14 current, 3 pinned, 15 split |
+| against the pin, develop `e668d7687`, same deals | mixed M1–M8 | 64000–64003 | 64 | 44 / 20, 68.8% (56.6–78.8), Elo +137 (+46 to +228) | 14 current, 2 pinned, 16 split |
+| strength suite | | | 1,024 positions | 872 (+2, the new positions; no new miss), the pin 450 | |
+
+Two games of 80 stalled (table E seed 61003, both seatings); the same
+deal stalls with both seats at `heuristic-novictimdies`, so it is not
+this change. Against the pin the change flipped one game of 64 from
+develop (M3 seed 64002, chairs not swapped, lost at turn 18 where develop
+won at 17), within noise. Head to head it is within noise too; kept for
+the decisions it fixes, with no regression in the suite.
 
 ## The land drop priced by the plays it leaves (#6765, S75)
 
@@ -7475,6 +7539,49 @@ and 5 (#6593's comments); the half-card the pile gains moves few of those.
 
 The games are noise. **Suite:** develop `009b43f68` and this change both
 pass 799 of 1003; no position changes.
+
+## The end step's edge for a held draw (#6593, last slice, S75)
+
+`Config.EndStepDrawEdge`
+([bot.md](bot.md#draw-instants-in-the-end-step-before-the-bots-turn-6593-s75)),
+off in `heuristic-noeotedge`. Decks from the `work/s82-cards` dump with
+its 35 `reversible_card` printings flattened, `--rotate --lockstep
+--block-grace 0`, turn budget 60, 2026-12-18 UTC, no stalls. Intervals
+are Wilson 95%. Two samples: the first on develop `e668d7687` plus the
+change, the second rebased on `ed1fd14ef` (after #6987's draw ladder).
+
+**Casts.** All-heuristic arena games, 12 on curated table A and 12 on
+table C per sample, every seat today's heuristic or every seat
+`heuristic-noeotedge`, from the Cards section (games the card was offered
+in, games it was cast in):
+
+| card (deck) | sample | with the edge | without |
+|---|---|---|---|
+| Fact or Fiction (esper-control, mono-blue-artifacts) | A 9100–9111, C 9300–9311 | 5 of 6 | 3 of 5 |
+| Fact or Fiction | A 9112–9123, C 9312–9323 | 3 of 8 | 3 of 8 |
+| **Fact or Fiction, both** | | **8 of 14** | **6 of 13** |
+| Pull from Tomorrow (esper-control, simic-ramp) | first | 1 of 6 | 2 of 5 |
+| Pull from Tomorrow | second | 3 of 9 | 2 of 7 |
+| **Pull from Tomorrow, both** | | **4 of 15** | **4 of 12** |
+
+Fact or Fiction now reaches #6593's bar of half its games. Pull from
+Tomorrow does not: simic-ramp's copy is offered with a full hand, where
+the cards past the hand-size room are worth a quarter of a card
+(`PriceDrawRoom`), and the ladder (#6987) already develops beside it.
+
+**Games.**
+
+| run | tables | seeds | games | result | deals won both seatings (this / other), split |
+|---|---|---|---:|---|---|
+| head to head, `--baseline heuristic-noeotedge` | A and C | 9100–9111 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0 | — |
+| head to head, rebased | A and C | 9112–9123 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0 | 1 / 1, 22 split |
+| against the pin, this change | mixed M1–M8 | 1000–1003 | 64 | 34 / 29, 1 draw, 54.0% (41.8–65.7), Elo +28 | 4 / 2, 25 split |
+| against the pin, develop `e668d7687`, same deals | mixed M1–M8 | 1000–1003 | 64 | 35 / 28, 1 draw, 55.6% (43.3–67.2), Elo +39 | 5 / 2, 24 split |
+
+The mixed tables are #3615 round 12's M1–M8. Against the pin the change
+moved three games (two on M4, one on M8) and flipped one. The games are
+noise. **Suite:** 873 of 1022 rebased (870 of 1022 before), no new
+misses.
 
 ## Ninjutsu at the pass bar; Sakashima's Student (#6879, S75)
 
@@ -7777,3 +7884,81 @@ develop `d433e3758` plus this change:
 
 Both are exact mirrors: no game changed. It is kept for the clearly wrong
 decision it removes (`TestHeldXDrawLeavesRoomForDevelopment`).
+
+## A block's deaths that grow the attacking team (#6899, S75)
+
+Found by #3615's round-11 judged study (`judged-4b0d0181-1971-s2`, seed
+24306, round 9): at 42 life the bot blocked a 2/2 Solemn Simulacrum with a
+2/2 Soldier. Both die, and the attacking seat's Cordial Vampire ("Whenever
+this creature or another creature dies, put a +1/+1 counter on each
+Vampire you control") puts a counter on each of its twenty Vampires twice.
+The row declared no purpose, so the trade scored as an even one (+0.79).
+
+- Cordial Vampire's row now declares what one death puts: `death_payoff`,
+  `death_payoff_any_creature`, `team_counters: 1`, `team_subtype: Vampire`.
+  `Purpose.TeamCounters` was allowed on an activated row only (#6665); a
+  triggered death payoff row may now declare it too, and the new
+  `Purpose.TeamSubtype` narrows it (on the wire, `team_subtype`).
+- `Config.BlockDeathGrowth` (`block_growth.go`): every creature a block
+  kills (the attacker, when the block turns its death on, and each
+  blocker it adds to the losses) fires each opposing team-counter death
+  payoff that sees that death, times one plus that seat's
+  `death_extra_triggers`. The counters on the seat's surviving matching
+  creatures are priced like any +1/+1 counter (Power + Toughness) and
+  charged through `giftsValue`, the opposition weights' share of what that
+  seat gains. A chump the bot needs is not charged: when it is desperate or
+  the next attack is lethal, surviving comes first (`judged-422b22be-2040-s3`,
+  Warriors chumping a Vampire table at 53 life against 71 power, still
+  passes). `heuristic-noblockgrowth` turns it off.
+
+The eight strength positions whose frozen views show Cordial Vampire on
+the battlefield now carry the row's declaration, as a live view does
+(additive). Decks from the `work/s82-cards` dump with its 35
+`reversible_card` printings flattened, lockstep, rotation, Wilson 95%
+intervals, develop `e668d7687` plus this change:
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-noblockgrowth`, the wide tables and the lcc precon table (Cordial Vampire is in mardu-vampires, lcc-blood-rites and lcc-ahoy-mateys) | 1000–1015 | 96 | 46 / 46 of 92 decided, 50.0% (40.0–60.0), Elo +0; 4 draws (stalls on the jund-landfall table, on both sides) | none: 46 split |
+| `boteval strength` against the pin, the three mixed tables | 1000–1007 | 48 | 31 / 17, 64.6% (50.4–76.6), Elo +104; develop the same, all 48 games the same winner and turn | 7 / 0, 17 split |
+| strength suite | | 1022 positions | 871 (+1: `judged-4b0d0181-1971-s2`; no new miss), the pin 450 | |
+
+An exact mirror head to head: the window did not come up on these deals.
+It is kept for the clearly wrong decision it removes.
+
+## A priced row that leaves its creature untapped (#7008, S75)
+
+`Config.PurposedRowsKeepBlocker` (`moves.go`). Found by #3615's precon
+sweep: 228 all-heuristic four-seat games on develop `ed1fd14ef`, the six
+precon set tables (`PreconStrengthTables`, seeds 50000 + 100·t + g,
+g = 0–9) and 24 mixed tables, each one precon beside an aggro, a
+combo/aristocrats and a control deck (seeds 51000 + 100·i + g, g = 0–6),
+lockstep, rotation, `BlockGrace` off, turn budget 60. A row of the bot's
+creature that declares a priced purpose and does not tap it still paid
+the flat `tappedBlocker`. Ant Queen's token row priced 0.50 − 0.30 = 0.20,
+under the 0.25 pass bar, and was offered 88 times in 5 seat-games without
+a use. In the bot's own main phase such a row now pays no blocker. A row
+with no priced purpose keeps the charge (ADR 0126 owner decision 6), and
+so does every row outside a sorcery-speed window: without it Lion Sash's
+graveyard exile crossed `InstantThreshold` by 0.02 in
+`judged-bd532d32-1262-s0`, whose judged answer is a pass.
+
+Rerun of the same 228 deals with the change: Ant Queen is used in both
+blc-animated-army seat-games it was offered in, and Izoni's sacrifice
+row in m3c-graveyard-overdrive leaves the never-used list. 9 of 228
+games changed winner. The precons won 13 of 168 mixed-table seats
+before and 12 after.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, Wilson 95% intervals:
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-rowblocker`, precon tables | 61000–61011 | 144 | 72 / 72, 50.0% (41.9–58.1), Elo +0 (−56 to +56), no stalls | 1 / 1, 70 split |
+| `boteval strength` against the pin, precon tables, this change | 60000–60007 | 96 | 59 / 36, 62.1% (52.1–71.2), Elo +86 (+14 to +157), 1 stall | 15 / 4, 28 split |
+| the same deals, `heuristic-rowblocker` (develop's pricing) against the pin | 60000–60007 | 96 | 60 / 35, 63.2% (53.1–72.2), Elo +94 (+22 to +166), 1 stall | 16 / 4, 27 split |
+| strength suite | | 1022 positions on `ed1fd14ef`, 1029 on `96c664185` | 873 and 884, as develop on each (no new miss); the pin 450 and 453 | |
+
+Against the pin, 5 of 96 games played differently and one changed
+winner. The change is inside noise in games. It is kept for the clearly
+wrong price it removes (`TestAntQueenMakesATokenWithSpareMana`).

@@ -66,8 +66,12 @@ import (
 //     sacrifices every creature (#6923), and
 //     DoublesTeamCounters anywhere but an activated row of the
 //     controller's own or a self_attacks trigger (#6595, #6921);
+//   - TokensCounted of an unknown count, anywhere but an activated row
+//     of the controller's own or a self_dies trigger, beside a printed
+//     Tokens, or without the token's size (#6917);
 //   - TeamCounters below zero or anywhere but an activated row of the
-//     controller's own (#6665);
+//     controller's own or a DeathPayoff trigger (#6665, #6899), and
+//     TeamSubtype without TeamCounters (#6899);
 //   - LandsFromGraveyard anywhere but an activated row of the
 //     controller's own (#6809);
 //   - EachOpponentDiscards below zero or anywhere but an activated row
@@ -178,8 +182,8 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if (p.DrawsIsX || p.DrawsCounted != "") && p.Draws != 0 {
 		fail("sets Draws beside DrawsIsX or DrawsCounted — a counted or X draw has no printed number (#6593)")
 	}
-	if c := p.DrawsCounted; c != "" && c != game.DrawCountCreatures && c != game.DrawCountGreatestPowerNonHuman && c != game.DrawCountGreatestPower {
-		fail("names a DrawsCounted other than creatures, greatest_power_non_human or greatest_power (#6593, #6790)")
+	if c := p.DrawsCounted; c != "" && c != game.DrawCountCreatures && c != game.DrawCountGreatestPowerNonHuman && c != game.DrawCountGreatestPower && c != game.DrawCountSacrificedPower {
+		fail("names a DrawsCounted other than creatures, greatest_power_non_human, greatest_power or sacrificed_power (#6593, #6790)")
 	}
 	if p.LandsUntapped > p.Lands {
 		fail("says more lands enter untapped (LandsUntapped) than it puts onto the battlefield (Lands) (ADR 0136 §2)")
@@ -237,8 +241,11 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.DoublesTeamCounters && slot != PurposeOnActivated && !(slot == PurposeOnTriggered && p.Fires == game.FiresSelfAttacks) {
 		fail("sets DoublesTeamCounters off an activated row of its controller's own or a self_attacks trigger — it doubles the counters on the activator's creatures (#6595, #6921)")
 	}
-	if p.TeamCounters < 0 || (p.TeamCounters != 0 && slot != PurposeOnActivated) {
-		fail("sets TeamCounters off an activated row of its controller's own, or below zero — it is the counters a row puts on the activator's creatures (#6665)")
+	if p.TeamCounters < 0 || (p.TeamCounters != 0 && slot != PurposeOnActivated && !(slot == PurposeOnTriggered && p.DeathPayoff)) {
+		fail("sets TeamCounters off an activated row of its controller's own or a death_payoff trigger, or below zero — it is the counters a row puts on its controller's creatures (#6665, #6899)")
+	}
+	if p.TeamSubtype != "" && p.TeamCounters == 0 {
+		fail("sets TeamSubtype without TeamCounters — it narrows the creatures a team counter reaches (#6899)")
 	}
 	if p.EachOpponentDiscards < 0 || (p.EachOpponentDiscards != 0 && slot != PurposeOnActivated) {
 		fail("sets EachOpponentDiscards off an activated row of its controller's own, or below zero — it is what the activator's opponents discard (#6665)")
@@ -279,6 +286,17 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	}
 	if t := p.TokensPerControlled; t != strings.ToLower(t) || strings.ContainsAny(t, " \t—") {
 		fail("names a TokensPerControlled subtype that is not one lowercase word (#3165)")
+	}
+	if c := p.TokensCounted; c != "" {
+		if !c.Known() {
+			fail(fmt.Sprintf("names a TokensCounted %q other than source_plus_one_counters, source_counters or source_power (#6917)", c))
+		}
+		if slot != PurposeOnActivated && !(slot == PurposeOnTriggered && p.Fires == game.FiresSelfDies) {
+			fail("sets TokensCounted off an activated row of its controller's own or a self_dies trigger — it counts its source's own state (#6917)")
+		}
+		if p.Tokens != 0 || p.CreatureTokens != 0 || p.TokensPerControlled != "" || p.CreatureTokenToughness <= 0 || p.CreatureTokenPower < 0 {
+			fail("sets TokensCounted beside Tokens, CreatureTokens or TokensPerControlled, or without each token's CreatureTokenPower/CreatureTokenToughness (#6917)")
+		}
 	}
 	onSource := slot == PurposeOnTriggered || slot == PurposeOnFaceUp || slot == PurposeOnActivated || slot == PurposeOnAnyPlayerActivated
 	if p.Pump != nil && !onSource {
@@ -357,6 +375,7 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	checkLifeGainPayoff(p.LifeGainPayoff, fail)
 	checkSweep(p.Sweep, fail)
 	checkPickedRemoval(p.PickedRemoval, slot, fail)
+	checkSacrificePayoff(p.SacrificePayoff, slot, fail)
 	checkRiders(p, slot, fail)
 	checkResolutionMana(p.ResolutionMana, slot, fail)
 	if (p.Kicked != nil || p.FaceUp != nil) && slot != PurposeOnCard {
@@ -572,6 +591,31 @@ func checkDiscardPayoff(d *game.DiscardPayoff, fail func(string)) {
 	}
 	if d.Tokens == 0 && d.Counters == 0 && d.DamageEachOpponent == 0 {
 		fail("is a discard payoff that pays nothing — set Tokens, Counters or DamageEachOpponent")
+	}
+}
+
+// checkSacrificePayoff is checkPurpose's half for a declared
+// SacrificePayoff (#6984): on a triggered row only, no negative amount,
+// an anthem subtype with its counters and only then, and it pays
+// something.
+func checkSacrificePayoff(s *game.SacrificePayoff, slot PurposeSlot, fail func(string)) {
+	if s == nil {
+		return
+	}
+	if slot != PurposeOnTriggered {
+		fail("sets SacrificePayoff off a triggered row — it is what a resolving trigger's optional sacrifice buys (#6984)")
+	}
+	if s.Tokens < 0 || s.Populate < 0 || s.Draws < 0 || s.SubtypeAnthemCounters < 0 {
+		fail("has a negative amount")
+	}
+	if (s.SubtypeAnthemCounters != 0) != (s.AnthemSubtype != "") {
+		fail("sets SubtypeAnthemCounters without AnthemSubtype, or the other way round (#6984)")
+	}
+	if t := s.AnthemSubtype; t != strings.ToLower(t) || strings.ContainsAny(t, " \t—") {
+		fail(fmt.Sprintf("names an anthem subtype %q that is not one lowercase word", t))
+	}
+	if *s == (game.SacrificePayoff{}) {
+		fail("is a sacrifice payoff that pays nothing (#6984)")
 	}
 }
 

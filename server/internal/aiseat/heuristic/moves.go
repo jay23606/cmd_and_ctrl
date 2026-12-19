@@ -502,6 +502,8 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			var ps purposeSet
 			ps.add(rowPurpose(src, cp.AbilityIndex))
 			ps.targetsPriced = targetsPriced
+			// #6790: Greater Good draws the sacrificed creature's power.
+			st.countSacrificedDraws(&ps, cp.SacrificeIDs)
 			row := rowAt(src, cp.AbilityIndex)
 			// #6809: every land card in the bot's graveyard, counted from
 			// the view (graveyard_lands.go).
@@ -603,6 +605,20 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			// #6665: a +1/+1 counter on each of the bot's creatures.
 			if cv, ok := p.teamCountersPutValue(st, src, row); ok {
 				v, reason, purposed = cv, "activate (counters on the team)", true
+			}
+			// #6665: creature tokens its source's counters count
+			// (victim_dies.go): Twitching Doll's Spiders.
+			if tv, ok := p.countedTokensRowValue(st, src, row); ok {
+				if !purposed {
+					v, purposed = 0, true
+				}
+				v += tv
+				reason = "activate (tokens its source counts)"
+			}
+			// #6715: a +1/+1 counter on each creature that entered this
+			// turn (entered_counters.go).
+			if cv, ok := p.enteredCountersValue(st, src, row); ok {
+				v, reason, purposed = cv, "activate (counters on what entered this turn)", true
 			}
 			// #6693: a team's base X/X until end of turn (team_base_x.go),
 			// priced by the combat it changes, in place of the {X} proxy.
@@ -737,9 +753,13 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			// flat price it always had.
 			if row := activatedRow(src, cp.AbilityIndex); row != nil && row.TapCost {
 				v -= p.tapCreatureCost(st, src)
-			} else if !curveRow && !untappedCounterRow {
+			} else if !curveRow && !untappedCounterRow && !(p.cfg.PurposedRowsKeepBlocker && purposed && row != nil && st.sorcerySpeed) {
 				// #5084: a row that sacrificed the creature has paid
-				// for the blocker in its board value already.
+				// for the blocker in its board value already. #7008:
+				// in the bot's own main phase a priced row that does
+				// not tap it gives up no blocker. Elsewhere the charge
+				// stays, as part of what the instant bar asks of a
+				// move that spends mana held for the turn's answers.
 				v -= tappedBlocker
 			}
 		}
