@@ -4988,8 +4988,9 @@ graveyard holds four 6/6s. `mass-return-6cbdd795-1300-s3` is the A 13012
 sw window, replayed on develop `2c5df9b77` with decision logs and Living
 Death's view carrying the new declaration. It passes, and the pin misses
 it. A graveyard card's view carries no ability rows, so a returning
-payoff (Witty Roastmaster) is not counted; Purphoros alone takes the bot's
-life there.
+payoff (Witty Roastmaster) was not counted; Purphoros alone takes the
+bot's life there. `Config.RememberEnterPayoffs` (below) now reads it from
+the rows the policy saw earlier in the game.
 
 Measured on develop `a50bef6da` plus the change, 2026-12-18 UTC, table A
 (mono-red-aggro, simic-ramp, esper-control, mono-black-aristocrats, the
@@ -5002,6 +5003,31 @@ deck with Living Death), the same dump and settings as #6918 above:
 An exact mirror: no deal reached a Living Death decision that changed.
 The change is kept for the decision it fixes, with no regression in the
 games or the suite.
+
+### A returning payoff the policy saw earlier (#6923, S75)
+
+`Config.RememberEnterPayoffs` (bot.md [Living Death, by whose creatures
+come back](bot.md#living-death-by-whose-creatures-come-back-6923-s75)).
+`TestLivingDeathRemembersAReturningRoastmaster` pins it: at 6 life, with
+Witty Roastmaster and five other creatures in an opponent's graveyard and
+four 6/6s in the bot's, a policy that saw Roastmaster's rows on the
+battlefield earlier in the game refuses Living Death (5 damage at 6
+life); a fresh policy, or one with the switch off, casts it.
+
+Measured on develop `2414d1280` plus the change, 2026-12-19 UTC, the same
+dump and settings as above:
+
+| run | tables | seeds | games | result | deal pairs won both ways |
+|---|---|---|---:|---|---|
+| head to head, `--baseline heuristic-noenterseen` | curated A, and mixed M1 (both hold mono-black-aristocrats, the Living Death deck, and mono-red-aggro, the Roastmaster deck) | 73000–73011 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0, no stalls | none: 24 split |
+| against the pin, this change | mixed M1–M8 | 72000–72003 | 64 | 39 / 25, 60.9% (48.7–71.9), Elo +77 (−9 to +164) | 9 current, 2 pinned, 21 split |
+| against the pin, develop `2414d1280`, same deals | mixed M1–M8 | 72000–72003 | 64 | 39 / 25, the same | 9 current, 2 pinned, 21 split |
+| strength suite | | | 1,032 positions | 891, as develop (no new miss); the pin 454 | |
+
+An exact mirror in the head to head: no deal reached a Living Death cast
+the memory changed. Against the pin one game of 64 ended on another turn
+with the same winner, on M8, which holds no Living Death. Kept for the
+decision it fixes, with no regression in games or the suite.
 
 ## Every creature's death and a counter doubling (#6595, S75)
 
@@ -7991,3 +8017,81 @@ printings flattened, lockstep, rotation, Wilson 95% intervals:
 Against the pin, 5 of 96 games played differently and one changed
 winner. The change is inside noise in games. It is kept for the clearly
 wrong price it removes (`TestAntQueenMakesATokenWithSpareMana`).
+
+## Yuma's land, Ghostly Pilferer's discard and Chatterfang's Squirrels (#6984, #6809, #6665, S75)
+
+`Config.SacrificeSurplusLands`, `Config.PriceSelfEvasion` and
+`Config.PricePlusMinusX` (bot.md, beside the sacrifice payoffs and
+Tinybones). Three rows the heuristic never used in #3615's judged13 and
+round-11 scans: Yuma, Proud Protector's "you may sacrifice a land. If you
+do, draw a card" (0 of 49 prompts), Ghostly Pilferer's "Discard a card:
+This creature can't be blocked this turn" (0 of 641 windows) and
+Chatterfang, Squirrel General's "{B}, Sacrifice X Squirrels: Target
+creature gets +X/-X" (0 of 1,086 offers). `sacrifice_payoff_test.go`
+pins Yuma both ways (a basic for a card at eight lands and an empty hand;
+the land kept at three lands with a five-drop in hand),
+`self_evasion_test.go` Pilferer (unblockable for the kill at 2 life
+behind a 3/3; the card kept with no blocker to slip, and a spell kept at
+40 life), and `plus_minus_x_test.go` Chatterfang (two Squirrel tokens for
+an opponent's 3/2; a pass against a 6/6).
+
+`sacrifice-payoff-a998c7fc-820-s0` is a Skyfisher Spider entry from a
+logged game on develop `2414d1280` (blc-squirreled-away beside
+otc-desert-bloom, lcc-veloci-ramp-tor and otc-grand-larceny, seed 70004):
+the bot gives up a tapped 1/3 Trailtracker Scout, not its commander, to
+destroy an opponent's 7/7 Gonti. Develop already passes it (#6984's
+`PriceSacrificePayoffs`); it guards the answer. `judged-0b77ff66-863-s1`
+(copy Pantlaza's discover X with Strionic Resonator) stays a known miss
+with its label marked wrong: Pantlaza's "Do this only once each turn"
+limits the copy too, and the engine keeps one tally per source, so the
+pass is right.
+
+Measured on develop `2414d1280` plus the change, 2026-12-19 UTC, decks
+from the `work/s82-cards` dump with its 35 `reversible_card` printings
+flattened, lockstep, rotation, turn budget 60:
+
+| run | tables | seeds | games | result | deal pairs won both ways |
+|---|---|---|---:|---|---|
+| head to head, `--baseline heuristic-noengines9` | blc-squirreled-away / otc-desert-bloom / otc-grand-larceny / dimir-ninjas, and mixed M2, M3, M5 | 71000–71011 | 96 | 51 / 45, 53.1% (43.2–62.8), Elo +22 (−47 to +91), no stalls | 4 current, 1 other, 43 split |
+| against the pin, this change | mixed M1–M8 | 72000–72003 | 64 | 40 / 24, 62.5% (50.3–73.3), Elo +89 (+2 to +176) | 10 current, 2 pinned, 20 split |
+| against the pin, develop `2414d1280`, same deals | mixed M1–M8 | 72000–72003 | 64 | 39 / 25, 60.9% (48.7–71.9), Elo +77 (−9 to +164) | 9 current, 2 pinned, 21 split |
+| strength suite | | | 1,033 positions | 892 on both (no new miss); the pin 454 | |
+
+In 16 logged all-heuristic games on that blc / otc-desert-bloom /
+lcc-veloci-ramp-tor / otc-grand-larceny table (seeds 70000–70015), Yuma
+traded a land in 12 of the 13 seat-games it was offered (develop 0): 34
+of 40 prompts, a basic 26 times, a dual or Command Tower 6, and Dunes of
+the Dead twice (its own death makes a Zombie, which the sacrifice cost
+already credits); Pilferer was made unblockable in 1 of 3
+(develop 0); Chatterfang's row (1 seat-game, 19 windows) met no creature
+its Squirrels could kill and stayed unused.
+
+Against the pin, 5 of 64 games played differently (all on M2 and M3, the
+Yuma and Pilferer tables) and one changed winner, to today's seat. The
+games are inside noise; the change is kept for the clearly wrong prices
+it removes, with no regression in games or the suite.
+
+## A cast waits for the bot's own fetch land (#7015, S75)
+
+`heuristic-castonownfetch` is today's heuristic with
+`Config.CastWaitsForOwnLandSearch` off: a cast with only the bot's own
+land search on the stack (a fetch land cracked before the casts,
+#6903) is priced as before. Decks from the `work/s82-cards` dump with its
+35 `reversible_card` printings flattened, lockstep, rotation, turn budget
+60, Wilson 95% intervals, no stalls. Develop `2414d1280` plus this change.
+
+| measurement | seeds | games | result | pairs (both seatings won by: change / old / split) |
+|---|---|---:|---|---|
+| head to head against `heuristic-castonownfetch`: curated tables 0 and 1, M1, M4, M7 | 70000–70007 | 80 | 40 / 40, 50.0% (39.3–60.7), Elo +0 | 0 / 0 / 40 |
+| `boteval strength` against the pin, mixed M1–M8, this change | 52000–52003 | 64 | 39 / 25, 60.9% (48.7–71.9), Elo +77 | 10 / 3 / 19 |
+| the same deals, `heuristic-castonownfetch` against the pin | 52000–52003 | 64 | 38 / 26, 59.4% (47.1–70.5), Elo +66 | 10 / 4 / 18 |
+
+Noise in games: the head to head changed no deal's winner. The five
+judged14 games of #7015 were replayed from their seeds with the change:
+none of today's seats casts with only its own land search on the stack
+(25 such windows, 12 passes and 13 search choices), and `583832c7`
+(curated 0, seed 52008, seating A) now casts Damnation first, as its plan
+said, and esper-control wins it where Syr Konrad's deck did. The
+Cyclonic Rift window is strength position `stack-hold-00f4d716-1931-s2`
+(the replay's game id): today's heuristic passes, the switch off casts
+the Rift. Suite 892 of 1033, up from 891 of 1032, no new misses.

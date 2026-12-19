@@ -293,6 +293,12 @@ type Config struct {
 	// once they resolve, with what they add. On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-castonownstack`.
 	CastWaitsForOwnStack bool
+	// CastWaitsForOwnLandSearch widens CastWaitsForOwnStack to the bot's
+	// own ability that searches for a land and puts it onto the
+	// battlefield, a fetch land cracked before the casts (#7015,
+	// cast_own_stack.go). On in DefaultConfig; off in BaselineConfig and
+	// the arena's `heuristic-castonownfetch`.
+	CastWaitsForOwnLandSearch bool
 	// PriceIdleCrew prices crewing a Vehicle below passing when the crew
 	// can pay off nothing this turn: the Vehicle is already a creature,
 	// or no attack (the bot's turn) or block (an opponent's) is left
@@ -880,6 +886,28 @@ type Config struct {
 	// Promise of Aclazotz. Off (the zero value) leaves every answer at 0,
 	// so "choose nothing" wins.
 	PriceSacrificePayoffs bool
+	// SacrificeSurplusLands prices a land given up for a declared
+	// sacrifice payoff (Yuma, Proud Protector's draw, #6984) at a
+	// surplus land's keep value (landWantedValue past LandsWanted) once
+	// the bot's other mana sources and the lands in its hand reach
+	// RampWantCap and nothing it holds needs more mana. Off (the zero
+	// value) charges the land its board value and the card, so a land
+	// never went for a card.
+	SacrificeSurplusLands bool
+	// PriceSelfEvasion prices an untargeted row that makes its own
+	// source unblockable this turn (Purpose.Pump with CantBeBlocked:
+	// Ghostly Pilferer's discard, #6809, self_evasion.go) by the attack
+	// it opens (pumpAttackGain), in place of ActivateBase or the answer
+	// price of a combat grant with nothing to answer. Off (the zero
+	// value) keeps those.
+	PriceSelfEvasion bool
+	// PricePlusMinusX prices a row that gives its target "+X/-X until end
+	// of turn" with X announced (Chatterfang, Squirrel General, #6809,
+	// plus_minus_x.go) pick by pick: an opposing creature it kills at its
+	// removal price, the bot's own it kills at what it is worth, a
+	// survivor at nothing. Off (the zero value) keeps the declared
+	// benefit's price, which reads an opposing pick as a gift.
+	PricePlusMinusX bool
 	// RemovalSeesAttackGrowth prices removing an opponent's creature
 	// whose own attack trigger doubles its +1/+1 counters (Kalonian
 	// Hydra, Purpose.DoublesTeamCounters on a self_attacks row) at the
@@ -1523,6 +1551,14 @@ type Config struct {
 	// the arena's `heuristic-nomassreturns`, the returns are priced at
 	// nothing. On in DefaultConfig; off in BaselineConfig.
 	PriceMassReturns bool
+	// RememberEnterPayoffs reads a returning graveyard creature's
+	// declared creature_enters damage (Witty Roastmaster, #6923) from
+	// the rows the policy saw on a card of the same name earlier in the
+	// game, on the battlefield, in a hand or on the stack: a graveyard
+	// card carries no ability rows on the wire. Read only with
+	// PriceMassReturns. Off (the zero value) counts only the payoffs
+	// that survive on the battlefield (Purphoros).
+	RememberEnterPayoffs bool
 	// PriceTargetOutcomes prices the pick of the bot's own trigger by
 	// what its label says happens to the pick, for five texts no row
 	// declares (target_outcomes.go, #6763): a fight by whether the bot's
@@ -1542,6 +1578,13 @@ type Config struct {
 	// in DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-nokillmana`.
 	KillPricesManaCreatures bool
+	// PriceAttackTaxRelief adds to the removal price of an opponent's
+	// fixed attack tax (Propaganda, Ghostly Prison) the attacks it stops
+	// the bot's creatures making, one combat's worth
+	// (attack_tax_relief.go, #6767): Ugin exiled a 2/1 Ninja over
+	// Propaganda. On in DefaultConfig; off in BaselineConfig and the
+	// arena's `heuristic-notaxrelief`.
+	PriceAttackTaxRelief bool
 	// SurplusRocks caps a mana rock's keep value in the bot's own
 	// discard below a surplus land's once its sources reach RampWantCap
 	// (surplus_rock.go, #6764): the cleanup discard threw away Exotic
@@ -2744,6 +2787,9 @@ func DefaultConfig() Config {
 		RemovalSeesAttackGrowth: true,
 		// #6984: an optional sacrifice is worth its payoff.
 		PriceSacrificePayoffs: true,
+		SacrificeSurplusLands: true,
+		PriceSelfEvasion:      true,
+		PricePlusMinusX:       true,
 		// #6919: Vito's team lifelink is the damage it gains and drains.
 		LifelinkTeamDrain: true,
 		// #4991: spare tokens stay at their board value (the price lost
@@ -2907,11 +2953,14 @@ func DefaultConfig() Config {
 		// #6764: counters, explore and Brainstorm's top card.
 		PriceFreeChoiceValue: true,
 		// #6923: Living Death by whose creatures come back.
-		PriceMassReturns: true,
+		PriceMassReturns:     true,
+		RememberEnterPayoffs: true,
 		// #6763: fights, pings, Terastodon, Druid Class and Bojuka Bog.
 		PriceTargetOutcomes: true,
 		// #6763: a kill takes a mana creature's mana too.
 		KillPricesManaCreatures: true,
+		// #6767: an attack tax is priced with the attacks it stops.
+		PriceAttackTaxRelief: true,
 		// #6764: a rock is no keeper past the mana wanted.
 		SurplusRocks: true,
 		// #6715: Oran-Rief by what entered this turn.
@@ -3013,6 +3062,8 @@ func DefaultConfig() Config {
 		SinkWaitsForStack: true,
 		// #6696: a cast waits for the bot's own stack items.
 		CastWaitsForOwnStack: true,
+		// #7015: and for its own land search, a fetch land cracked first.
+		CastWaitsForOwnLandSearch: true,
 		// #6700: an activation that costs mana waits for the main phase.
 		ActivationsWaitForMain: true,
 		// #6615: a crew that can neither attack nor block is not taken.
@@ -3463,6 +3514,9 @@ func BaselineConfig() Config {
 	c.PunisherKill = false
 	c.PricePickedRemoval = false
 	c.PriceSacrificePayoffs = false
+	c.SacrificeSurplusLands = false
+	c.PriceSelfEvasion = false
+	c.PricePlusMinusX = false
 	c.RemovalSeesAttackGrowth = false
 	c.LifelinkTeamDrain = false
 	// #4991: every sacrificed token cost its board value.
@@ -3554,8 +3608,10 @@ func BaselineConfig() Config {
 	c.PriceCountedTokens = false
 	c.PriceFreeChoiceValue = false
 	c.PriceMassReturns = false
+	c.RememberEnterPayoffs = false
 	c.PriceTargetOutcomes = false
 	c.KillPricesManaCreatures = false
+	c.PriceAttackTaxRelief = false
 	c.SurplusRocks = false
 	c.PriceEnteredCounters = false
 	c.PriceShrinkPicks = false
@@ -3605,6 +3661,7 @@ func BaselineConfig() Config {
 	c.HoldFlashCreatures = false
 	c.SinkWaitsForStack = false
 	c.CastWaitsForOwnStack = false
+	c.CastWaitsForOwnLandSearch = false
 	c.ActivationsWaitForMain = false
 	c.PriceIdleCrew = false
 	c.PriceCrewAttacks = false
@@ -3688,6 +3745,12 @@ type Policy struct {
 	// library clock (#6790, library_clock.go).
 	libMarks []libraryMark
 	libGame  string
+	// enterSeen is the creature_enters damage each card name declared
+	// when the policy last saw its rows this game, and enterGame the
+	// game and seat it is for (#6923, mass_return.go). Copied on write:
+	// a state built from it may outlive the lock.
+	enterSeen map[string]int
+	enterGame string
 }
 
 // New returns a heuristic policy with the default tuning.
@@ -3722,6 +3785,7 @@ func (p *Policy) Reset() {
 	p.grantsThisTurn = nil
 	p.benefitsThisTurn = nil
 	p.libMarks, p.libGame = nil, ""
+	p.enterSeen, p.enterGame = nil, ""
 }
 
 // state is everything one decision needs, computed once. Building it
@@ -3729,6 +3793,10 @@ func (p *Policy) Reset() {
 // under a millisecond on a four-player board, which is what keeps
 // the policy inside MaxThink with room to spare.
 type state struct {
+	// enterSeen is Policy.enterSeen as this decision began: the
+	// creature_enters damage a card name's rows declared when last seen
+	// this game (#6923, mass_return.go). Read only.
+	enterSeen map[string]int
 	// landChoices are the legal drops whose sequencing can differ (#4317).
 	landChoices []legal.Move
 	landUnlocks map[string]bool
@@ -3952,6 +4020,7 @@ func (p *Policy) newState(in aiseat.Input) *state {
 	st.beforeMyMain = stackEmpty && st.myTurn && (st.step == "upkeep" || st.step == "draw") &&
 		(len(v.Turn.Upcoming) == 0 || mainPhaseUpcoming(v))
 	p.noteLibrary(st)
+	p.noteEnterPayoffs(st)
 	return st
 }
 
