@@ -254,6 +254,15 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.EachOpponentDiscards < 0 || (p.EachOpponentDiscards != 0 && slot != PurposeOnActivated) {
 		fail("sets EachOpponentDiscards off an activated row of its controller's own, or below zero — it is what the activator's opponents discard (#6665)")
 	}
+	switch p.ReturnsSource {
+	case "":
+	case game.ReturnsSourceBattlefield, game.ReturnsSourceUnearth, game.ReturnsSourceEncore:
+		if slot != PurposeOnActivated {
+			fail("sets ReturnsSource off an activated row — it returns the row's own card from its controller's graveyard (#7009)")
+		}
+	default:
+		fail(fmt.Sprintf("names a ReturnsSource %q other than battlefield, unearth or encore (#7009)", p.ReturnsSource))
+	}
 	if p.LandsFromGraveyard && slot != PurposeOnActivated {
 		fail("sets LandsFromGraveyard off an activated row of its controller's own — it returns the activator's own lands (#6809)")
 	}
@@ -301,6 +310,9 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 		if p.Tokens != 0 || p.CreatureTokens != 0 || p.TokensPerControlled != "" || p.CreatureTokenToughness <= 0 || p.CreatureTokenPower < 0 {
 			fail("sets TokensCounted beside Tokens, CreatureTokens or TokensPerControlled, or without each token's CreatureTokenPower/CreatureTokenToughness (#6917)")
 		}
+	}
+	if p.CreatureTokenKeywords != "" && (p.CreatureTokenToughness <= 0 || p.CreatureTokenKeywords != strings.ToLower(p.CreatureTokenKeywords) || strings.Contains(p.CreatureTokenKeywords, " ")) {
+		fail("sets CreatureTokenKeywords without each token's CreatureTokenToughness, or not as lowercase comma-separated keywords (#7011)")
 	}
 	onSource := slot == PurposeOnTriggered || slot == PurposeOnFaceUp || slot == PurposeOnActivated || slot == PurposeOnAnyPlayerActivated
 	if p.Pump != nil && !onSource {

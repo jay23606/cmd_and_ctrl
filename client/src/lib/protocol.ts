@@ -5290,6 +5290,9 @@ export interface PurposeView {
   // "source_plus_one_counters" (Hangarback Walker's dies trigger),
   // "source_counters" (Twitching Doll), "source_power" (Elenda).
   tokens_counted?: string;
+  // #7011: each creature token's keyword abilities, comma separated and
+  // lowercase ("flying"), beside its declared power and toughness.
+  creature_token_keywords?: string;
   // ADR 0129 §7: energy counters it gives its controller.
   energy?: number;
   sweep?: SweepView;
@@ -5364,6 +5367,10 @@ export interface PurposeView {
   // #6809: an activated row that returns every land card in its
   // controller's graveyard to the battlefield (Aftermath Analyst).
   lands_from_graveyard?: boolean;
+  // #7009: an activated graveyard row that puts its own card (or token
+  // copies of it) onto the battlefield: "battlefield", "unearth" or
+  // "encore".
+  returns_source?: string;
   // #6665: an activated row whose controller's opponents each discard
   // this many cards (Tinybones, Bauble Burglar 1).
   each_opponent_discards?: number;

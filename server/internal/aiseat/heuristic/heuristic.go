@@ -908,6 +908,15 @@ type Config struct {
 	// survivor at nothing. Off (the zero value) keeps the declared
 	// benefit's price, which reads an opposing pick as a gift.
 	PricePlusMinusX bool
+	// PayoffManaEngines charges a sacrifice payoff's fodder for the mana
+	// its tap makes past the first (ManaSource each), as
+	// ownPermanentKeep counts a karoo: the board value counts a mana
+	// creature as one source, so Jegantha's five mana read as cheaper fodder for
+	// Ziatora's fling than a 4/4 that could not attack
+	// (judged-2a7bade5-1417-s0, #6724, sacrifice_payoff.go). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nopayoffmana`.
+	PayoffManaEngines bool
 	// RemovalSeesAttackGrowth prices removing an opponent's creature
 	// whose own attack trigger doubles its +1/+1 counters (Kalonian
 	// Hydra, Purpose.DoublesTeamCounters on a self_attacks row) at the
@@ -971,6 +980,17 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-rowblocker`.
 	PurposedRowsKeepBlocker bool
+	// PriceTokenBodies prices each creature token a purpose declares
+	// with its body (CreatureTokenPower/CreatureTokenToughness and
+	// CreatureTokenKeywords) as the board prices a creature of that body,
+	// summoning-sick, times TokenBodyShare, never below TokenWeight
+	// (#7011, token_body.go). Off (BaselineConfig and the arena's
+	// `heuristic-flattokens`) prices it at the flat TokenWeight.
+	PriceTokenBodies bool
+	// TokenBodyShare is the share of a creature's value a token of the
+	// same body is worth (#7011): it dies to the same removal and a
+	// bounce ends it (CR 111.7), and it has no card behind it.
+	TokenBodyShare float64
 	// PriceSorcerySourceCounters prices those counters for a row that
 	// may be activated only as a sorcery, whatever PriceSourceCounters
 	// says (#6665, source_counter.go): outlast (Abzan Falconer) was never
@@ -1056,12 +1076,30 @@ type Config struct {
 	// (lethal_search.go, #6610). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-nocantblock`.
 	CantBlockSpells bool
+	// KillRemovesBlockers makes a cast that removes an opposing
+	// creature (removalPick: damage that kills it, an exile, a declared
+	// removal; never an indestructible one) a piece of the kill search
+	// before combat: the line's attack meets the defender's blockers
+	// without it (lethal_search.go, #6699: Withering Torment on
+	// Trostani leaves one blocker against a lethal swing). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noblockerremoval`.
+	KillRemovesBlockers bool
 	// SweepAfterKill keeps a sweep for the second main phase when the
 	// bot's all-in swing already kills a seat this turn and the sweep's
 	// line kills no more (sweep_after_kill.go, #6724). On in
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-sweepfirst`.
 	SweepAfterKill bool
+	// MenaceBlocks makes the combat block model (matchBlocks) read
+	// menace: an attacker with menace that fewer than two of the
+	// defender's blockers could block goes through (CR 702.111b). Before,
+	// one blocker was counted as stopping it, so a menace attacker at a
+	// seat with one blocker was not a kill (judged-2f7be6bc-1300-s2,
+	// #6610). Two blockers on one menace attacker are still not charged,
+	// so the model keeps erring toward "not lethal". On in DefaultConfig;
+	// off in BaselineConfig and the arena's `heuristic-nomenaceblocks`.
+	MenaceBlocks bool
 	// OwnAttackPumps counts the bot's own "whenever this attacks" team
 	// pumps (Purpose.Fires self_attacks with a TeamPump: Goreclaw's
 	// +1/+1 and trample for power 4 or greater) in every check that asks
@@ -1131,6 +1169,16 @@ type Config struct {
 	// #6771). On in DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-nolifelethal`.
 	LethalHitByLife bool
+	// CommanderSwingLethal counts an opposing commander as one hit from
+	// lethal when its controller's next all-in swing at the bot (every
+	// creature it has and its declared attack tokens, against the bot's
+	// blockers, crackBackPower) reaches the bot's life with the
+	// commander and not without it:
+	// Adeline, 19/4 beside fifteen Humans at a bot on 32
+	// (judged-c3ad5edc-1189-s2, removal_threat.go, #6660). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noswinglethal`.
+	CommanderSwingLethal bool
 	// LethalClockFloor is the least a removal pick of an opposing
 	// commander one hit from lethal commander damage is worth
 	// (RemovalByThreat).
@@ -1388,6 +1436,12 @@ type Config struct {
 	// the mana saved over a cast. Off (the baseline and the arena's
 	// `heuristic-noninjutsu`) it is a flat ActivateBase, as before.
 	PriceNinjutsu bool
+	// PriceGraveyardReturns prices a graveyard row that declares
+	// returns_source (encore, unearth, Skeleton Crew) by the creature it
+	// gets back, in place of the flat ActivateBase (#7009,
+	// graveyard_return.go). Off (BaselineConfig and the arena's
+	// `heuristic-flatgraveyard`) leaves it at ActivateBase.
+	PriceGraveyardReturns bool
 	// HoldNinjas keeps a Ninja in hand in the bot's first main phase when
 	// this turn's attack can bring it in by ninjutsu for less: an
 	// attacker some opponent cannot block, and the mana for the row
@@ -2790,6 +2844,8 @@ func DefaultConfig() Config {
 		SacrificeSurplusLands: true,
 		PriceSelfEvasion:      true,
 		PricePlusMinusX:       true,
+		// #6724: a mana engine is dear fodder for a payoff.
+		PayoffManaEngines: true,
 		// #6919: Vito's team lifelink is the damage it gains and drains.
 		LifelinkTeamDrain: true,
 		// #4991: spare tokens stay at their board value (the price lost
@@ -2803,6 +2859,9 @@ func DefaultConfig() Config {
 		// #7008: nor is any other priced row that leaves its creature
 		// untapped.
 		PurposedRowsKeepBlocker: true,
+		// #7011: a creature token priced by its declared body.
+		PriceTokenBodies: true,
+		TokenBodyShare:   0.80,
 		// #6665: so is a sorcery-speed row (outlast), which has no end
 		// step to wait for.
 		PriceSorcerySourceCounters: true,
@@ -2827,8 +2886,12 @@ func DefaultConfig() Config {
 		DamageAmplifiers: true,
 		// #6610: Taunt from the Rampart opens a kill.
 		CantBlockSpells: true,
+		// #6699: removing a blocker opens a kill.
+		KillRemovesBlockers: true,
 		// #6724: the swing that kills goes before a sweep.
 		SweepAfterKill: true,
+		// #6610: one blocker cannot stop a menace attacker.
+		MenaceBlocks: true,
 		// #6724: Goreclaw's attack pump counts in the bot's own swing.
 		OwnAttackPumps: true,
 		// #6724: Hellrider's pings count in the bot's own swing.
@@ -2852,6 +2915,8 @@ func DefaultConfig() Config {
 		LethalClockFloor: lethalClockFloor,
 		// #6771: a commander whose hit takes the bot's last life.
 		LethalHitByLife: true,
+		// #6660: a commander that makes its seat's swing lethal.
+		CommanderSwingLethal: true,
 		// #6771: a kill that needs this turn's marked damage is not held.
 		ReleaseMarkedKills: true,
 		// #6770: held removal keeps its mana when that is worth more.
@@ -2905,6 +2970,8 @@ func DefaultConfig() Config {
 		PricePowerSweeps:     true,
 		SurviveSavesByThreat: true,
 		PriceNinjutsu:        true,
+		// #7009: encore, unearth and Skeleton Crew by what they return.
+		PriceGraveyardReturns: true,
 		// #6879: a Ninja waits in hand for this turn's ninjutsu.
 		HoldNinjas: true,
 		// #6788: cast before a loot, and a phase-out is not removal.
@@ -3517,6 +3584,7 @@ func BaselineConfig() Config {
 	c.SacrificeSurplusLands = false
 	c.PriceSelfEvasion = false
 	c.PricePlusMinusX = false
+	c.PayoffManaEngines = false
 	c.RemovalSeesAttackGrowth = false
 	c.LifelinkTeamDrain = false
 	// #4991: every sacrificed token cost its board value.
@@ -3526,6 +3594,8 @@ func BaselineConfig() Config {
 	c.PriceSourceCounters = false
 	c.PriceUntappedSourceCounters = false
 	c.PurposedRowsKeepBlocker = false
+	c.PriceTokenBodies = false
+	c.TokenBodyShare = 0
 	c.PriceSorcerySourceCounters = false
 	c.PriceGraveyardLands = false
 	c.PriceOpponentDiscards = false
@@ -3538,7 +3608,9 @@ func BaselineConfig() Config {
 	c.LifelinkBlocks = false
 	c.DamageAmplifiers = false
 	c.CantBlockSpells = false
+	c.KillRemovesBlockers = false
 	c.SweepAfterKill = false
+	c.MenaceBlocks = false
 	c.OwnAttackPumps = false
 	c.AttackPings = false
 	c.PriceAttackPings = false
@@ -3550,6 +3622,7 @@ func BaselineConfig() Config {
 	c.KeepBestPick = false
 	c.RemovalByThreat = false
 	c.LethalHitByLife = false
+	c.CommanderSwingLethal = false
 	c.ReleaseMarkedKills = false
 	c.HoldRemovalMana = false
 	c.LandFloorCountsHand = false
@@ -3585,6 +3658,7 @@ func BaselineConfig() Config {
 	c.PriceCopies = false
 	c.SurviveSavesByThreat = false
 	c.PriceNinjutsu = false
+	c.PriceGraveyardReturns = false
 	c.HoldNinjas = false
 	c.NinjutsuPassBar = false
 	c.PriceWastedTargets = false
@@ -3797,6 +3871,8 @@ type state struct {
 	// creature_enters damage a card name's rows declared when last seen
 	// this game (#6923, mass_return.go). Read only.
 	enterSeen map[string]int
+	// menaceBlocks is Config.MenaceBlocks, for matchBlocks (#6610).
+	menaceBlocks bool
 	// landChoices are the legal drops whose sequencing can differ (#4317).
 	landChoices []legal.Move
 	landUnlocks map[string]bool
@@ -3915,16 +3991,17 @@ type state struct {
 func (p *Policy) newState(in aiseat.Input) *state {
 	v := &in.View
 	st := &state{
-		landChoices: in.Moves,
-		w:           p.cfg.Weights,
-		me:          in.Seat.String(),
-		view:        v,
-		bf:          make(map[string]*protocol.CardView, len(v.Battlefield.Cards)),
-		mine:        map[string]*protocol.CardView{},
-		stack:       make(map[string]*protocol.CardView, len(v.Stack.Cards)),
-		graveyard:   map[string]*protocol.CardView{},
-		turn:        v.Turn.Seq,
-		step:        v.Turn.Step,
+		landChoices:  in.Moves,
+		menaceBlocks: p.cfg.MenaceBlocks,
+		w:            p.cfg.Weights,
+		me:           in.Seat.String(),
+		view:         v,
+		bf:           make(map[string]*protocol.CardView, len(v.Battlefield.Cards)),
+		mine:         map[string]*protocol.CardView{},
+		stack:        make(map[string]*protocol.CardView, len(v.Stack.Cards)),
+		graveyard:    map[string]*protocol.CardView{},
+		turn:         v.Turn.Seq,
+		step:         v.Turn.Step,
 		// #6727 (lifelink_blocks.go).
 		lifelinkBlocks: p.cfg.LifelinkBlocks,
 		// #6638 (damage_bonus.go).
