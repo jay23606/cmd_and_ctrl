@@ -135,7 +135,12 @@ type Purpose struct {
 	// RemovesByExile is set on a spell whose removal of its target
 	// permanent exiles it (#6789): Deadly Rollick, Swords to Plowshares.
 	// Indestructible and regeneration do not answer it, so a reader does
-	// not pay for them against it. Declared on the card only.
+	// not pay for them against it. Since #6850 it is also set on removal
+	// that takes its target away without it dying in some other way, for
+	// the same two reasons (no death triggers, no indestructible save):
+	// Chaos Warp's shuffle into a library, and Vraska, Betrayal's Sting's
+	// −2 row turning a creature into a Treasure. Declared on the card, or
+	// on an activated row's purpose.
 	RemovesByExile bool
 	// SurviveNeedsGift is set on a spell whose `survive` answer holds only
 	// when its gift was promised (#6789): Dawn's Truce's "if the gift was
@@ -185,6 +190,10 @@ type Purpose struct {
 	// flat token weight. Not an amount.
 	CreatureTokenPower     int
 	CreatureTokenToughness int
+	// CreatureTokenKeywords is each such token's keyword abilities, comma
+	// separated and lowercase ("flying"), when the row declares its body
+	// (#7011: Migratory Route's Birds). Not an amount.
+	CreatureTokenKeywords string
 	// TokensPerControlled makes the creature tokens an amount counted at
 	// resolution: the lowercase creature subtype whose count under its
 	// controller's control is how many it creates ("goblin" on Krenko,
@@ -488,6 +497,15 @@ type Purpose struct {
 	// Kosmos), so whoever holds it now holds it for one turn. Refused off
 	// the card.
 	ControlPassesEachUpkeep bool
+	// CopiesOwnAbilities: the triggered row, as it resolves, copies the
+	// other activated abilities its controller controls on the stack
+	// (CR 707.10; #6999: Ulalek, Fused Atrocity, which copies "all other
+	// activated and triggered abilities you control"). Smart auto-pass
+	// reads it: with the row's trigger on top of the seat's own stack, an
+	// activation made in response is a move the trigger changes, and the
+	// seat is given the window (legal.ownTriggerVerdict, ADR 0009's
+	// amendment of 2026-12-19). Refused off a triggered row.
+	CopiesOwnAbilities bool
 
 	// DoublesPlusOneCounters: whenever one or more +1/+1 counters would
 	// be put on a creature its controller controls, twice that many are
@@ -525,6 +543,13 @@ type Purpose struct {
 	// Lands with none entering untapped. Refused off an activated row of
 	// its controller's own.
 	LandsFromGraveyard bool
+	// ReturnsSource: an activated row of a card in its controller's
+	// graveyard puts that card, or token copies of it, onto the
+	// battlefield (#7009). One of ReturnsSourceBattlefield (Skeleton
+	// Crew, for good), ReturnsSourceUnearth (with haste, exiled at the
+	// next end step) or ReturnsSourceEncore (a hasty token copy per
+	// opponent, sacrificed at the next end step). Not an amount.
+	ReturnsSource string
 	// EachOpponentDiscards is how many cards each opponent of its
 	// controller discards, with no target (#6665): Tinybones, Bauble
 	// Burglar's "{3}{B}, {T}: Each opponent discards a card." 1. A
@@ -1559,6 +1584,7 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		CreatureTokens:              p.CreatureTokens + o.CreatureTokens,
 		CreatureTokenPower:          p.CreatureTokenPower,
 		CreatureTokenToughness:      p.CreatureTokenToughness,
+		CreatureTokenKeywords:       p.CreatureTokenKeywords,
 		TokensPerControlled:         p.TokensPerControlled,
 		Energy:                      p.Energy + o.Energy,
 		Sweep:                       p.Sweep,
@@ -1683,3 +1709,11 @@ type DamageBonus struct {
 	// controller controls.
 	Colors string
 }
+
+// The ways an activated graveyard row returns its card (#7009,
+// Purpose.ReturnsSource).
+const (
+	ReturnsSourceBattlefield = "battlefield"
+	ReturnsSourceUnearth     = "unearth"
+	ReturnsSourceEncore      = "encore"
+)

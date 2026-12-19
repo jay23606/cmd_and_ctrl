@@ -373,6 +373,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 				return v, why
 			}
 		}
+		// #7009: a graveyard row that returns its card, priced by the
+		// creature it gets back (graveyard_return.go).
+		if v, why, ok := p.graveyardReturnValue(st, cp); ok {
+			return v, why
+		}
 		v := p.cfg.ActivateBase
 		reason := "activate"
 		// ADR 0106 §1 decision 8 (owner decision 2): an "Any player may
@@ -470,6 +475,13 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		if p.cfg.PriceTargetOutcomes && !across && src != nil {
 			rowTargets = st.dropUnkilledShrinks(src, rowAt(src, cp.AbilityIndex), rowTargets)
 		}
+		// #6809: Chatterfang's "+X/-X" kills a pick of toughness X or
+		// less (plus_minus_x.go).
+		var pmV float64
+		pmPriced := false
+		if !across && src != nil {
+			rowTargets, pmV, pmPriced = st.plusMinusXPicks(p.cfg, rowAt(src, cp.AbilityIndex), cp.XValue, rowTargets)
+		}
 		// #6968: a row that only taps its pick is worth what the tap
 		// stops, not removal (tap_targets.go).
 		var tapV float64
@@ -497,7 +509,10 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		}, func(t targetRef) *protocol.TargetPurposeView {
 			return entryAtX(rowEntryFor(src, cp.AbilityIndex, t), cp.XValue, p.cfg.PriceXPumps)
 		}, nil, src)
-		targetV += benefitV + tapV
+		targetV += benefitV + tapV + pmV
+		if pmPriced {
+			targetsPriced = true
+		}
 		if !across {
 			var ps purposeSet
 			ps.add(rowPurpose(src, cp.AbilityIndex))
@@ -578,6 +593,12 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 					v, reason, purposed = 0, "activate (team pump)", true
 				}
 				v += tv
+			}
+			// #6809: "this creature can't be blocked this turn", worth
+			// the attack it opens (self_evasion.go), in place of
+			// ActivateBase.
+			if ev, ok := p.selfEvasionValue(st, src, row, len(cp.Targets)); ok {
+				v, reason, purposed = ev, "activate (unblockable this turn)", true
 			}
 			// A crew before attackers is worth the crewed Vehicle's
 			// attack (crew_attack.go), in place of ActivateBase.
@@ -1618,6 +1639,8 @@ func (st *state) cardTargetValue(cfg Config, id string) float64 {
 		}
 		// #6658, #6719 (engine_growth.go): the board an engine grows.
 		base += st.engineGrowth(cfg, c)
+		// #6767 (attack_tax_relief.go): the attacks a tax stops.
+		base += st.attackTaxRelief(cfg, c)
 		// #2679: a commander comes back from the command zone, unless
 		// its next hit kills the bot (removal_threat.go, #6660).
 		return st.threatRemovalValue(cfg, c, base)

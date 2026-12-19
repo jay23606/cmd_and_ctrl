@@ -3206,6 +3206,15 @@ the 5 that two blockers cannot stop kill a seat at 7, where the bot
 without the pings sent Purphoros at the other opponent. It passes with
 the change and fails without it.
 
+`attack-pings-c40a093d-1069-s3` is #6868's own window, re-captured on
+develop `2414d1280` (table A, seed 11007, the seating of game 7 of the
+round-11 run: `heuristic-pinned,heuristic,heuristic-pinned,heuristic`
+with simic-ramp, esper-control, mono-black-aristocrats and
+mono-red-aggro, lockstep, `--block-grace 0`). At turn 7, seq 1069,
+Hellrider and five Goblins face one blocker at each seat; today's
+heuristic sends the swing at Tatyova's seat (`a swing of 6 at a seat
+with fewer blockers, 7 through`) and the pin passes.
+
 Measured on develop `11a61a107` plus #6724's attack-pump slice and this
 change, 2026-12-18 UTC, decks from the `work/s82-cards` dump with its 35
 `reversible_card` printings flattened, lockstep, rotation, Wilson 95%
@@ -4979,8 +4988,9 @@ graveyard holds four 6/6s. `mass-return-6cbdd795-1300-s3` is the A 13012
 sw window, replayed on develop `2c5df9b77` with decision logs and Living
 Death's view carrying the new declaration. It passes, and the pin misses
 it. A graveyard card's view carries no ability rows, so a returning
-payoff (Witty Roastmaster) is not counted; Purphoros alone takes the bot's
-life there.
+payoff (Witty Roastmaster) was not counted; Purphoros alone takes the
+bot's life there. `Config.RememberEnterPayoffs` (below) now reads it from
+the rows the policy saw earlier in the game.
 
 Measured on develop `a50bef6da` plus the change, 2026-12-18 UTC, table A
 (mono-red-aggro, simic-ramp, esper-control, mono-black-aristocrats, the
@@ -4993,6 +5003,31 @@ deck with Living Death), the same dump and settings as #6918 above:
 An exact mirror: no deal reached a Living Death decision that changed.
 The change is kept for the decision it fixes, with no regression in the
 games or the suite.
+
+### A returning payoff the policy saw earlier (#6923, S75)
+
+`Config.RememberEnterPayoffs` (bot.md [Living Death, by whose creatures
+come back](bot.md#living-death-by-whose-creatures-come-back-6923-s75)).
+`TestLivingDeathRemembersAReturningRoastmaster` pins it: at 6 life, with
+Witty Roastmaster and five other creatures in an opponent's graveyard and
+four 6/6s in the bot's, a policy that saw Roastmaster's rows on the
+battlefield earlier in the game refuses Living Death (5 damage at 6
+life); a fresh policy, or one with the switch off, casts it.
+
+Measured on develop `2414d1280` plus the change, 2026-12-19 UTC, the same
+dump and settings as above:
+
+| run | tables | seeds | games | result | deal pairs won both ways |
+|---|---|---|---:|---|---|
+| head to head, `--baseline heuristic-noenterseen` | curated A, and mixed M1 (both hold mono-black-aristocrats, the Living Death deck, and mono-red-aggro, the Roastmaster deck) | 73000–73011 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0, no stalls | none: 24 split |
+| against the pin, this change | mixed M1–M8 | 72000–72003 | 64 | 39 / 25, 60.9% (48.7–71.9), Elo +77 (−9 to +164) | 9 current, 2 pinned, 21 split |
+| against the pin, develop `2414d1280`, same deals | mixed M1–M8 | 72000–72003 | 64 | 39 / 25, the same | 9 current, 2 pinned, 21 split |
+| strength suite | | | 1,032 positions | 891, as develop (no new miss); the pin 454 | |
+
+An exact mirror in the head to head: no deal reached a Living Death cast
+the memory changed. Against the pin one game of 64 ended on another turn
+with the same winner, on M8, which holds no Living Death. Kept for the
+decision it fixes, with no regression in games or the suite.
 
 ## Every creature's death and a counter doubling (#6595, S75)
 
@@ -5964,6 +5999,15 @@ board plans The Great Henge, then Grumgully (+10.77, against
 Grumgully → Ouroboroid at +6.12); the frozen position predates the
 declaration, so it stays a known miss with that note.
 
+**The Henge re-capture (lands5).** The frozen views of the 22 suite
+positions that hold The Great Henge now carry its row's
+`{"fires": "creature_enters", "draws": 1, "entering_counters": 1}`, as a
+live view of the same board sends since #6939 (additive, as the
+`help-opp` re-capture was). `judged-9172e694-1436-s0` now plans The Great
+Henge, then Grumgully (+10.77), and its known-miss line is gone. No other
+position changes its answer: the suite goes from 891 to 892 of 1032, the
+pin stays at 454. No policy changed, so the games are the same.
+
 A first version cracked any such fetch before any cast. Head to head
 against `heuristic-castbeforefetch` on the curated tables (seeds
 1000–1023, 144 games, develop `49a28e9e7`) it won 69 of 144, 47.9%
@@ -6607,6 +6651,36 @@ commander at 19 commander damage is removed over a 5/5 cast (and still
 capped at 10), and removal goes at the 40-life seat's Serra Angel rather
 than the 12-life seat's Ogre.
 
+## The commander that makes its seat's swing lethal (#6660, S75)
+
+`Config.CommanderSwingLethal` (see
+[Removal priced by the threat to the bot](bot.md#removal-priced-by-the-threat-to-the-bot-6719-6660-s75)).
+#6660's last known miss, `judged-c3ad5edc-1189-s2`: two seats left, the bot
+on 32 with three blockers cast Verdurous Gearhulk while the opponent's
+19/4 Adeline stood beside fifteen Humans. Her seat's swing puts 29 through
+without her and 32 with her and her Human, so she now loses #2679's cap and
+Bite Down kills her. The frozen view's Adeline row carries #6659's
+`you_attack` declaration, as a live view does (additive). The window is
+narrow: the margin is the one token. `TestBiteDownTakesTheAdelineThatMakesTheSwingLethal`
+fails with the switch off, and `TestRemovalGoesAtTheCommanderThatMakesTheSwingLethal`
+checks that the cap still stands when neither swing kills.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, Wilson 95% intervals, no stalls,
+develop `2414d1280` plus this change, 2026-12-19 UTC. The mixed tables
+are #3615 round 12's M1–M8 as explicit `--tables` lineups.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| `boteval strength` against the pin, mixed M1–M8 | 62000–62007 | 128 | 67 / 61, 52.3% (43.7–60.8), Elo +16 | 15 current, 12 pinned, 37 split |
+| the same, develop alone | 62000–62007 | 128 | 66 / 62, 51.6% (43.0–60.0), Elo +11 | 14 current, 12 pinned, 38 split |
+| head to head against `heuristic-noswinglethal`, curated | 63000–63007 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0 | none: 24 split |
+| strength suite (develop `f0f0d56f6`) | | 1033 positions | 894 against develop's 893: this position, no new miss | |
+
+Against the pin, 4 of 128 games played differently and one changed winner,
+to the bot (M3, seed 62000, second seating). The head to head is a mirror.
+The change is kept for the clearly wrong decision it removes.
+
 ## Held removal keeps its mana (#6770, S75)
 
 `Config.HoldRemovalMana` (bot.md [Held removal keeps its
@@ -6826,6 +6900,17 @@ Head to head on table B, `heuristic` against `heuristic-noattackpunishers`,
 seeds 13000–13047, both seatings: 51 / 45 (53.1%, 43.2–62.8), Elo +22
 (−47 to +91); same policy won both seatings in 3 deals, all for the
 change.
+
+**The kill under the threshold** (`PunisherKill`, done-when item 2).
+`TestKillUnderAureliasThreshold` (`attack_punisher_kill_test.go`) plays
+the declarations one at a time: a seat on 9 with a 2/2 blocker and a
+tapped Aurelia, the bot with a 1/1 and four 3/3s. The four 3/3s go and
+the 1/1 stays home; with the switch off the 1/1 went first, the fifth
+attacker set off Aurelia, and her 3 life left the seat alive on 2.
+Head to head on table B, `heuristic` against
+`heuristic-nopunisherkill`, seeds 13000–13023, both seatings: 24 / 24
+(50.0%, 36.4–63.6), every deal split, so the rule did not fire in those
+games; it ships for the decision it corrects.
 
 ## Test knobs
 
@@ -7449,6 +7534,52 @@ regression in the suite: 749 of 915 after the rebase onto develop
 `633c0de8c` (develop passes the same 748 and misses the new position; the
 pin 428).
 
+## Graveyard rows that return their card (#7009, S75)
+
+`Config.PriceGraveyardReturns` (`graveyard_return.go`). Found by #3615's
+precon sweep (develop `ed1fd14ef`, 228 games): encore (Amphin Mutineer,
+Lamentation), unearth (Salvation Colossus) and Skeleton Crew's "{5}{B}:
+Return this card from your graveyard to the battlefield tapped." declared no
+purpose and kept the flat `ActivateBase` (0.50); none was used in 84 offers.
+The row now declares `returns_source` (`battlefield`, `unearth` or
+`encore`; `effects.Encore` and `effects.Unearth` set it for every encore
+and unearth card) and is priced by the creature it returns. A graveyard
+card's rows ride `zone_abilities`, not `activated_abilities`: the first
+build read the wrong list and priced nothing in games, which the arena's
+Cards section showed (Skeleton Crew still 0 of 8); the tests now build the
+row where the wire puts it. `heuristic-flatgraveyard` turns it off.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, turn budget 60, Wilson 95%
+intervals, develop `2414d1280` plus this change. The mixed tables are a
+graveyard-row precon beside an aggro, a combo/aristocrats and a control
+curated deck: lcc-ahoy-mateys, mono-red-aggro, orzhov-aristocrats,
+esper-control; lcc-blood-rites, mono-white-weenie, mono-black-aristocrats,
+izzet-spellslinger; mkc-revenant-recon, boros-voltron, orzhov-aristocrats,
+esper-control; m3c-creative-energy, mono-green-stompy,
+mono-black-aristocrats, izzet-spellslinger.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-flatgraveyard`, precon tables | 61000–61005 | 72 | 36 / 36, 50.0% (38.7–61.3), Elo +0 (−80 to +80) | 0 / 0, 36 split |
+| head to head against `heuristic-flatgraveyard`, the four mixed tables | 62000–62003 | 32 | 16 / 16, 50.0% (33.6–66.4), Elo +0 | 0 / 0, 16 split |
+| `boteval strength` against the pin, precon tables, this change | 60000–60005 | 71 | 43 / 28, 60.6% (48.9–71.1), Elo +75 (−7 to +156) | 12 / 5, 18 split |
+| the same deals, develop against the pin | 60000–60005 | 71 | 43 / 28, 60.6%, Elo +75 | 11 / 4, 20 split |
+| `boteval strength` against the pin, the four mixed tables, this change and develop | 62000–62003 | 32 | 17 / 15, 53.1% (36.4–69.1), Elo +22, both; every game the same winner | 3 / 2, 11 split |
+| strength suite | | 1032 positions | 891, as develop (the same misses); the pin 454 | |
+
+The 72nd precon deal (m3c table, seed 60000, unswapped) hangs the engine on
+develop as here (#7021); both runs are compared over the 71 that finished.
+Two changed winner, one each way.
+
+Use, `boteval arena` with four heuristic seats on the lcc precon table, 10
+games from seed 50000, rotated, lockstep: Skeleton Crew's return was taken
+in 2 of 3 windows with the change and 0 of 8 on develop, and lcc-blood-rites
+won 2 games against 1. Encore and unearth came up too rarely on these deals
+to show a use. The games cannot tell the change from noise; it is kept for
+the clearly wrong price it removes (`TestSkeletonCrewReturnsForItsBody`,
+`TestEncoreAttacksEachOpponent`, `TestUnearthAttacksThisTurn`).
+
 ## An X spell after the land drop (#6902, S75)
 
 A cast with X is offered at the most the bot's mana pays, so a cast made
@@ -7962,3 +8093,175 @@ printings flattened, lockstep, rotation, Wilson 95% intervals:
 Against the pin, 5 of 96 games played differently and one changed
 winner. The change is inside noise in games. It is kept for the clearly
 wrong price it removes (`TestAntQueenMakesATokenWithSpareMana`).
+
+## Yuma's land, Ghostly Pilferer's discard and Chatterfang's Squirrels (#6984, #6809, #6665, S75)
+
+`Config.SacrificeSurplusLands`, `Config.PriceSelfEvasion` and
+`Config.PricePlusMinusX` (bot.md, beside the sacrifice payoffs and
+Tinybones). Three rows the heuristic never used in #3615's judged13 and
+round-11 scans: Yuma, Proud Protector's "you may sacrifice a land. If you
+do, draw a card" (0 of 49 prompts), Ghostly Pilferer's "Discard a card:
+This creature can't be blocked this turn" (0 of 641 windows) and
+Chatterfang, Squirrel General's "{B}, Sacrifice X Squirrels: Target
+creature gets +X/-X" (0 of 1,086 offers). `sacrifice_payoff_test.go`
+pins Yuma both ways (a basic for a card at eight lands and an empty hand;
+the land kept at three lands with a five-drop in hand),
+`self_evasion_test.go` Pilferer (unblockable for the kill at 2 life
+behind a 3/3; the card kept with no blocker to slip, and a spell kept at
+40 life), and `plus_minus_x_test.go` Chatterfang (two Squirrel tokens for
+an opponent's 3/2; a pass against a 6/6).
+
+`sacrifice-payoff-a998c7fc-820-s0` is a Skyfisher Spider entry from a
+logged game on develop `2414d1280` (blc-squirreled-away beside
+otc-desert-bloom, lcc-veloci-ramp-tor and otc-grand-larceny, seed 70004):
+the bot gives up a tapped 1/3 Trailtracker Scout, not its commander, to
+destroy an opponent's 7/7 Gonti. Develop already passes it (#6984's
+`PriceSacrificePayoffs`); it guards the answer. `judged-0b77ff66-863-s1`
+(copy Pantlaza's discover X with Strionic Resonator) stays a known miss
+with its label marked wrong: Pantlaza's "Do this only once each turn"
+limits the copy too, and the engine keeps one tally per source, so the
+pass is right.
+
+Measured on develop `2414d1280` plus the change, 2026-12-19 UTC, decks
+from the `work/s82-cards` dump with its 35 `reversible_card` printings
+flattened, lockstep, rotation, turn budget 60:
+
+| run | tables | seeds | games | result | deal pairs won both ways |
+|---|---|---|---:|---|---|
+| head to head, `--baseline heuristic-noengines9` | blc-squirreled-away / otc-desert-bloom / otc-grand-larceny / dimir-ninjas, and mixed M2, M3, M5 | 71000–71011 | 96 | 51 / 45, 53.1% (43.2–62.8), Elo +22 (−47 to +91), no stalls | 4 current, 1 other, 43 split |
+| against the pin, this change | mixed M1–M8 | 72000–72003 | 64 | 40 / 24, 62.5% (50.3–73.3), Elo +89 (+2 to +176) | 10 current, 2 pinned, 20 split |
+| against the pin, develop `2414d1280`, same deals | mixed M1–M8 | 72000–72003 | 64 | 39 / 25, 60.9% (48.7–71.9), Elo +77 (−9 to +164) | 9 current, 2 pinned, 21 split |
+| strength suite | | | 1,033 positions | 892 on both (no new miss); the pin 454 | |
+
+In 16 logged all-heuristic games on that blc / otc-desert-bloom /
+lcc-veloci-ramp-tor / otc-grand-larceny table (seeds 70000–70015), Yuma
+traded a land in 12 of the 13 seat-games it was offered (develop 0): 34
+of 40 prompts, a basic 26 times, a dual or Command Tower 6, and Dunes of
+the Dead twice (its own death makes a Zombie, which the sacrifice cost
+already credits); Pilferer was made unblockable in 1 of 3
+(develop 0); Chatterfang's row (1 seat-game, 19 windows) met no creature
+its Squirrels could kill and stayed unused.
+
+Against the pin, 5 of 64 games played differently (all on M2 and M3, the
+Yuma and Pilferer tables) and one changed winner, to today's seat. The
+games are inside noise; the change is kept for the clearly wrong prices
+it removes, with no regression in games or the suite.
+
+## A cast waits for the bot's own fetch land (#7015, S75)
+
+`heuristic-castonownfetch` is today's heuristic with
+`Config.CastWaitsForOwnLandSearch` off: a cast with only the bot's own
+land search on the stack (a fetch land cracked before the casts,
+#6903) is priced as before. Decks from the `work/s82-cards` dump with its
+35 `reversible_card` printings flattened, lockstep, rotation, turn budget
+60, Wilson 95% intervals, no stalls. Develop `2414d1280` plus this change.
+
+| measurement | seeds | games | result | pairs (both seatings won by: change / old / split) |
+|---|---|---:|---|---|
+| head to head against `heuristic-castonownfetch`: curated tables 0 and 1, M1, M4, M7 | 70000–70007 | 80 | 40 / 40, 50.0% (39.3–60.7), Elo +0 | 0 / 0 / 40 |
+| `boteval strength` against the pin, mixed M1–M8, this change | 52000–52003 | 64 | 39 / 25, 60.9% (48.7–71.9), Elo +77 | 10 / 3 / 19 |
+| the same deals, `heuristic-castonownfetch` against the pin | 52000–52003 | 64 | 38 / 26, 59.4% (47.1–70.5), Elo +66 | 10 / 4 / 18 |
+
+Noise in games: the head to head changed no deal's winner. The five
+judged14 games of #7015 were replayed from their seeds with the change:
+none of today's seats casts with only its own land search on the stack
+(25 such windows, 12 passes and 13 search choices), and `583832c7`
+(curated 0, seed 52008, seating A) now casts Damnation first, as its plan
+said, and esper-control wins it where Syr Konrad's deck did. The
+Cyclonic Rift window is strength position `stack-hold-00f4d716-1931-s2`
+(the replay's game id): today's heuristic passes, the switch off casts
+the Rift. Suite 892 of 1033, up from 891 of 1032, no new misses.
+
+## Menace past one blocker, and a mana engine kept out of a sacrifice payoff (#6610, #6724, S75)
+
+Two kills the judged study found the bot missing (see
+[Menace past a single blocker](bot.md#menace-past-a-single-blocker-6610-s75)
+and [A mana engine is dear fodder](bot.md#a-mana-engine-is-dear-fodder-for-a-sacrifice-payoff-6724-s75)):
+an all-in swing at a seat on 4 that opened with a 0/1 because one blocker
+was counted as stopping a menace 5/4 (`judged-2f7be6bc-1300-s2`), and
+Ziatora's end-step fling with a seat at 2 (`judged-2a7bade5-1417-s0`).
+#6984's sacrifice-payoff price already takes the fling on a live board;
+the frozen view now carries its declaration and the bot then sacrificed
+the tapped Jegantha, so `PayoffManaEngines` charges the fodder for the mana
+its tap makes. Both positions pass with the change and fail without it
+(`TestAMenaceAttackerPastOneBlockerIsTheKill`,
+`TestZiatoraFlingsTheDragonNotJegantha`). This replaces the returned
+`feat/bot-r11-kills3-1`, whose `FlingKills` read the prompt's text beside
+#6984's declared seam.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, Wilson 95% intervals, no stalls,
+develop `2414d1280` plus this change, 2026-12-19 UTC. The mixed tables
+are #3615 round 12's M1–M8 as explicit `--tables` lineups.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| `boteval strength` against the pin, mixed M1–M8 | 62000–62007 | 128 | 66 / 62, 51.6% (43.0–60.0), Elo +11 | 14 current, 12 pinned, 38 split |
+| the same, develop alone | 62000–62007 | 128 | 66 / 62, 51.6% (43.0–60.0), Elo +11 | 14 current, 12 pinned, 38 split |
+| head to head against `heuristic-nopayoffmana`, curated | 63000–63007 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0 | none: 24 split |
+| strength suite (develop `f0f0d56f6`) | | 1033 positions | 895 against develop's 893: the two positions, no new miss | |
+
+The menace rule's own head to heads (kills3, 272 games on curated and wide
+tables) were mirrors. Against the pin every game has develop's winner; 5 of
+128 played differently, and two of the bot's wins came one and two turns
+sooner. The changes are kept for the clearly wrong decisions they remove.
+
+## Creature tokens priced by their body, and precon rows that declared nothing (#7011, #7010, S75)
+
+`Config.PriceTokenBodies` (`token_body.go`) and catalog declarations.
+Found by #3615's precon sweep (develop `ed1fd14ef`, 228 games): Migratory
+Route's four 1/1 fliers priced 0.80 at the flat `TokenWeight` and were
+never cast in 5 seat-games; Wolfwillow Haven's Wolf and Ant Queen's Insect
+were the same flat token. Olivia, Opulent Outlaw's counters row declared no
+purpose (−0.50, 0 of 85 offers), and so did Bloodtracker's counter and every
+"Monstrosity N" row (only `answers: pump`). A token with a declared body is
+now priced as a summoning-sick creature of that body, times `TokenBodyShare`
+(0.80), never below `TokenWeight`; the three cards declare their bodies
+(`creature_token_keywords` is new on the wire). Olivia declares
+`team_counters: 2`, Bloodtracker `source_counters: 1`, and
+`effects.Monstrosity` `source_counters: N`, priced once (a `monstrous`
+creature's row prices under passing). `heuristic-flattokens` turns the token
+price off.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, turn budget 60, Wilson 95%
+intervals, develop `2414d1280` plus this change. The mixed tables are one
+changed precon beside an aggro, a combo/aristocrats and a control curated
+deck: blc-family-matters, mono-red-aggro, mono-black-aristocrats,
+esper-control; blc-squirreled-away, mono-white-weenie, orzhov-aristocrats,
+izzet-spellslinger; blc-animated-army, boros-voltron,
+mono-black-aristocrats, esper-control; otc-most-wanted, mono-green-stompy,
+orzhov-aristocrats, izzet-spellslinger; lcc-ahoy-mateys, mono-red-aggro,
+orzhov-aristocrats, esper-control; mkc-blame-game, mono-white-weenie,
+mono-black-aristocrats, izzet-spellslinger.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-flattokens`, precon tables | 61000–61005 | 72 | 36 / 36, 50.0% (38.7–61.3), Elo +0 (−80 to +80) | 0 / 0, 36 split |
+| head to head against `heuristic-flattokens`, the six mixed tables | 62000–62003 | 48 | 25 / 23, 52.1% (38.3–65.5), Elo +14 | 1 / 0, 23 split |
+| `boteval strength` against the pin, precon tables, this change | 60000–60005 | 71 | 45 / 26, 63.4% (51.8–73.6), Elo +95 (+12 to +178) | 13 / 4, 18 split |
+| the same deals, develop against the pin | 60000–60005 | 71 | 43 / 28, 60.6% (48.9–71.1), Elo +75 (−7 to +156) | 11 / 4, 20 split |
+| `boteval strength` against the pin, the six mixed tables, this change and develop | 62000–62003 | 48 | 27 / 21, 56.2% (42.3–69.3), Elo +44, both; every game the same winner | 7 / 4, 13 split |
+| strength suite | | 1032 positions | 891, as develop (no new miss); the pin 454 | |
+
+The 72nd precon deal (m3c table, seed 60000, unswapped) never finishes, on
+develop as on this change: the engine hangs in Ulalek's copy answer (#7021),
+so both runs were stopped there and are compared over the 71 that finished.
+Two of them changed winner, both on the otc table and both to the current
+side.
+
+Use, `boteval arena` with four heuristic seats, 10 games from seed 50000,
+rotated, lockstep, this change against develop on the same deals:
+
+| table | card / row | develop: taken / windows (seat-games used) | this change |
+|---|---|---|---|
+| four blc-family-matters | Migratory Route, cast | 1 / 9 (1 of 5) | 5 / 8 (5 of 6) |
+| blc precon table | Wolfwillow Haven's Wolf (squirreled-away; peace-offering) | 0 / 28; 0 / 47 | 1 / 20; 2 / 10 |
+| blc precon table | Ant Queen's Insect (squirreled-away) | 1 / 30 (1 of 3) | 8 / 48 (2 of 3) |
+| otc precon table | Olivia, Opulent Outlaw's counters | 1 / 123 (1 of 10) | 24 / 31 (10 of 10) |
+
+otc-most-wanted won 5 of those 10 games with the change and 4 without, and
+mkc-blame-game (Giggling Skitterspike's monstrosity) 5 and 4. The games
+cannot tell the change from noise; it is kept for the clearly wrong prices
+it removes (`TestMigratoryRoutePricedByItsBirds`,
+`TestOliviaPutsCountersOnTheTeam`, `TestMonstrosityPricedOnce`).
