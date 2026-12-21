@@ -342,6 +342,10 @@ type Purpose struct {
 	// PerOpponent: true}, a Human for each opponent. Refused without
 	// Fires.
 	PerOpponent bool
+	// OncePerTurn: the row fires at most once each turn, on the first
+	// event of the turn (#7080): Gourmand's Talent's "Whenever you gain
+	// life for the first time each turn". Refused without Fires.
+	OncePerTurn bool
 	// EnteringCounters is the +1/+1 counters a creature_enters row puts
 	// on the creature whose entering fired it (#6595): Tribute to the
 	// World Tree 2. Refused unless Fires is creature_enters.
@@ -412,6 +416,17 @@ type Purpose struct {
 	// deals the player or planeswalker the attacking creature attacks
 	// (#6724): Hellrider's 1. Refused on any other row.
 	DamageDefender int
+	// CounterAnthem is what one firing of a creature_attacks row builds
+	// toward (#6724): each firing puts one Kind counter on the row's
+	// source, and with Threshold or more on it every creature its
+	// controller controls gets Pump. Beastmaster Ascension's quest
+	// counters, seven for +5/+5. Refused on any other row. A reader
+	// counts the source's counters from the view.
+	CounterAnthem *CounterAnthem
+	// HalvesLife: on a combat_damage_to_player row, the player the
+	// source hits loses half their life, rounded up (#6791): Shredder,
+	// Shadow Master's. Refused on any other row.
+	HalvesLife bool
 	// LifeGain is the life its controller gains: Resolute Survivors' 1.
 	LifeGain int
 	// LoseLifeEachOpponent is the life each opponent loses, on a
@@ -1282,6 +1297,16 @@ type LandfallPayoff struct {
 // and with the same rules (#3165): printed amounts only, none counted at
 // resolution.
 type CreatureEnterPayoff LandfallPayoff
+
+// CounterAnthem is Purpose.CounterAnthem (#6724): the counter kind one
+// firing puts on the row's source, the count that switches the anthem
+// on, and what the anthem gives each creature its controller controls.
+// Printed amounts.
+type CounterAnthem struct {
+	Kind      string
+	Threshold int
+	Pump      Pump
+}
 
 // DevotionGate is Purpose.CreatureAtDevotion (#6659): the colour letters
 // of the devotion a God counts ("W", "BR") and the printed threshold.

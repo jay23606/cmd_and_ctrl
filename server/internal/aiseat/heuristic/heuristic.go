@@ -1202,6 +1202,20 @@ type Config struct {
 	// (own_attack_pumps.go, #6724). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-noattackpumps`.
 	OwnAttackPumps bool
+	// ActivatedPumpsInKill counts the bot's own repeatable activated
+	// team pump (Purphoros, God of the Forge's {2}{R}: +1/+0), as many
+	// times as its untapped mana pays for it, in the all-in kill check
+	// and the declared attackers' kill, from the beginning of combat to
+	// the declare-blockers step (activated_pumps_kill.go, #7058). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noactivatedpumps`.
+	ActivatedPumpsInKill bool
+	// PriceClassLevels prices a Class's "{cost}: Level N" row by what
+	// the level adds (the row's level_adds, read as an engine's yield)
+	// in place of the flat ActivateBase, never below it
+	// (class_level.go, #7080). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-flatclasslevels`.
+	PriceClassLevels bool
 	// AttackPings counts the damage the bot's "whenever a creature you
 	// control attacks" rows deal (Purpose.Fires creature_attacks with
 	// DamageDefender: Hellrider's 1 for each attacker) in every check
@@ -1216,6 +1230,15 @@ type Config struct {
 	// be declared (attack_pings.go, #6610). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-noselfattackdamage`.
 	SelfAttackDamage bool
+	// CounterAnthems counts the anthem a "whenever a creature you control
+	// attacks" row switches on by its counters (Purpose.CounterAnthem:
+	// Beastmaster Ascension's seventh quest counter, +5/+5) in every
+	// check that asks what its swing deals, when the attackers it
+	// declares bring the source to the threshold, while that swing is
+	// still to be declared (counter_anthem.go, #6724). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nocounteranthems`.
+	CounterAnthems bool
 	// PriceAttackPings adds the pings AttackPings counts to the price of a
 	// swing that does not kill: wideValue's damage and attackValue's, at
 	// the rate and threat scale of combat damage (attack_ping_price.go,
@@ -2150,6 +2173,13 @@ type Config struct {
 	// mana (land_hold.go, #6902). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-xbeforeland`.
 	LandBeforeX bool
+	// RampFirstEarly casts a mana rock or a ramp spell before a small
+	// creature, or removal aimed only at small creatures, on the bot's
+	// own turns 2 and 3 (ramp_first.go; the owner's decision of
+	// 2026-12-21 on #6655 and #6625, ADR 0126 §2). A real threat is
+	// still answered. On in DefaultConfig; off in BaselineConfig and the
+	// arena's `heuristic-norampfirst`.
+	RampFirstEarly bool
 	// CrackOneShots charges nothing for a permanent whose only use is a
 	// row that sacrifices it (Wayfarer's Bauble, a Clue) when that row
 	// is made in a leftover window, where its mana would otherwise go
@@ -2807,6 +2837,13 @@ type Config struct {
 	// #6791). On in DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-nonextattack`.
 	BlockNextAttack bool
+	// BlockHalvingHits counts the half of the bot's life an attacker's
+	// "deals combat damage to a player, that player loses half their
+	// life" row takes (Purpose.HalvesLife: Shredder, Shadow Master) in
+	// what the combat leaves, and in what a block that stops that
+	// attacker saves (block_halving.go, #6791). On in DefaultConfig; off
+	// in BaselineConfig and the arena's `heuristic-nohalvinghits`.
+	BlockHalvingHits bool
 	// TapKeepsBlockers charges an activation that taps the bot's
 	// creatures what the crack-back costs with them tapped, as an
 	// attacker is charged (tap_keep.go, #6791), and a creature tapped in
@@ -3180,10 +3217,17 @@ func DefaultConfig() Config {
 		MenaceBlocks: true,
 		// #6724: Goreclaw's attack pump counts in the bot's own swing.
 		OwnAttackPumps: true,
+		// #7058: and its activated team pumps its open mana pays for.
+		ActivatedPumpsInKill: true,
+		// #7080: a Class's level is priced by what it adds.
+		PriceClassLevels: true,
 		// #6724: Hellrider's pings count in the bot's own swing.
 		AttackPings: true,
 		// #6610: and Tectonic Giant's 3 to each opponent as it attacks.
 		SelfAttackDamage: true,
+		// #6724: Beastmaster Ascension's anthem counts in the bot's own
+		// swing.
+		CounterAnthems: true,
 		// #6868: and in the price of a swing that does not kill.
 		PriceAttackPings: true,
 		// #6728, #6726: the all-in push.
@@ -3492,6 +3536,8 @@ func DefaultConfig() Config {
 		// #6902: the land drop before an X spell.
 		LandBeforeX:   true,
 		CrackOneShots: true,
+		// #6655, #6625: ramp first on turns 2 and 3.
+		RampFirstEarly: true,
 		// #6666: a one-shot permanent's cast keeps its card.
 		PriceOneShotCasts: true,
 		// #3615: a dead extra land is discarded before a spell.
@@ -3651,6 +3697,8 @@ func DefaultConfig() Config {
 		CrackBackCommanderDamage: true,
 		// #6791: spare tokens chump inside the next attack.
 		BlockNextAttack: true,
+		// #6791: Shredder's halving counts in a block.
+		BlockHalvingHits: true,
 		// #6637: Mother of Runes saves a blocker.
 		GrantCombatSaves: true,
 		// #6791: a tap cost pays for the blockers it taps.
@@ -3876,6 +3924,7 @@ func BaselineConfig() Config {
 	c.BlockCommanderDamage = false
 	c.CrackBackCommanderDamage = false
 	c.BlockNextAttack = false
+	c.BlockHalvingHits = false
 	c.GrantCombatSaves = false
 	c.BlockSavesWalkers = false
 	c.BlockPairLeadsBest = false
@@ -3969,8 +4018,11 @@ func BaselineConfig() Config {
 	c.DeadAnywayAttacks = false
 	c.MenaceBlocks = false
 	c.OwnAttackPumps = false
+	c.ActivatedPumpsInKill = false
+	c.PriceClassLevels = false
 	c.AttackPings = false
 	c.SelfAttackDamage = false
+	c.CounterAnthems = false
 	c.PriceAttackPings = false
 	c.ReadLockedLife = false
 	c.KillTracksNow = false
@@ -4128,6 +4180,7 @@ func BaselineConfig() Config {
 	c.LandBeforeHold = false
 	c.FetchBeforeCasts = false
 	c.LandBeforeX = false
+	c.RampFirstEarly = false
 	c.CrackOneShots = false
 	c.PriceOneShotCasts = false
 	c.ThreatWeightedAttacks = false
@@ -4374,6 +4427,9 @@ type state struct {
 	// ownAttackPumps is Config.OwnAttackPumps for lethalCombatWith
 	// (own_attack_pumps.go, #6724).
 	ownAttackPumps bool
+	// activatedPumpsInKill is Config.ActivatedPumpsInKill
+	// (activated_pumps_kill.go, #7058).
+	activatedPumpsInKill bool
 	// raceNeedsPower is Config.RaceNeedsPower for raceSwing (#7064).
 	raceNeedsPower bool
 	// crackCmdr is Config.CrackBackCommanderDamage for raceAfter (#7055).
@@ -4384,6 +4440,9 @@ type state struct {
 	// selfAttackDamage is Config.SelfAttackDamage for lethalCombatWith
 	// (attack_pings.go, #6610).
 	selfAttackDamage bool
+	// counterAnthems is Config.CounterAnthems for lethalCombatWith
+	// (counter_anthem.go, #6724).
+	counterAnthems bool
 }
 
 func (p *Policy) newState(in aiseat.Input) *state {
@@ -4413,13 +4472,17 @@ func (p *Policy) newState(in aiseat.Input) *state {
 		benefitsNoThreat: p.cfg.BenefitsNoThreat,
 		// #6724 (own_attack_pumps.go).
 		ownAttackPumps: p.cfg.OwnAttackPumps,
-		raceNeedsPower: p.cfg.RaceNeedsPower,
-		crackCmdr:      p.cfg.CrackBackCommanderDamage,
+		// #7058 (activated_pumps_kill.go).
+		activatedPumpsInKill: p.cfg.ActivatedPumpsInKill,
+		raceNeedsPower:       p.cfg.RaceNeedsPower,
+		crackCmdr:            p.cfg.CrackBackCommanderDamage,
 		// #6724 (attack_pings.go).
 		attackPings: p.cfg.AttackPings,
 		// #6610 (attack_pings.go).
 		selfAttackDamage: p.cfg.SelfAttackDamage,
 		passingControl:   p.cfg.PricePassingControl,
+		// #6724 (counter_anthem.go).
+		counterAnthems: p.cfg.CounterAnthems,
 		// #6723 (protection_evasion.go).
 		protectionEvades: p.cfg.ProtectionEvasion,
 	}
@@ -4665,6 +4728,11 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 		d, plan = d2, nil
 	}
 	d, plan = p.atBestPick(st, in.Moves, d, plan)
+	if d2, ok := p.rampFirst(st, in.Moves, d); ok {
+		// The owner's decision of 2026-12-21 (ramp_first.go): a rock or
+		// a ramp spell before a small creature on turns 2 and 3.
+		d, plan = d2, nil
+	}
 	if d2, ok := p.sweepAfterKill(st, in.Moves, d); ok {
 		// #6724 (sweep_after_kill.go): the swing that kills goes first.
 		d, plan = d2, nil

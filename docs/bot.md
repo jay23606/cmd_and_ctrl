@@ -1951,7 +1951,19 @@ draw. A manifest, a manifest dread or a cloak resolves before an
 untargeted "you may turn a face-down creature you control face up"
 (Curator Beastie before Ugin's Mastery): the new face-down creature is
 one more for the "may" to choose. A targeted one chose as it went on the
-stack, and a manifest's reminder text is no turn face up (#7067). The
+stack, and a manifest's reminder text is no turn face up (#7067). A
+permanent card put onto the battlefield, or a token copy of one, resolves
+before what counts its controller's devotion (Metamorphosis Fanatic's
+return before Gray Merchant of Asphodel's drain): devotion counts the
+mana symbols of the permanents there as the drain resolves, and a plain
+token has no mana cost, so it is not moved (#7096). Mimic Vat's optional
+imprint resolves before Patron of the Vein's exile of the same dying card,
+whose counters do not depend on the exile (#7100). A +1/+1 counter put on
+the creature that entered (Llanowar Reborn's graft, The Great Henge)
+resolves before what reads that creature's toughness or power (Pantlaza,
+Sun-Favored's discover X, Trostani), #7101. "You draw a card and lose 1
+life" (Phyrexian Arena) is read as a loss, so a life gain goes first
+(#7102). The
 expert check behind these is
 in bot-testing.md, [Trigger prompts a player
 sees](bot-testing.md#trigger-prompts-a-player-sees-6720-s75).
@@ -2114,6 +2126,21 @@ removal is priced as a removal spell's pick on that creature
 an unearth removes one, an encore one per opponent (one per token copy).
 `BaselineConfig()` turns it off; `heuristic-noenterremoval` seats
 today's heuristic without it.
+
+### A Class's level is worth what it adds (#7080, S75)
+
+`Config.PriceClassLevels` (`class_level.go`). A Class's "{cost}: Level N"
+row declares nothing of its own, and the abilities level N turns on are
+not rows of the permanent until it is reached, so the level-up kept the
+flat `ActivateBase` whatever it bought. The view now stamps the declared
+purposes of the triggers gated at level N on the row (`level_adds`).
+The level-up is priced as an engine's cast is (`firingRowYield`): what
+one firing does, its creature tokens at their declared body, times the
+firings expected over `engineTurns`, a `once_per_turn` row's capped at
+one a turn. It never drops below `ActivateBase`. Gourmand's Talent's
+level 2 declares its Raccoon; the other Classes keep the flat price
+until their gated triggers declare a purpose. `BaselineConfig()` turns
+it off; `heuristic-flatclasslevels` seats today's heuristic without it.
 
 ### A symmetric damage engine is a race (#6793, S75)
 
@@ -2876,7 +2903,16 @@ that takes a creature without it dying in another way declares
 library, and the row of Vraska, Betrayal's Sting's −2, which turns the
 creature into a Treasure (M3 30305 had Sun Titan under it).
 `heuristic-noexiledsacrifice` turns it off; `BaselineConfig` leaves it
-off.
+off. Two strength-suite positions pin it, both mined from a fresh M1
+table run (24 all-heuristic games, seeds 64100–64123, develop
+`2908e671d`; the binary also carried #6724's `DevelopAfterKill`,
+which never acts in a stack response): `sacrifice-exiled-1da23e27-549-s1` (Path to Exile at
+Wurmcoil Engine, Carrion Feeder on offer) and
+`sacrifice-exiled-4349de2a-1480-s3` (Utter End at Syr Konrad, Phyrexian
+Tower the only outlet). Both pass, and both fail with the switch off
+(`TestSacrificeUnderExilePositions`). In those 24 games every one of the
+5 windows with an exile on the stack and the doomed creature offered as
+a sacrifice was sacrificed; round 12 counted 3 of 34.
 
 A steal takes the creature without it dying too. An Aura spell that
 takes control of what it enchants (Mind Control, Control Magic,
@@ -5024,6 +5060,29 @@ view was re-applied additively with the Giant's row and Taunt's
 `TestTauntThenTectonicGiant` fails with the switch off.
 `BaselineConfig()` turns it off; `heuristic-noselfattackdamage` seats
 today's heuristic without it.
+
+### Beastmaster Ascension's anthem in the bot's own swing (#6724, S75)
+
+Beastmaster Ascension puts a quest counter on itself for each creature
+its controller attacks with, and with seven or more its controller's
+creatures get +5/+5. In `judged-1aa7416f-1626-s3` the Ascension had six
+counters and the bot five untapped creatures against a seat on 7 with
+three blockers: the attack makes every attacker at least 6/7 and kills,
+but the bot read its 1/2 Spiders as they stood and cast Austere Command
+on its own board. The trigger now declares
+`{fires: creature_attacks, counter_anthem: {kind: quest, threshold: 7,
+pump: {power: 5, toughness: 5}}}` (ADR 0241's amendment of 2026-12-21),
+and with `Config.CounterAnthems` (on, `counter_anthem.go`)
+`lethalCombatWith` adds the pump to the bot's attackers when the
+source's counters are below the threshold and the creatures it declares
+bring them to it. It is applied before the attack pumps, as its
+controller would order the triggers so Goreclaw reads the bigger power.
+A token put onto the battlefield attacking adds no counter but gets the
+pump; an Ascension already at seven adds nothing, since the view's power
+shows it; and, as with the attack pumps, it counts only while the attack
+is still to come. With the kill seen, `SweepAfterKill` holds the wrath
+and the bot plays its land. `BaselineConfig()` turns it off;
+`heuristic-nocounteranthems` seats today's heuristic without it.
 
 ### Pings toward a kill (#6610, S75)
 
@@ -7423,6 +7482,24 @@ pick in combat with the bot. `BaselineConfig()` turns it off;
 `heuristic-leftoveranswers` seats today's heuristic without it. The
 measurement is in
 [bot-testing.md](bot-testing.md#leftover-mana-and-a-removal-card-6696-s75).
+
+### A hit that halves the bot's life (#6791, S75)
+
+Shredder, Shadow Master's combat damage to a player makes that player
+lose half their life, rounded up. In `judged-3b1af09b-2088-s1` the bot was
+on 14 with a token copy of Shredder attacking it and Omnath, Locus of Rage
+untapped: the hit takes 14 to 9 and then to 4, but the block read only
+the 5 damage, called 9 survivable (above `BlockChumpLife`) and took it.
+Such rows now declare `{fires: combat_damage_to_player, halves_life:
+true}` (ADR 0241's amendment of 2026-12-21), and with
+`Config.BlockHalvingHits` (on, `block_halving.go`) `decideBlock` counts,
+after the combat's damage, each declared attacker that connects with the
+blocks already made halving what is left, rounded up, one after another.
+That loss is what the combat takes for the desperate test and the life
+curve, and a block that stops such an attacker outright saves its
+halving as well as its damage (a blocked trampler still connects, so its
+halving is not saved). Omnath now blocks. `BaselineConfig()` turns it
+off; `heuristic-nohalvinghits` seats today's heuristic without it.
 
 ### A block priced by what its cards are worth (#6611, S75)
 

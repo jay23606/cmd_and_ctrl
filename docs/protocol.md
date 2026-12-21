@@ -4614,6 +4614,7 @@ Every field is omitted when zero.
 | `life_gain_payoff` | on a triggered row: it pays out whenever its controller gains life; the same fields as `landfall_payoff`, per life-gain event, not per point (CR 119.9), and never `life_gain` (#4979) | Heliod, Sun-Crowned |
 | `fires` | on a triggered row: how often it fires, once per event: `your_upkeep`, `opponent_draw` (each card an opponent draws), `combat_damage_to_player` (each player its controller's creatures deal combat damage to), `creature_enters`, `life_gain`, `self_attacks` (each time its source attacks, [#6608](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6608)), `you_attack`, `self_dies` (once, when its source dies, [#6712](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6712): Kokusho, the Evening Star's drain), `creature_attacks` (each creature its controller attacks with, [#6724](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6724): Hellrider) `player_attacks` (once each combat any player attacks with at least `attackers_at_least` creatures, [#6922](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6922): Aurelia, the Law Above) or `your_combat` (once at the beginning of combat on its controller's turn, [#6809](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6809): Hakbal of the Surging Soul's explore). The row's other fields are what one firing does. Not an amount: `Priced` ignores it ([ADR 0241](decisions/0241-how-often-a-trigger-fires.md), #6595) | Thopter Spy Network |
 | `attackers_at_least` | on a `player_attacks` row: how many creatures a player must attack with to fire it (#6922). Not an amount | Aurelia, the Law Above's 3 and 5 |
+| `once_per_turn` | on a row with `fires`: it fires at most once each turn, on the first event (#7080). Not an amount | Gourmand's Talent's level-2 Raccoon ("for the first time each turn") |
 | `entering_counters` | on a `creature_enters` row: the +1/+1 counters it puts on the entering creature (#6595) | Tribute to the World Tree |
 | `draws_at_power` | on a `creature_enters` row: it draws its `draws` for a creature with at least this power and puts its `entering_counters` on any other (#6595) | Tribute to the World Tree |
 | `lose_life_that_much` | on a `life_gain` row: its target opponent loses as much life as its controller gained (#6595) | Sanguine Bond |
@@ -4629,6 +4630,8 @@ Every field is omitted when zero.
 | `damage_to_creature` | damage it deals to one target creature | Glorybringer 4 |
 | `damage_each_opponent` | damage it deals to each opponent | Resolute Survivors 1 |
 | `damage_defender` | on a `creature_attacks` row: the damage one firing deals the player the attacking creature attacks ([#6724](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6724)) | Hellrider 1 |
+| `counter_anthem` | on a `creature_attacks` row: `{kind, threshold, pump}`, each firing puts one `kind` counter on the row's source, and with `threshold` or more on it every creature its controller controls gets `pump` ([#6724](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6724)). Not an amount: `Priced` ignores it | Beastmaster Ascension `{kind: quest, threshold: 7, pump: {power: 5, toughness: 5}}` |
+| `halves_life` | on a `combat_damage_to_player` row: the player its source hits loses half their life, rounded up ([#6791](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6791)). Not an amount: `Priced` ignores it | Shredder, Shadow Master |
 | `life_gain` | life its controller gains | Resolute Survivors 1 |
 | `awaken_land` | on an alternative cost only: the N of "Awaken N—[cost]", the +1/+1 counters it puts on a land its controller controls as that land becomes a 0/0 Elemental creature with haste ([ADR 0135](decisions/0135-alternative-costs-that-tap-discard-awaken-and-emerge.md) §3). The spell's own `purpose` still applies | Ruinous Path 4 |
 | `extra_land_drops` | on the card only: the additional lands its controller may play, on each of their turns for a permanent and this turn for an instant or sorcery ([#2678](https://github.com/krakenhavoc/cmd_and_ctrl/issues/2678)). On a permanent it is the same number as the static the engine runs | Oracle of Mul Daya 1 |
@@ -4901,6 +4904,23 @@ carry it; the attach row names a target and the unattach row names none.
 It is public bot data, like `equip`, and absent on other rows. The client
 carries the optional field without using it. Reconfigure stays distinct
 from equip, including for effects that change equip timing.
+
+## A Class's level row says what the level adds (#7080, 2026-12-21)
+
+Additive, `v` unmoved.
+
+- **`level_adds` on an `activated_abilities[i]` row** that is a Class's
+  "{cost}: Level N" (CR 716.2a): the declared `purpose` of each triggered
+  ability the card gates at exactly level N
+  (`game.ClassLevelPurposesPtr`). Gourmand's Talent's "{2}{G}: Level 2"
+  carries `{fires: "life_gain", once_per_turn: true, tokens: 1,
+  creature_tokens: 1, creature_token_power: 3, creature_token_toughness:
+  3}`. Absent on every other row, and when the level's abilities declare
+  no purpose.
+
+It is bot data: a gated ability is not one of the permanent's rows until
+its level is reached, so this is where a policy reads what the level-up
+buys. The client does not read it. Public with the row.
 
 ## A self-untap row says it is one (#2500, 2026-10-08)
 

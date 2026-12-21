@@ -9055,3 +9055,104 @@ merged that branch; the suite is on develop `7e6c6e377`.
 
 On the same deals develop `4d39eb5f7` won 34 / 64 and
 `feat/bot-r11-removal7-1` alone 35 / 64.
+
+## Beastmaster Ascension's anthem in the swing (#6724, S75)
+
+`judged-1aa7416f-1626-s3`: Beastmaster Ascension on six quest counters,
+five untapped creatures and a seat on 7 with three blockers. Attacking
+with all five makes the seventh counter and every attacker at least 6/7,
+so two unblocked ones kill. The bot read its 1/2 Spiders as they stood
+and cast Austere Command on its own board. With `Config.CounterAnthems`
+(`counter_anthem.go`; the trigger declares `counter_anthem`, ADR 0241's
+amendment of 2026-12-21) the swing counts the +5/+5 the attack switches
+on, `SweepAfterKill` holds the wrath, and the bot plays its land: "the
+swing kills heuristic-pinned2: Austere Command waits for the second main
+phase". The frozen view's Ascension row carries the declaration, as a
+live view does (additive). `TestAscensionSwingsInsteadOfTheWrath` fails
+with the switch off, and `TestCounterAnthemPumpsAtTheThreshold` pins the
+count: only declared attackers add counters, an Ascension already at
+seven adds nothing, and nothing is added once the attack is declared.
+
+The suite goes from 917 of 1039 to 918 on develop `47423f476` (the pin
+458 on both), and from 926 of 1040 to 927 on develop `7e6c6e377` (roll-up
+16; the pin 463 on both), no new miss.
+
+Measured 2026-12-21 UTC on develop `47423f476` plus the change, the dump
+from `work/s82-cards` with its 35 `reversible_card` printings flattened,
+lockstep, rotation, turn budget 60, both seatings of every deal, Wilson
+95% intervals. The head to head is on the two tables that hold
+selesnya-tokens (the Ascension's deck): wide table D and mixed M7.
+
+| run | tables | seeds | games | result | deal pairs (current / other / split) |
+|---|---|---|---:|---|---|
+| head to head, `--baseline heuristic-nocounteranthems` | wide D, mixed M7 | 95000–95011 | 48 | 25 / 23, 52.1% (38.3–65.5), Elo +14 | 1 / 0 / 23 |
+| against the pin, this change | mixed M1–M8 | 95000–95003 | 64 | 39 / 25, 60.9% (48.7–71.9), Elo +77 | 11 / 4 / 17 |
+| against the pin, `heuristic-nocounteranthems` (develop's behaviour), same deals | mixed M1–M8 | 95000–95003 | 64 | 39 / 25, 60.9% (48.7–71.9), Elo +77 | 11 / 4 / 17 |
+
+Against the pin every game has the same winner on the same turn both
+ways: the window is rare. The change is kept for the judged decision it
+fixes, with no regression in games or the suite.
+
+## A hit that halves the bot's life, in a block (#6791, S75)
+
+`judged-3b1af09b-2088-s1`: the bot on 14, a token copy of Shredder, Shadow
+Master (5/5) attacking it, and Omnath, Locus of Rage (5/5) untapped.
+Shredder's hit makes the player it damages lose half their life, rounded
+up, so unblocked it takes 14 to 9 and then to 4. The block read only the
+5 damage, called 9 survivable and took the hit. With
+`Config.BlockHalvingHits` (`block_halving.go`; the row declares
+`halves_life`, ADR 0241's amendment of 2026-12-21) the combat's loss is 10,
+the bot is inside `BlockChumpLife`, and Omnath blocks. The frozen view's
+Shredder rows carry the declaration, as a live view does (additive).
+`TestOmnathBlocksShredder` fails with the switch off, and
+`TestHalvingHitsLossAndSaved` pins the count: the damage first, then each
+connecting halver halves what is left, and a block saves the halving only
+when it stops the halver outright.
+
+The suite goes from 917 of 1039 to 918 on develop `47423f476` (the pin
+458 on both), and from 926 of 1040 to 927 on develop `7e6c6e377` (roll-up
+16; the pin 463 on both), no new miss.
+
+Measured 2026-12-21 UTC on develop `47423f476` plus the change, the dump
+from `work/s82-cards` with its 35 `reversible_card` printings flattened,
+lockstep, rotation, turn budget 60, both seatings of every deal, Wilson
+95% intervals. The head to head is on the two tables that hold
+dimir-ninjas (Shredder's deck): wide table E and mixed M5.
+
+| run | tables | seeds | games | result | deal pairs (current / other / split) |
+|---|---|---|---:|---|---|
+| head to head, `--baseline heuristic-nohalvinghits` | wide E, mixed M5 | 96000–96011 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0 | 0 / 0 / 24 |
+| against the pin, this change | mixed M1–M8 | 95000–95003 | 64 | 39 / 25, 60.9% (48.7–71.9), Elo +77 | 11 / 4 / 17 |
+| against the pin, develop's behaviour, same deals | mixed M1–M8 | 95000–95003 | 64 | 39 / 25, 60.9% (48.7–71.9), Elo +77 | 11 / 4 / 17 |
+
+Against the pin every game has the same winner on the same turn both
+ways: the window is rare. The change is kept for the judged decision it
+fixes, with no regression in games or the suite.
+
+## Ramp first on turns 2 and 3 (#6655, #6625, S75)
+
+The owner's decision of 2026-12-21 (ADR 0126 §2's amendment of that
+date): on the bot's own turns 2 and 3 a mana rock or a ramp spell goes
+before a small creature, or before removal aimed only at small
+creatures, and a real threat is still answered (`ramp_first.go`,
+`Config.RampFirstEarly`, `heuristic-norampfirst` without it).
+
+Measured on develop `47423f476` (the curated runs on `7e6c6e377`),
+2026-12-21 UTC, the mixed tables M1–M8 of #6850 and the curated tables A–C, decks from the `work/s82-cards` dump with its 35
+`reversible_card` printings flattened, lockstep, rotation, both seatings
+of every deal, Wilson 95% intervals, no stalls:
+
+| run | seeds | games | result | deal pairs won both ways |
+|---|---|---:|---|---|
+| head to head against `heuristic-norampfirst` | 96000–96012 | 208 | 109 / 99, 52.4% (45.6–59.1), Elo +17 (−30 to +64) | 5 / 0, 99 split |
+| against the pin, switch on | 96100–96103 | 64 | 36 / 28, 56.2% (44.1–67.7), Elo +44 | 8 / 4, 20 split |
+| against the pin, switch off | 96100–96103 | 64 | 34 / 30, 53.1% (41.1–64.8), Elo +22 | 7 / 5, 20 split |
+| against the pin, switch on, curated A–C (`--seeds 24`) | 96200–96223 | 144 | 87 / 57, 60.4% (52.3–68.0), Elo +73 | 27 / 12, 33 split |
+| against the pin, switch off, curated A–C | 96200–96223 | 144 | 85 / 59, 59.0% (50.9–66.7), Elo +63 | 26 / 13, 33 split |
+| strength suite, on develop `7e6c6e377` | | 1,040 positions | judged 573 / 685 (571 off), no new misses | |
+
+The head to head is noise on its own, but every deal that one policy won
+in both seatings went to ramp first. The two judged windows it was built
+for, `judged-a7a7de1a-261-s1` (Mind Stone over Arc Trail at an X=1
+Goldvein Hydra) and `judged-ad718dd3-369-s2` (Arcane Signet or Nature's
+Lore over Goldvein Hydra for X=1), now pass and left `known-misses.txt`.

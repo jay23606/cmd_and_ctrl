@@ -210,6 +210,10 @@ type PurposeView struct {
 	// PerOpponent: one firing does the row's amounts once for each
 	// opponent of its controller (#6659): Adeline's Human for each.
 	PerOpponent bool `json:"per_opponent,omitempty"`
+	// OncePerTurn: the row fires at most once each turn, on the first
+	// event (#7080): Gourmand's Talent's "for the first time each turn".
+	// Not an amount: Priced ignores it.
+	OncePerTurn bool `json:"once_per_turn,omitempty"`
 	// EnteringCounters is the +1/+1 counters a creature_enters row puts
 	// on the creature that fired it (#6595).
 	EnteringCounters int `json:"entering_counters,omitempty"`
@@ -252,6 +256,15 @@ type PurposeView struct {
 	// deals the player the attacking creature attacks (#6724):
 	// Hellrider's 1.
 	DamageDefender int `json:"damage_defender,omitempty"`
+	// CounterAnthem: on a creature_attacks row, each firing puts one
+	// counter of its kind on the row's source, and with threshold or
+	// more every creature its controller controls gets pump (#6724):
+	// Beastmaster Ascension's {kind: quest, threshold: 7, pump: +5/+5}.
+	CounterAnthem *CounterAnthemView `json:"counter_anthem,omitempty"`
+	// HalvesLife: on a combat_damage_to_player row, the player the
+	// source hits loses half their life, rounded up (#6791): Shredder,
+	// Shadow Master's.
+	HalvesLife bool `json:"halves_life,omitempty"`
 	// LifeGain is the life its controller gains.
 	LifeGain int `json:"life_gain,omitempty"`
 	// AwakenLand is the N of "Awaken N—[cost]": the +1/+1 counters put
@@ -444,7 +457,7 @@ func (p *PurposeView) Priced() bool {
 	// How often a row fires is not what it does, and a card's counter
 	// statics are read by the permanent's cast price alone (#6595).
 	q.Fires, q.DoublesPlusOneCounters, q.CreatureEntryCounters = "", false, 0
-	q.AttackersAtLeast = 0
+	q.AttackersAtLeast, q.OncePerTurn = 0, false
 	// A team counter doubling is read by its own price, which a Config
 	// may leave off (team_counters.go).
 	q.DoublesTeamCounters = false
@@ -483,6 +496,12 @@ func (p *PurposeView) Priced() bool {
 	// And a ping for each attacker, by the swing it adds to (#6724,
 	// attack_pings.go): the card's cast is priced as before.
 	q.DamageDefender = 0
+	// A counter anthem, by the swing it adds to (#6724,
+	// counter_anthem.go): the card's cast is priced as before.
+	q.CounterAnthem = nil
+	// And a hit's halving, by the block it prices (#6791,
+	// block_halving.go): the card's cast is priced as before.
+	q.HalvesLife = false
 	return q != PurposeView{}
 }
 
@@ -607,6 +626,13 @@ type DamageBonusView struct {
 }
 
 // PumpView is game.Pump on the wire: a self pump until end of turn.
+// CounterAnthemView is PurposeView.CounterAnthem (#6724).
+type CounterAnthemView struct {
+	Kind      string   `json:"kind"`
+	Threshold int      `json:"threshold"`
+	Pump      PumpView `json:"pump"`
+}
+
 type PumpView struct {
 	Power     int      `json:"power,omitempty"`
 	Toughness int      `json:"toughness,omitempty"`
@@ -831,6 +857,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		DamageToCreature:            p.DamageToCreature,
 		DamageEachOpponent:          p.DamageEachOpponent,
 		DamageDefender:              p.DamageDefender,
+		HalvesLife:                  p.HalvesLife,
 		LoseLifeEachOpponentX:       p.LoseLifeEachOpponentX,
 		DevotionDrain:               p.DevotionDrain,
 		OpponentsCantBlock:          p.OpponentsCantBlock,
@@ -865,6 +892,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		Fires:                       string(p.Fires),
 		AttackersAtLeast:            p.AttackersAtLeast,
 		PerOpponent:                 p.PerOpponent,
+		OncePerTurn:                 p.OncePerTurn,
 		EnteringCounters:            p.EnteringCounters,
 		DrawsAtPower:                p.DrawsAtPower,
 		LoseLifeThatMuch:            p.LoseLifeThatMuch,
@@ -882,6 +910,9 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 	if pm := p.Pump; pm != nil {
 		v.Pump = &PumpView{Power: pm.Power, Toughness: pm.Toughness, Keywords: append([]string(nil), pm.Keywords...), CantBeBlocked: pm.CantBeBlocked}
 		v.Pump.CantBlock = pm.CantBlock // #4977
+	}
+	if ca := p.CounterAnthem; ca != nil {
+		v.CounterAnthem = &CounterAnthemView{Kind: ca.Kind, Threshold: ca.Threshold, Pump: PumpView{Power: ca.Pump.Power, Toughness: ca.Pump.Toughness, Keywords: append([]string(nil), ca.Pump.Keywords...)}}
 	}
 	if db := p.DamageBonus; db != nil {
 		v.DamageBonus = &DamageBonusView{Plus: db.Plus, Times: db.Times, Colors: db.Colors}

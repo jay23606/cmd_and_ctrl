@@ -422,6 +422,9 @@ func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
 		if p.PerOpponent {
 			fail("sets PerOpponent without Fires — it says one firing repeats for each opponent (#6659)")
 		}
+		if p.OncePerTurn {
+			fail("sets OncePerTurn without Fires — it caps how often the row fires (#7080)")
+		}
 		if p.AttackersAtLeast != 0 {
 			fail("sets AttackersAtLeast without Fires player_attacks (#6922)")
 		}
@@ -430,6 +433,12 @@ func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
 		}
 		if p.DamageDefender != 0 {
 			fail("sets DamageDefender without Fires — it is what one firing of a creature_attacks row deals (#6724)")
+		}
+		if p.CounterAnthem != nil {
+			fail("sets CounterAnthem without Fires — it is what one firing of a creature_attacks row builds toward (#6724)")
+		}
+		if p.HalvesLife {
+			fail("sets HalvesLife without Fires — it is what one firing of a combat_damage_to_player row does (#6791)")
 		}
 		return
 	}
@@ -457,11 +466,22 @@ func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
 	if p.DamageDefender != 0 && p.Fires != game.FiresCreatureAttacks {
 		fail("sets DamageDefender on a row that does not fire on each creature its controller attacks with (#6724)")
 	}
+	if ca := p.CounterAnthem; ca != nil {
+		if p.Fires != game.FiresCreatureAttacks {
+			fail("sets CounterAnthem on a row that does not fire on each creature its controller attacks with (#6724)")
+		}
+		if ca.Kind == "" || ca.Threshold < 1 || ca.Pump.Power < 0 || ca.Pump.Toughness < 0 || (ca.Pump.Power == 0 && ca.Pump.Toughness == 0 && len(ca.Pump.Keywords) == 0) {
+			fail("sets CounterAnthem without a counter kind, a threshold of at least 1 and a pump that only adds (#6724)")
+		}
+	}
+	if p.HalvesLife && p.Fires != game.FiresCombatDamageToPlayer {
+		fail("sets HalvesLife on a row that does not fire on its source dealing combat damage to a player (#6791)")
+	}
 	if (p.AttackersAtLeast > 0) != (p.Fires == game.FiresPlayerAttacks) {
 		fail("sets AttackersAtLeast without Fires player_attacks, or player_attacks without AttackersAtLeast — the row fires on an attack of that many creatures (#6922)")
 	}
 	once := p
-	once.Fires, once.Answers, once.PerOpponent, once.AttackersAtLeast = "", 0, false, 0
+	once.Fires, once.Answers, once.PerOpponent, once.AttackersAtLeast, once.OncePerTurn = "", 0, false, 0, false
 	once.EnteringCounters, once.DrawsAtPower, once.LoseLifeThatMuch, once.DrawerLosesLife = 0, 0, false, 0
 	if once.IsZero() && p.EnteringCounters == 0 && !p.LoseLifeThatMuch && p.DrawerLosesLife == 0 {
 		fail("sets Fires on a row that declares nothing one firing does (#6595)")
