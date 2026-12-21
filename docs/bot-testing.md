@@ -6957,6 +6957,7 @@ games; it ships for the decision it corrects.
   - `AISEAT_SOAK_GAMES=N` — independent of the master gate; runs `TestRandomBotSoak` for N games. `AISEAT_SOAK_POLICY=random|heuristic|mixed` picks what fills the seats (default `random`), and `AISEAT_SOAK_SEED=<uint64>` pins the base seed (default: the clock). Game *i* uses `base+i`, and the run logs the base seed and the replay command before the first game, so a green artifact still says which hundred tables were played. A stall prints its own seed too. The nightly `bot-soak-4p` job sets `AISEAT_SOAK_GAMES=100` — S31 exit criterion 4 (#685) — with `AISEAT_SOAK_SEED` derived from the UTC date times 1000, so consecutive nights fuzz disjoint tables rather than overlapping in 99 of 100 games; `bot-soak-2p` plays 100 two-seat games from that seed plus 500. Both take their seeds and the commit they test from the `bot-soak-seed` job.
   - `CMDCTRL_PRINTED_CACHE_CHECKS=0` — set it when **profiling or benchmarking** a test binary (the 3-game soak at `AISEAT_SOAK_SEED=20260923000`, `GOMAXPROCS=2` is the usual recipe). In every test binary each hit of `game`'s printed-characteristic cache is rebuilt and compared ([#1498](https://github.com/krakenhavoc/cmd_and_ctrl/issues/1498), `game/printed_cache.go`), which is the whole suite doubling as the cache's invalidation test — and exactly the cost the cache saves, so a profile taken with the check on shows it (`checkPrintedEntry`). It cannot turn the check on in production.
   - `AISEAT_PERF=1` — `TestPerMoveCost` (`aiseat/permove_cost_test.go`, #3615): seed 7354, `TestAFreeTableSpendsNothing`'s, played lockstep to turn 20, logging ns, allocs and bytes per applied move. It is the number to read when the whole-game tests creep toward their timeouts: one fixed game, so two builds are measured on the same moves. `AISEAT_PERF_SEEDS=a,b,…` plays other seeds, `AISEAT_PERF_MOVES=<path>` writes each seed's move log to `<path>.<seed>`, and `AISEAT_PERF_FIXED_IDS=1` draws every UUID from a seeded stream, so with `AISEAT_DECISION_LOG_MODE=all` two builds' decision logs carry the same views and compare byte for byte (timestamps aside). That comparison is how a performance change shows it changed no decision. Add `-cpuprofile` / `-memprofile` for profiles. On 2026-12-13 develop measured 4.4 ms, 11.2k allocs and 4.3 MB per move on an idle 4-core box; the profile was half projections of the game (`protocol.ViewOfGame`), which `ws.Room` now builds once per game write and shares between the commit's broadcast and the next seat's `ViewFor`.
+  - `BOTARENA_PERF=1` with `CMDCTRL_SCRYFALL_DUMP` — `TestPerfBigBoardTable` (`botarena/perf_table_internal_test.go`, #3615 perf3): the big-board table a human or MCP seat sits at. Four heuristic seats play the token, aristocrats, wide and blc precon tables lockstep (seeds 47000–47002 by default, 30 turns); the fourth chair stands in for the human. It reports, per table and in total, the wall time of a bot decision window, the policy's `Decide` alone, a full room view and a legal-move enumeration (both timed at every eighth commit on boards of 40 or more permanents), and the human seat's wait: the bots' wall time between two of its decisions. `BOTARENA_PERF_SEEDS`, `BOTARENA_PERF_TURNS`, `BOTARENA_PERF_TABLES` and `BOTARENA_PERF_MOVES=<path>` tune it. With `BOTARENA_PERF_FIXED_IDS=1` each sample also logs a digest of the full view and of the enumerated moves, so two builds' logs match only if every move and every sampled view did. `BenchmarkPerf3BigBoardCommit` is one commit on a 150-permanent board: the view and the four seats' asks.
   - `AISEAT_DEBUG=1` — per-move log in the runner tests.
   - `AISEAT_LIVE_MODEL_TESTS=1` — **the only test in the tree that talks to a model over a network** (`aiseat/model/improvise_live_test.go`, #686): it sends one real improvisation call and checks the bundle against the rail the runner would put it through. Needs a transport too (`CMDCTRL_ANTHROPIC_API_KEY`, or `CMDCTRL_OPENAI_ENDPOINT` plus `CMDCTRL_BOT_MODEL`) and skips without one. **No workflow sets it and none should**: CI has no key, and a test whose result depends on a model's judgement is not a gate. Everything else in that package runs against `model.FakeClient`.
   - `AISEAT_DECISION_LOG=<dir>` — writes a per-game decision log for every game played through `playGame`/`playGameIn` (the same writer the server uses, `aiseat/decisionlog`). Unset (the default, and CI) costs nothing: the runner builds no event without an observer. `AISEAT_DECISION_LOG_MODE` takes the same three values as the server variable. This is how the position corpus gets harvested, and what `TestDecisionLogReplaysOffline` uses to prove a recorded window re-decides identically offline. **Mind the disk**: a four-seat game writes a few thousand windows and a four-player board view is ~50 KiB, so one game is 100–250 MiB. `escalated` only saves anything for policies that run Layer A (the `heuristic` TIER, `rules.NewFilter(heuristic.New(), …)`); the bare `heuristic.New()` the whole-game tests seat reports every window as Layer B and keeps them all in full.
@@ -8605,4 +8606,34 @@ tables are #3615 round 12's M1–M8.
 The games cannot tell the change from noise; it is kept for the clearly
 wrong prices it removes (`TestMonstrosityXPricedByItsX`,
 `TestMonstrosityXIsNotASink`, `TestOnyxEdictsThreeBigCreatures`).
+
+## Waiting for the main phase past untargeted triggers (#6719, S75)
+
+`judged-aa4f5409-1047-s2` (round 11, lost games on the wide tables): in its
+own draw step, with two opponents' "draw an additional card" triggers on
+the stack (Dictate of Kruphix and Kami of the Crescent Moon), the bot cast
+Assassin's Trophy at Kaito. The judge kept the removal and the mana for the
+main phase. WaitForMain held an instant only with an empty stack, so the
+triggers opened the window. `Config.WaitPastTriggers` (`waitmain.go`)
+holds the same casts and activations when every item on the stack is a
+triggered ability that targets nothing. `judged-a8d07aa9-807-s2` (#6700,
+Bite Down in the draw step under a Smothering Tithe trigger) passes with it
+too. Off in `heuristic-answerstriggers`.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, Wilson 95% intervals, no stalls,
+develop `eb070c56f` plus this change, 2026-12-21 UTC. The mixed tables are
+#3615 round 12's M1–M8 as explicit `--tables` lineups.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-answerstriggers`, mixed M1–M8 | 84000–84007 | 128 | 66 / 62, 51.6% (43.0–60.0), Elo +11 | 4 current, 2 baseline, 58 split |
+| `boteval strength` against the pin, mixed M1–M8 | 84000–84007 | 128 | 66 / 62, 51.6% (43.0–60.0), Elo +11 | 15 current, 13 pinned, 36 split |
+| the same, develop alone | 84000–84007 | 128 | 66 / 62, 51.6% (43.0–60.0), Elo +11 | 15 current, 13 pinned, 36 split |
+| strength suite | | 1038 positions | 910 against develop's 908, no new miss (pin 457) | |
+
+Against the pin, 12 of 128 games played differently and 4 changed winner,
+2 each way (to the bot: M4 seed 84000 and M7 seed 84003, both second
+seatings; to the pin: both seatings of M4 seed 84005). The games cannot
+tell; the change is kept for the two judged decisions it fixes.
 
