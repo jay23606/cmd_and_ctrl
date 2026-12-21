@@ -1568,7 +1568,10 @@ type Config struct {
 	// turn", and a bot that always says yes never ends the turn: CR
 	// 732.2a leaves stopping an optional loop to its controller, and the
 	// engine's breaker never sees it (every yes is a decision and every
-	// token a new source). On in DefaultConfig; off in BaselineConfig.
+	// token a new source). It also declines a "you may pay" of the
+	// bot's own trigger once the stack holds optionalStackCap objects
+	// (#7049: Ulalek, Fused Atrocity's copies double the stack with
+	// each payment). On in DefaultConfig; off in BaselineConfig.
 	StopOptionalLoops bool
 	// DrainOthersOnly reads a death_payoff row declared
 	// death_payoff_others_only ("whenever another creature dies": Syr
@@ -1787,6 +1790,28 @@ type Config struct {
 	// keeps the flat activation price. On in DefaultConfig; off in
 	// BaselineConfig.
 	PriceAdapt bool
+	// PriceMonstrosityX prices a "Monstrosity X." row of the bot's own
+	// creature by the X counters the move announces, as a declared
+	// Monstrosity N is priced (source_counter.go, #7010): Hydra
+	// Broodmaster's {X}{X}{G}. Off, the arena's `heuristic-flatprecons3`,
+	// the row keeps the flat activation price. On in DefaultConfig; off
+	// in BaselineConfig.
+	PriceMonstrosityX bool
+	// PriceEdictRows prices an activated row of the bot's own whose
+	// effect is "Each opponent sacrifices a creature", read off its label,
+	// by what each opponent loses (edict_row.go,
+	// #3615): Professor Onyx's −3. Off, the arena's
+	// `heuristic-flatprecons3`, the row keeps the flat activation price.
+	// On in DefaultConfig; off in BaselineConfig.
+	PriceEdictRows bool
+	// OneShotCountersNotSinks keeps a monstrosity or adapt row from being
+	// taken last, after every cast, as SinkManaLast takes a mana sink
+	// (mana_sink.go, oneShotCounters): it puts its counters once, so it
+	// competes with the turn's casts on its price. It still waits for the
+	// main phase and for the stack as a sink does.
+	// Off, the arena's `heuristic-flatprecons3`, it is a sink as before.
+	// On in DefaultConfig; off in BaselineConfig.
+	OneShotCountersNotSinks bool
 	// PriceStackRemoval extends PriceStackDoom to undeclared removal: a
 	// pending instant or sorcery that declares it removes
 	// (AnswerRemove) and declares nothing else for its pick takes that
@@ -3153,6 +3178,12 @@ func DefaultConfig() Config {
 		SweepPassingControl: true,
 		// #6665: adapt by its counters.
 		PriceAdapt: true,
+		// #7010: Monstrosity X by its announced X.
+		PriceMonstrosityX: true,
+		// #3615: an edict row by what the opponents sacrifice.
+		PriceEdictRows: true,
+		// #3615: monstrosity and adapt are not repeatable sinks.
+		OneShotCountersNotSinks: true,
 		// #6750: an activation is not stacked on one that already takes
 		// its pick.
 		AbilitiesOnStack: true,
@@ -3823,6 +3854,9 @@ func BaselineConfig() Config {
 	c.PricePassingControl = false
 	c.SweepPassingControl = false
 	c.PriceAdapt = false
+	c.PriceMonstrosityX = false
+	c.PriceEdictRows = false
+	c.OneShotCountersNotSinks = false
 	c.PriceStackRemoval = false
 	c.AbilitiesOnStack = false
 	c.PriceUntapPicks = false
@@ -4523,7 +4557,7 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 			}
 			continue
 		}
-		if !isSink && (best < 0 || v > bestVal) {
+		if (!isSink || p.oneShotCounters(st, moves[i])) && (best < 0 || v > bestVal) {
 			best, bestVal, bestReason = i, v, reason
 		}
 		if isSink && st.beforeMyMain {
@@ -4611,7 +4645,9 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 			bar = p.cfg.LeftoverThreshold
 			reason += ", spare mana for a save"
 		}
-		if isSink {
+		// #3615: monstrosity and adapt wait as sinks do, but are not
+		// taken last (mana_sink.go, oneShotCounters).
+		if isSink && !p.oneShotCounters(st, moves[i]) {
 			if anySink < 0 || v > anySinkVal {
 				anySink, anySinkVal, anySinkReason = i, v, reason
 			}
