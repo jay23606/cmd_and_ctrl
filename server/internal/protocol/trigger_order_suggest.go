@@ -51,7 +51,16 @@ import (
 //     and may then return it (#6962);
 //   - a pump until end of turn ("it gets +2/+2", Trail of Mystery)
 //     before what reads power, and a fight reads power (Temur War
-//     Shaman: the face-up creature fights with the +2/+2) (#6963);
+//     Shaman: the face-up creature fights with the +2/+2) (#6963).
+//     Neither power rule fires when the counter or pump lands only on
+//     its own source and the reader reads only its own source's power,
+//     from another source (#7045);
+//   - counters or a pump before a pump of "each creature you control
+//     with power 4 or greater" (Goreclaw, Terror of Qal Sisma), whose
+//     set is fixed as it resolves (#7044);
+//   - a land put onto the battlefield (Lumra's returned lands, Solemn
+//     Simulacrum's basic) before what counts the lands its controller
+//     controls (Avenger of Zendikar's Plants) (#7044);
 //   - a mill or a sacrifice before what counts the cards or card types
 //     in a graveyard, and an optional exile of a dying card (Mimic Vat)
 //     before that card's own "put it on the bottom of its owner's
@@ -116,7 +125,9 @@ type TriggerTraits struct {
 	// CountsGraveyard is a trigger whose result reads how many cards, or
 	// card types, are in a graveyard (#6964): Altar of the Goyf's "card
 	// types among cards in all graveyards", Cemetery Tampering's "twenty
-	// or more cards in your graveyard".
+	// or more cards in your graveyard", and Winter, Cynical
+	// Opportunist's pick of cards "from your graveyard with four or more
+	// card types among them" (#7043).
 	CountsGraveyard bool
 	// TakesDyingCard is an optional take of the card that died (#6964):
 	// Mimic Vat's "you may exile that card. If you do, …".
@@ -131,6 +142,30 @@ type TriggerTraits struct {
 	// counts the {E} it has just given.
 	MakesEnergy bool
 	ReadsEnergy bool
+	// ReadsPowerAtLeast is a pump of "each creature you control with
+	// power N or greater" (#7044, Goreclaw, Terror of Qal Sisma): a
+	// counter or a pump first can bring another creature into it. It is
+	// kept apart from ReadsPower so Goreclaw's own +1/+1 still goes
+	// before a fight.
+	ReadsPowerAtLeast bool
+	// PutsLands is a trigger that puts land cards onto the battlefield
+	// (Lumra, Solemn Simulacrum), and CountsLands one whose result
+	// counts the lands its controller controls (Avenger of Zendikar),
+	// #7044.
+	PutsLands   bool
+	CountsLands bool
+	// Source is the trigger's source object (the view's
+	// source_card_id). BoostsSelf is a trigger whose every +1/+1 counter
+	// and pump lands on its source ("put a +1/+1 counter on this
+	// creature", Marauding Raptor's "this creature gets +2/+0"), and
+	// ReadsOwnPower one whose only read of a power its controller's
+	// creatures have is its source's ("this creature deals damage equal
+	// to its power", "it fights target creature you don't control").
+	// A counter or a pump on one source then misses a power read on
+	// another, and the power rules leave the pair alone (#7045).
+	Source        string
+	BoostsSelf    bool
+	ReadsOwnPower bool
 	// Surveils is a surveil's N, MillsSelf a trigger's "mill N cards"
 	// of its controller's own library, and GraveyardAtLeast a check of
 	// "N or more cards in your graveyard" (#6964: Aminatou's surveil 2
@@ -290,7 +325,11 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 		t.FeedsGraveyard = true
 	}
 	if has("cards in your graveyard") || has("cards in all graveyards") || has("cards in graveyards") ||
-		has("card types among cards in") || has("for each", "card in your graveyard") {
+		has("card types among cards in") || has("for each", "card in your graveyard") ||
+		// #7043: Winter, Cynical Opportunist picks "any number of cards
+		// from your graveyard with four or more card types among them"
+		// as it resolves; a mill first only widens its choice.
+		has("from your graveyard", "card types among them") {
 		t.CountsGraveyard = true
 	}
 	// The Vat's stack label reads "exile that card; if you do, …".
@@ -301,12 +340,111 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 		t.MovesDyingCard = true
 	}
 	t.MakesEnergy, t.ReadsEnergy = energyUse(text)
+	t.Source = item.SourceCardID
+	t.BoostsSelf, t.ReadsOwnPower = ownPowerSites(item, pu)
+	if has("you control with power") && (has("gets +") || has("get +")) {
+		t.ReadsPowerAtLeast = true
+	}
+	if has("land card") && (has("onto the battlefield") || has("to the battlefield")) {
+		t.PutsLands = true
+	}
+	if has("for each land you control") || has("number of lands you control") {
+		t.CountsLands = true
+	}
 	t.Surveils = numberAfter(text, "surveil ")
 	if !has("target player mills") && !has("each opponent mills") && !has("target opponent mills") {
 		t.MillsSelf = numberAfter(text, "mill ")
 	}
 	t.GraveyardAtLeast = numberBefore(text, " or more cards in your graveyard")
 	return t
+}
+
+// boostMissesPowerRead is whether a's counters or pump land only on its
+// own source and b reads only its own source's power, and the two
+// sources differ (#7045: Valgavoth's counter and Gleeful Arsonist's
+// damage; Marauding Raptor's +2/+0 and Apex Altisaur's fight of a
+// creature its controller doesn't control). Either order then does the
+// same. Without both sources named it is not known to miss.
+func boostMissesPowerRead(a, b TriggerTraits) bool {
+	return a.BoostsSelf && b.ReadsOwnPower && a.Source != "" && b.Source != "" && a.Source != b.Source
+}
+
+// ownPowerSites reads, from the printed clause (or the label's effect
+// when the view carries no clause), whether every counter and pump the
+// trigger makes lands on its own source, and whether the only power of
+// its controller's creatures it reads is its source's (#7045). It
+// answers false whenever it cannot tell, so the power rules keep
+// firing: "it" is the source only when the trigger condition names the
+// source and nothing else ("Whenever this creature attacks, it gets
+// +X/+0"); after "Whenever a nontoken creature you control enters" it
+// is the creature that entered (The Great Henge), which may be the one
+// whose power the other trigger reads.
+func ownPowerSites(item *StackItemView, pu *PurposeView) (boostsSelf, readsOwn bool) {
+	name := item.Label
+	if i := strings.Index(name, " — "); i >= 0 {
+		name = name[:i]
+	} else {
+		name = ""
+	}
+	printed := withoutQuotedAbilities(item.AbilityText)
+	effect := triggerEffectText(printed)
+	cond := ""
+	if printed == "" {
+		if i := strings.Index(item.Label, " — "); i >= 0 {
+			effect = item.Label[i+len(" — "):]
+		}
+	} else if len(effect) < len(printed) {
+		cond = printed[:len(printed)-len(effect)]
+	}
+	effect, cond, name = strings.ToLower(effect), strings.ToLower(cond), strings.ToLower(name)
+	selves := []string{"this creature"}
+	if name != "" {
+		selves = append(selves, name)
+		if i := strings.Index(name, ","); i > 0 {
+			selves = append(selves, name[:i])
+		}
+	}
+	condSelf := false
+	for _, s := range selves {
+		if strings.Contains(cond, s) {
+			condSelf = true
+		}
+	}
+	for _, other := range []string{"another", "a creature", "a nontoken", "a permanent", "target", "that creature",
+		"enchanted", "equipped", "one or more", "your commander", "a token", "an ", "a ", "creatures"} {
+		if strings.Contains(strings.TrimPrefix(strings.TrimPrefix(cond, "whenever "), "when "), other) {
+			condSelf = false
+		}
+	}
+	subjects := selves
+	if condSelf {
+		subjects = append(append([]string{}, selves...), "it")
+	}
+
+	counters := strings.Count(effect, "+1/+1 counter") - strings.Count(effect, "with a +1/+1 counter")
+	pumps := strings.Count(effect, "gets +") + strings.Count(effect, "get +")
+	own := 0
+	for _, s := range subjects {
+		own += strings.Count(effect, "+1/+1 counter on "+s) + strings.Count(effect, "+1/+1 counters on "+s) +
+			strings.Count(effect, s+" gets +")
+	}
+	if counters+pumps > 0 {
+		boostsSelf = own >= counters+pumps
+	} else if pu != nil {
+		boostsSelf = pu.SourceCounters > 0 && pu.EnteringCounters == 0
+	}
+
+	rest, reads := effect, 0
+	for _, s := range subjects {
+		for _, p := range []string{s + " deals damage equal to its power", s + " fights target creature you don't control",
+			s + " fights up to one target creature you don't control"} {
+			reads += strings.Count(rest, p)
+			rest = strings.ReplaceAll(rest, p, "")
+		}
+	}
+	readsOwn = reads > 0 && !strings.Contains(rest, "fight") && !strings.Contains(rest, "power") &&
+		!strings.Contains(rest, "toughness")
+	return boostsSelf, readsOwn
 }
 
 // smallNumbers spells the counts card text prints as words.
@@ -500,6 +638,13 @@ var triggerOrderRules = []triggerOrderRule{
 		return b2f((a.MakesTokens || a.MakesCreatures) && b.CountsBoard)
 	}},
 	{"counters before what reads power", func(a, b TriggerTraits, _ int) float64 {
+		if boostMissesPowerRead(a, b) {
+			return 0
+		}
+		if b.ReadsPowerAtLeast {
+			// #7044: Kalonian Hydra's counters before Goreclaw.
+			return b2f(a.MakesCounters)
+		}
 		return b2f(a.MakesCounters && b.ReadsPower)
 	}},
 	{"counters before what reads them", func(a, b TriggerTraits, _ int) float64 {
@@ -532,12 +677,26 @@ var triggerOrderRules = []triggerOrderRule{
 	{"pumps before what reads power", func(a, b TriggerTraits, _ int) float64 {
 		// #6963: Trail of Mystery's +2/+2 before Temur War Shaman's
 		// fight. A pump that also reads power keeps its place.
+		if boostMissesPowerRead(a, b) {
+			return 0
+		}
+		if b.ReadsPowerAtLeast {
+			// #7044: a +2/+2 can bring a creature into Goreclaw's
+			// "power 4 or greater"; two such pumps cancel.
+			return b2f(a.Pumps && !a.ReadsPower && !a.ReadsPowerAtLeast)
+		}
 		return b2f(a.Pumps && !a.ReadsPower && b.ReadsPower)
 	}},
 	{"untap before a land returns to hand", func(a, b TriggerTraits, _ int) float64 {
 		// #6962: Amulet of Vigor's untap before Simic Growth Chamber's
 		// return, so the untapped land can be tapped for mana first.
 		return b2f(a.Untaps && !a.ReturnsLand && b.ReturnsLand)
+	}},
+	{"lands before what counts them", func(a, b TriggerTraits, _ int) float64 {
+		// #7044: Lumra's returned lands before Avenger of Zendikar's
+		// "Plant for each land you control"; a land put onto the
+		// battlefield only adds to the count.
+		return b2f(a.PutsLands && !a.CountsLands && b.CountsLands)
 	}},
 	{"graveyard feeders before what counts the graveyard", func(a, b TriggerTraits, _ int) float64 {
 		// #6964: a mill or a sacrifice only adds to a graveyard, so

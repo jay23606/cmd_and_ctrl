@@ -64,7 +64,9 @@ type PurposeView struct {
 	// the non-Human creatures its controller controls) or
 	// "greatest_power" (the greatest power among its controller's
 	// creatures, #6790) or "sacrificed_power" (the power of the creature
-	// an activated row's cost sacrifices: Greater Good, #6790). Draws is
+	// an activated row's cost sacrifices: Greater Good, #6790) or
+	// "creatures_with_plus_one_counter" (the creatures its controller
+	// controls with a +1/+1 counter: Armorcraft Judge, #6655). Draws is
 	// then zero.
 	DrawsCounted string `json:"draws_counted,omitempty"`
 	// EachPlayerDrawsX: each player, its controller among them, draws the
@@ -191,7 +193,7 @@ type PurposeView struct {
 	// "opponent_draw", "combat_damage_to_player", "creature_enters",
 	// "life_gain", "self_attacks" (#6608), "you_attack" (#6659),
 	// "self_dies" (#6712), "creature_attacks" (#6724), "saddled_attacks"
-	// (#6851) or "player_attacks" (#6922), once per event. The row's other amounts are what one
+	// (#6851), "player_attacks" (#6922) or "your_combat" (#6809), once per event. The row's other amounts are what one
 	// firing does. Not an amount: Priced ignores it.
 	Fires string `json:"fires,omitempty"`
 	// AttackersAtLeast: a "player_attacks" row fires when any player
@@ -219,7 +221,8 @@ type PurposeView struct {
 	DoublesPlusOneCounters bool `json:"doubles_plus_one_counters,omitempty"`
 	// CreatureEntryCounters: on a card, the +1/+1 counters each nontoken
 	// creature its controller casts can enter with because of it
-	// (#6595): Rhythm of the Wild's riot 1.
+	// (#6595): Rhythm of the Wild's riot 1, Grumgully, the Generous's
+	// counter (#6655).
 	CreatureEntryCounters int `json:"creature_entry_counters,omitempty"`
 	// Pump is what the row gives its own source until end of turn
 	// (ADR 0130's amendment of 2026-10-07).
@@ -310,6 +313,10 @@ type PurposeView struct {
 	// creature its controller controls to base power and toughness X/X
 	// until end of turn, X the activation's X (#6693): Mirror Entity.
 	TeamBaseX bool `json:"team_base_x,omitempty"`
+	// TeamBaseXHand: that X is the cards in its controller's hand as
+	// it resolves, not an announced X (#6665): Jolrael, Mwonvuli
+	// Recluse.
+	TeamBaseXHand bool `json:"team_base_x_hand,omitempty"`
 	// TeamPump is what an activated row of the controller's own gives
 	// each creature its controller controls until end of turn, with no
 	// target (#4320): Purphoros, God of the Forge's {2}{R} row
@@ -444,7 +451,7 @@ func (p *PurposeView) Priced() bool {
 	// And the opponents' discards (opponent_discard.go, #6665).
 	q.EachOpponentDiscards = 0
 	// So is a team's X/X (team_base_x.go).
-	q.TeamBaseX = false
+	q.TeamBaseX, q.TeamBaseXHand = false, false
 	// Whose creatures a death payoff sees widens DeathPayoff.
 	q.DeathPayoffAnyCreature, q.DeathPayoffOthersOnly = false, false
 	// A creature token's size qualifies CreatureTokens (#6851).
@@ -830,6 +837,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		ReturnsSource:               p.ReturnsSource,
 		EachOpponentDiscards:        p.EachOpponentDiscards,
 		TeamBaseX:                   p.TeamBaseX,
+		TeamBaseXHand:               p.TeamBaseXHand,
 		Scry:                        p.Scry,
 		Learn:                       p.Learn,
 		Discover:                    p.Discover,

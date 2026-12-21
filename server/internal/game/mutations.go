@@ -8497,12 +8497,24 @@ func (g *Game) CounterAbility(abilityID uuid.UUID) error {
 // and refreshes the SplitSecondActive cache. Called after every
 // stack mutation. Caller must hold g.mu.
 func (g *Game) recomputeSplitSecondLocked() {
+	// The spell's own split second first: it needs no board read.
 	for _, item := range g.StackMeta {
-		// The spell's own split second, or one a battlefield static
-		// grants it right now (Samut; split_second.go).
-		if item != nil && (item.SplitSecond || g.spellGrantedSplitSecondLocked(item)) {
+		if item != nil && item.SplitSecond {
 			g.SplitSecondActive = true
 			return
+		}
+	}
+	// Then one a battlefield static grants a spell right now (Samut;
+	// split_second.go). The sources and the stack's cards are read once
+	// for the whole stack, not once per item (#7021).
+	if sources := g.splitSecondGrantSourcesLocked(); len(sources) > 0 && g.Stack != nil {
+		for i := range g.Stack.Cards {
+			spell := &g.Stack.Cards[i]
+			item := g.StackMeta[spell.InstanceID]
+			if item != nil && item.Kind == StackItemSpell && sources.grant(item, *spell) {
+				g.SplitSecondActive = true
+				return
+			}
 		}
 	}
 	for _, item := range g.PendingTriggers {
@@ -10720,11 +10732,17 @@ func ManaAbilityAddsNoMana(g *Game, playerID, cardID uuid.UUID, ab ManaAbilitySh
 	if g == nil {
 		return false
 	}
+	return manaAbilityAddsNoManaFrom(g, playerID, ab, newManaSlotsReader(g, playerID, cardID, ab))
+}
+
+// manaAbilityAddsNoManaFrom is ManaAbilityAddsNoMana's body with the
+// slots read through `read` (ManaAbilityIdentity).
+func manaAbilityAddsNoManaFrom(g *Game, playerID uuid.UUID, ab ManaAbilityShape, read manaSlotsReader) bool {
 	computed := ab.ProducedFunc != nil || ab.ProducedForPaid != nil || ab.DerivedMatch != nil
 	if !ab.NarrowToCommanderIdentity && !computed {
 		return false
 	}
-	slots, err := manaAbilitySlotsLocked(g, playerID, cardID, &ab, g.maxManaPaymentLocked(playerID, cardID, &ab))
+	slots, err := read()
 	if err != nil {
 		// A broken declaration is not this rule's business.
 		return false

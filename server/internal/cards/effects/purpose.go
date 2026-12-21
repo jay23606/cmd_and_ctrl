@@ -71,14 +71,16 @@ import (
 //     of the controller's own or a self_dies trigger, beside a printed
 //     Tokens, or without the token's size (#6917);
 //   - TeamCounters below zero or anywhere but an activated row of the
-//     controller's own or a DeathPayoff trigger (#6665, #6899), and
+//     controller's own, a DeathPayoff trigger or a your_combat trigger
+//     (#6665, #6899, #6809), and
 //     TeamSubtype without TeamCounters (#6899);
 //   - LandsFromGraveyard anywhere but an activated row of the
 //     controller's own (#6809);
 //   - EachOpponentDiscards below zero or anywhere but an activated row
 //     of the controller's own (#6665);
 //   - TeamBaseX anywhere but an activated row of the controller's own,
-//     or beside a TeamPump (#6693);
+//     or beside a TeamPump (#6693), and TeamBaseXHand without it
+//     (#6665);
 //   - LoseLifeEachOpponent anywhere but a triggered row that says what
 //     one death (DeathPayoff) or one firing (Fires) does (#6610);
 //   - TeamPump anywhere but an activated row of the controller's own,
@@ -119,7 +121,8 @@ import (
 //     creature_enters row, DrawsAtPower without Draws and
 //     EnteringCounters, LoseLifeThatMuch off a life_gain row;
 //     DoublesPlusOneCounters off the card or on one with no Replacement,
-//     CreatureEntryCounters off the card or on one with no Static.
+//     CreatureEntryCounters off the card or on one with no Static or
+//     Replacement.
 
 // purposeSlot says where a Purpose was declared, for the guard's rules.
 type PurposeSlot int
@@ -183,8 +186,8 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if (p.DrawsIsX || p.DrawsCounted != "") && p.Draws != 0 {
 		fail("sets Draws beside DrawsIsX or DrawsCounted — a counted or X draw has no printed number (#6593)")
 	}
-	if c := p.DrawsCounted; c != "" && c != game.DrawCountCreatures && c != game.DrawCountGreatestPowerNonHuman && c != game.DrawCountGreatestPower && c != game.DrawCountSacrificedPower {
-		fail("names a DrawsCounted other than creatures, greatest_power_non_human, greatest_power or sacrificed_power (#6593, #6790)")
+	if c := p.DrawsCounted; c != "" && c != game.DrawCountCreatures && c != game.DrawCountGreatestPowerNonHuman && c != game.DrawCountGreatestPower && c != game.DrawCountSacrificedPower && c != game.DrawCountCreaturesWithPlusOneCounter {
+		fail("names a DrawsCounted other than creatures, greatest_power_non_human, greatest_power, sacrificed_power or creatures_with_plus_one_counter (#6593, #6790, #6655)")
 	}
 	if p.LandsUntapped > p.Lands {
 		fail("says more lands enter untapped (LandsUntapped) than it puts onto the battlefield (Lands) (ADR 0136 §2)")
@@ -245,8 +248,8 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.DoublesTeamCounters && slot != PurposeOnActivated && !(slot == PurposeOnTriggered && p.Fires == game.FiresSelfAttacks) {
 		fail("sets DoublesTeamCounters off an activated row of its controller's own or a self_attacks trigger — it doubles the counters on the activator's creatures (#6595, #6921)")
 	}
-	if p.TeamCounters < 0 || (p.TeamCounters != 0 && slot != PurposeOnActivated && !(slot == PurposeOnTriggered && p.DeathPayoff)) {
-		fail("sets TeamCounters off an activated row of its controller's own or a death_payoff trigger, or below zero — it is the counters a row puts on its controller's creatures (#6665, #6899)")
+	if p.TeamCounters < 0 || (p.TeamCounters != 0 && slot != PurposeOnActivated && !(slot == PurposeOnTriggered && (p.DeathPayoff || p.Fires == game.FiresYourCombat))) {
+		fail("sets TeamCounters off an activated row of its controller's own, a death_payoff trigger or a your_combat trigger, or below zero — it is the counters a row puts on its controller's creatures (#6665, #6899, #6809)")
 	}
 	if p.TeamSubtype != "" && p.TeamCounters == 0 {
 		fail("sets TeamSubtype without TeamCounters — it narrows the creatures a team counter reaches (#6899)")
@@ -268,6 +271,9 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	}
 	if p.TeamBaseX && slot != PurposeOnActivated {
 		fail("sets TeamBaseX off an activated row of its controller's own — it sets the activator's creatures to X/X (#6693)")
+	}
+	if p.TeamBaseXHand && !p.TeamBaseX {
+		fail("sets TeamBaseXHand without TeamBaseX — it says what a team X/X row's X counts (#6665)")
 	}
 	if p.TeamBaseX && p.TeamPump != nil {
 		fail("sets TeamBaseX beside a TeamPump — X/X replaces base power and toughness, a TeamPump adds to them (#6693)")
@@ -772,8 +778,8 @@ func CheckSpecPurposes(spec Spec) {
 	if spec.Purpose.DoublesPlusOneCounters && len(spec.Replacements) == 0 {
 		panic(fmt.Sprintf("effects.Register: %q declares DoublesPlusOneCounters but has no Replacement: the purpose says what the replacement does (#6595)", name))
 	}
-	if spec.Purpose.CreatureEntryCounters != 0 && len(spec.Static) == 0 {
-		panic(fmt.Sprintf("effects.Register: %q declares CreatureEntryCounters but has no Static: the purpose says what the static does (#6595)", name))
+	if spec.Purpose.CreatureEntryCounters != 0 && len(spec.Static) == 0 && len(spec.Replacements) == 0 {
+		panic(fmt.Sprintf("effects.Register: %q declares CreatureEntryCounters but has no Static or Replacement: the purpose says what the static does (#6595, #6655)", name))
 	}
 	checkTargetPurposes(name, "card", spec.Purpose, spec.Targets, true)
 	CheckConditionalPurposes(spec)

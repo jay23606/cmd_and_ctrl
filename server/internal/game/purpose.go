@@ -564,11 +564,19 @@ type Purpose struct {
 	// than X, and the reader prices each creature by X less its power.
 	// Refused off an activated row of its controller's own.
 	TeamBaseX bool
+	// TeamBaseXHand: a TeamBaseX row's X is the number of cards in its
+	// controller's hand as it resolves, not an announced X (#6665):
+	// Jolrael, Mwonvuli Recluse's "{4}{G}{G}: Until end of turn,
+	// creatures you control have base power and toughness X/X, where X
+	// is the number of cards in your hand". Refused without TeamBaseX.
+	TeamBaseXHand bool
 	// CreatureEntryCounters is the +1/+1 counters each nontoken creature
 	// its controller casts can enter with because of this permanent
 	// (#6595): Rhythm of the Wild's riot 1 (the creature may take haste
-	// instead, which the heuristic does not price). Declared on the card
-	// slot only, of a card whose Spec has a Static.
+	// instead, which the heuristic does not price), and Grumgully, the
+	// Generous's additional counter on each other non-Human creature
+	// (#6655; a Human cast is the one it overstates). Declared on the
+	// card slot only, of a card whose Spec has a Static or a Replacement.
 	CreatureEntryCounters int
 
 	// ExtraLoyaltyActivations is how many more times this turn each
@@ -816,12 +824,18 @@ const (
 	// saddled, create a 3/3 green Elephant"). The row's amounts are what
 	// saddling the Mount buys each attack; the bot prices a saddle by it.
 	FiresSaddledAttacks TriggerFrequency = "saddled_attacks"
+	// FiresYourCombat: once at the beginning of combat on its
+	// controller's turn (#6809; Hakbal of the Surging Soul's "each
+	// Merfolk creature you control explores"). The row's TeamCounters
+	// are what one firing puts on its controller's creatures of
+	// TeamSubtype; the bot prices a copy of the trigger by them.
+	FiresYourCombat TriggerFrequency = "your_combat"
 )
 
 // Known reports whether f is one of the declared frequencies.
 func (f TriggerFrequency) Known() bool {
 	switch f {
-	case FiresYourUpkeep, FiresOpponentDraw, FiresCombatDamageToPlayer, FiresCreatureEnters, FiresLifeGain, FiresSelfAttacks, FiresYouAttack, FiresSelfDies, FiresCreatureAttacks, FiresPlayerAttacks, FiresSaddledAttacks:
+	case FiresYourUpkeep, FiresOpponentDraw, FiresCombatDamageToPlayer, FiresCreatureEnters, FiresLifeGain, FiresSelfAttacks, FiresYouAttack, FiresSelfDies, FiresCreatureAttacks, FiresPlayerAttacks, FiresSaddledAttacks, FiresYourCombat:
 		return true
 	}
 	return false
@@ -867,6 +881,11 @@ const (
 	// sacrifices a creature declares it; a reader counts it from the
 	// move's sacrifice pick.
 	DrawCountSacrificedPower DrawCount = "sacrificed_power"
+	// DrawCountCreaturesWithPlusOneCounter counts the creatures its
+	// controller controls with a +1/+1 counter on them (#6655:
+	// Armorcraft Judge's "draw a card for each creature you control with
+	// a +1/+1 counter on it").
+	DrawCountCreaturesWithPlusOneCounter DrawCount = "creatures_with_plus_one_counter"
 )
 
 // AuraPurpose is Purpose.Aura: what an Aura does to what it enchants.

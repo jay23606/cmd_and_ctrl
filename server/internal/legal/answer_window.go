@@ -154,13 +154,23 @@ type answerWindow struct {
 	// an instant-speed token maker) matches (#6860, ADR 0009's amendment
 	// of 2026-12-18). An activation does not.
 	oppEndEmpty bool
+	// ownEndOverHand is set at the seat's own end step with nothing on
+	// the stack while its hand holds more cards than its maximum hand
+	// size (#7048): the cleanup step will make it discard down to the
+	// maximum (CR 514.1), so a cast from that hand matches
+	// (handSizeVerdict). It holds the IDs of the cards in that hand, and
+	// is nil in every other window.
+	ownEndOverHand map[uuid.UUID]bool
 	// ownTopTrigger is the top item of the stack when it is a triggered
 	// ability the seat controls (#6523), else uuid.Nil: the item a move
 	// that targets it answers (ownTriggerVerdict).
 	ownTopTrigger uuid.UUID
-	// ownTopSource is that trigger's source card (#6999): a move aimed at
-	// it changes what the trigger does (Otawara bouncing your own Mystic
-	// Remora in response to its cumulative upkeep).
+	// ownTopSource is that trigger's source card (#6999) when the trigger
+	// sacrifices it (sourceThreateningKeywords, #7052): a move aimed at it
+	// changes what the trigger does (Otawara bouncing your own Mystic
+	// Remora in response to its cumulative upkeep). uuid.Nil for a trigger
+	// that leaves its source alone, where a move aimed at the source is
+	// the same play after the trigger resolves.
 	ownTopSource uuid.UUID
 	// ownTopCopiesAbilities is set when that trigger's row declares
 	// CopiesOwnAbilities (#6999: Ulalek, Fused Atrocity): an activation
@@ -198,6 +208,9 @@ func readAnswerWindow(g *game.Game, seat uuid.UUID) answerWindow {
 	}
 	w.ownBeginCombat = active && g.Turn.Step == game.StepBeginCombat && !w.oppItem
 	w.oppEndEmpty = !active && g.Turn.Step == game.StepEnd && len(stackEntries(g)) == 0
+	if active && g.Turn.Step == game.StepEnd && len(stackEntries(g)) == 0 {
+		w.ownEndOverHand = overSizeHand(g, seat)
+	}
 	w.readOwnTop(g, seat)
 	return w
 }
@@ -211,10 +224,12 @@ func (w *answerWindow) readOwnTop(g *game.Game, seat uuid.UUID) {
 		return
 	}
 	top := g.StackMeta[w.ownTopTrigger]
-	w.ownTopSource = top.SourceCardID
 	if src, ok := g.LookupCardForEffect(top.SourceCardID); ok {
 		p, _ := game.TriggeredKeyPurpose(&src, top.Label)
 		w.ownTopCopiesAbilities = p.CopiesOwnAbilities
+		if sourceThreateningKeywords[game.TriggeredKeyKeyword(&src, top.Label)] {
+			w.ownTopSource = top.SourceCardID
+		}
 	}
 	for id, item := range g.StackMeta {
 		if item == nil || id == w.ownTopTrigger || item.Controller != seat {
@@ -225,6 +240,23 @@ func (w *answerWindow) readOwnTop(g *game.Game, seat uuid.UUID) {
 		}
 		w.ownBelow[id] = true
 	}
+}
+
+// sourceThreateningKeywords are the keyword upkeep triggers that
+// sacrifice their own source unless something is paid or done (#7052):
+// cumulative upkeep (CR 702.24a), echo (CR 702.30), fading (CR 702.32a)
+// and vanishing (CR 702.63a). Only under one of them is a move aimed at
+// the trigger's source a play the trigger changes or loses (#6999's
+// Otawara and Mystic Remora). Any other trigger (Niv-Mizzet's draw,
+// Sheoldred's life gain) leaves a removal spell aimed at its source the
+// same play after it resolves, and stopping for it stopped the seat on
+// every trigger its own creatures made (1,187 idle stops in 216 games).
+// The values are the effects package's TriggeredAbility.Keyword stamps.
+var sourceThreateningKeywords = map[string]bool{
+	game.KeywordCumulativeUpkeep: true,
+	game.KeywordEcho:             true,
+	"fading":                     true,
+	"vanishing":                  true,
 }
 
 // ownTopTrigger is the ID of the stack's top item when it is a triggered
@@ -269,6 +301,45 @@ func (w *answerWindow) ninjutsuVerdict(ninjutsu bool, v *bool) *bool {
 	return &yes
 }
 
+// overSizeHand is the IDs of the cards in `seat`'s hand when it holds
+// more of them than its maximum hand size (CR 402.2, folded by
+// EffectiveMaxHandSizeLocked: a Reliquary Tower or Thought Vessel lifts
+// it), else nil. No maximum is never over.
+func overSizeHand(g *game.Game, seat uuid.UUID) map[uuid.UUID]bool {
+	for _, p := range g.Seats {
+		if p == nil || p.ID != seat || p.Hand == nil {
+			continue
+		}
+		max := g.EffectiveMaxHandSizeLocked(p)
+		if max == game.NoMaxHandSize || p.Hand.Size() <= max {
+			return nil
+		}
+		ids := make(map[uuid.UUID]bool, p.Hand.Size())
+		for i := range p.Hand.Cards {
+			ids[p.Hand.Cards[i].InstanceID] = true
+		}
+		return ids
+	}
+	return nil
+}
+
+// handSizeVerdict is #7048's match, laid over a cast's verdict: at the
+// seat's own end step with an empty stack, while its hand holds more
+// cards than its maximum hand size, a cast from that hand matches,
+// whatever it declares. The cleanup step makes the active player discard
+// down to the maximum (CR 514.1), so an instant the seat would cast now
+// is otherwise a card it discards, and smart auto-pass, which passes the
+// seat's own end step at the default settings, would throw that play
+// away. A cast from any other zone (another player's hand included), and
+// every other window, keeps `v`.
+func (w *answerWindow) handSizeVerdict(card uuid.UUID, v *bool) *bool {
+	if !w.ownEndOverHand[card] {
+		return v
+	}
+	yes := true
+	return &yes
+}
+
 // ownTriggerVerdict is #6523's match, laid over a move's verdict, as
 // widened by ADR 0009's amendment of 2026-12-19 (#6999): with the seat's
 // own triggered ability on top of the stack, a cast or activation the
@@ -277,9 +348,10 @@ func (w *answerWindow) ninjutsuVerdict(ninjutsu bool, v *bool) *bool {
 //
 //   - one of its targets is the trigger itself (Strionic Resonator or
 //     Lithoform Engine copying it, a Stifle of your own, #6523);
-//   - one of its targets is the trigger's source (Otawara's channel
-//     bouncing your own Mystic Remora in response to its cumulative
-//     upkeep);
+//   - one of its targets is the trigger's source, when the trigger
+//     sacrifices that source (Otawara's channel bouncing your own Mystic
+//     Remora in response to its cumulative upkeep; #7052 narrowed it to
+//     sourceThreateningKeywords);
 //   - a target slot it declares Copies names another of the seat's items
 //     on the stack (Stella Lee copying your spell below her own
 //     trigger), which the own-stack carve-out would let resolve;
@@ -302,7 +374,7 @@ func (w *answerWindow) ownTriggerVerdict(targets []game.TargetRef, purposes *gam
 		if r.Kind != game.TargetCard {
 			continue
 		}
-		if r.ID == w.ownTopTrigger || r.ID == w.ownTopSource {
+		if r.ID == w.ownTopTrigger || (w.ownTopSource != uuid.Nil && r.ID == w.ownTopSource) {
 			return &yes
 		}
 		if w.ownBelow[r.ID] && slotCopies(purposes, r.Slot) {

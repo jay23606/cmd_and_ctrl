@@ -177,7 +177,7 @@ func TestTriggerTraitsIgnoreQuotedAbilities(t *testing.T) {
 			TriggerTraits{MakesTokens: true}},
 		{"connive keeps its reminder", "Ledger Shredder — connive",
 			`Whenever a player casts their second spell each turn, this creature connives. (Draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on this creature.)`,
-			TriggerTraits{MakesCounters: true, Draws: true, Discards: true}},
+			TriggerTraits{MakesCounters: true, BoostsSelf: true, Draws: true, Discards: true}},
 		{"a token's granted ability", "Ophiomancer — create a Snake",
 			`At the beginning of each upkeep, if you control no Snakes, create a 1/1 black Snake creature token with deathtouch and "When this creature dies, draw a card."`,
 			TriggerTraits{MakesTokens: true, MakesCreatures: true}},
@@ -573,6 +573,13 @@ func TestSuggestTriggerOrderFeedsTheGraveyardBeforeItIsCounted(t *testing.T) {
 	tampering := [2]string{"Cemetery Tampering — you may mill three cards; then if there are twenty or more cards in your graveyard, you may play the exiled card",
 		"At the beginning of your upkeep, you may mill three cards. Then if there are twenty or more cards in your graveyard, you may play the exiled card without paying its mana cost."}
 	mill := [2]string{"Sidisi, Brood Tyrant — mill three cards", "Whenever Sidisi enters or attacks, mill three cards."}
+	// #7043: Winter picks from the graveyard as it resolves, so Demonic
+	// Covenant's mill goes first in either arrival order (seed 72011,
+	// turn 14 of the trig7 audit kept Winter first).
+	covenant := [2]string{"Demonic Covenant — create a 5/5 black Demon with flying, then mill two cards; sacrifice this if they share all card types",
+		"At the beginning of your end step, create a 5/5 black Demon creature token with flying, then mill two cards. If two cards that share all their card types were milled this way, sacrifice this enchantment."}
+	winter := [2]string{"Winter, Cynical Opportunist — you may exile any number of cards from your graveyard with four or more card types among them",
+		"Delirium — At the beginning of your end step, you may exile any number of cards from your graveyard with four or more card types among them. If you do, put a permanent card from among them onto the battlefield with a finality counter on it."}
 	for _, tc := range []struct {
 		name   string
 		batch  [][2]string // in the order they would resolve unasked
@@ -582,6 +589,8 @@ func TestSuggestTriggerOrderFeedsTheGraveyardBeforeItIsCounted(t *testing.T) {
 		{"Annihilator before Altar of the Goyf", [][2]string{altar, annihilator}, annihilator[0], "graveyard feeders before what counts the graveyard"},
 		{"Mimic Vat before Murderous Rider", [][2]string{rider, vat}, vat[0], "an optional take of a dying card before its own move"},
 		{"a mill before Cemetery Tampering", [][2]string{tampering, mill}, mill[0], "graveyard feeders before what counts the graveyard"},
+		{"Demonic Covenant before Winter", [][2]string{winter, covenant}, covenant[0], "graveyard feeders before what counts the graveyard"},
+		{"Demonic Covenant stays before Winter", [][2]string{covenant, winter}, covenant[0], "graveyard feeders before what counts the graveyard"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, sorted := suggestFor(30, tc.batch...)
@@ -700,5 +709,151 @@ func TestSuggestTriggerOrderPutsEnergyBeforeWhatSpendsOrCountsIt(t *testing.T) {
 	}
 	if got, sorted := suggestFor(30, ripper, ripper); sorted {
 		t.Errorf("two Rippers reordered to %v", got)
+	}
+}
+
+// #7044: two readers the trig7 audit found the pre-sort did not read.
+// Kalonian Hydra's doubled counters before Goreclaw's pump of "each
+// creature you control with power 4 or greater" (seed 71704, turn 12):
+// the set Goreclaw pumps is fixed as it resolves (CR 611.2c). Lumra's
+// returned lands before Avenger of Zendikar's "Plant for each land you
+// control" (seed 71707, turn 7), and Solemn Simulacrum's basic land too.
+// Both arrival orders are checked; each batch's other order was already
+// the good one, by luck.
+func TestSuggestTriggerOrderReadsPowerThresholdsAndLandCounts(t *testing.T) {
+	hydra := [2]string{"Kalonian Hydra — double the +1/+1 counters on each creature you control",
+		"Whenever this creature attacks, double the number of +1/+1 counters on each creature you control."}
+	goreclaw := [2]string{"Goreclaw, Terror of Qal Sisma — pump and trample for power-4 creatures",
+		"Whenever Goreclaw attacks, each creature you control with power 4 or greater gets +1/+1 and gains trample until end of turn."}
+	lumra := [2]string{"Lumra — mill four, then return all land cards from your graveyard tapped",
+		"When Lumra enters, mill four cards. Then return all land cards from your graveyard to the battlefield tapped."}
+	avenger := [2]string{"Avenger of Zendikar — a Plant for each land you control",
+		"When this creature enters, create a 0/1 green Plant creature token for each land you control."}
+	solemn := [2]string{"Solemn Simulacrum — search for a basic land",
+		"When this creature enters, you may search your library for a basic land card, put that card onto the battlefield tapped, then shuffle."}
+	for _, tc := range []struct {
+		name          string
+		first, second [2]string
+		why           string
+	}{
+		{"Kalonian Hydra before Goreclaw", hydra, goreclaw, "counters before what reads power"},
+		{"Lumra before Avenger of Zendikar", lumra, avenger, "lands before what counts them"},
+		{"Solemn Simulacrum before Avenger of Zendikar", solemn, avenger, "lands before what counts them"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, batch := range [][][2]string{{tc.second, tc.first}, {tc.first, tc.second}} {
+				got, _ := suggestFor(30, batch...)
+				if batch[got[0]] != tc.first {
+					t.Errorf("batch %q first, order %v: %q must resolve first", batch[0][0], got, tc.first[0])
+				}
+			}
+			if why := TriggerOrderSuggestedWhy([]TriggerTraits{traitsOf(tc.first), traitsOf(tc.second)}, 30); !strings.Contains(why, tc.why) {
+				t.Errorf("why %q does not name %q", why, tc.why)
+			}
+		})
+	}
+	// Goreclaw's own +1/+1 still goes before a fight it can grow.
+	shaman := [2]string{"Temur War Shaman — have it fight target creature you don't control",
+		"Whenever a permanent you control is turned face up, if it's a creature, you may have it fight target creature you don't control."}
+	if got, _ := suggestFor(30, shaman, goreclaw); !reflect.DeepEqual(got, []int{1, 0}) {
+		t.Errorf("order %v: Goreclaw's pump must still resolve before the fight", got)
+	}
+	// A land put into the hand is not a land on the battlefield.
+	trail := traitsOf([2]string{"Trail of Mystery — search for a basic land card, reveal it, put it into your hand",
+		"Whenever a face-down creature you control enters, you may search your library for a basic land card, reveal it, put it into your hand, then shuffle."})
+	if trail.PutsLands {
+		t.Errorf("Trail of Mystery read as putting a land onto the battlefield: %+v", trail)
+	}
+}
+
+// suggestForSources is suggestFor with each trigger's source named, as
+// the view carries it: a counter or a pump on one creature reaches a
+// power read only when it is the same creature (#7045).
+func suggestForSources(life int, trigs ...[3]string) ([]int, bool, []TriggerTraits) {
+	traits := make([]TriggerTraits, len(trigs))
+	for i, tr := range trigs {
+		traits[i] = TriggerTraitsOf(&StackItemView{Label: tr[0], AbilityText: tr[1], SourceCardID: tr[2]}, nil)
+	}
+	got, sorted := SuggestTriggerOrder(traits, life)
+	return got, sorted, traits
+}
+
+// #7045: "counters before what reads power" and "pumps before what reads
+// power" fired when the counter or pump landed on one creature and the
+// power read was another's (the trig7 audit, seeds 71414 turn 4 and 71108
+// turn 7). Neither order changes anything there, so the batch keeps the
+// order it came in and the reason line names no power rule. The batches
+// where the counter or pump does reach the creature whose power is read
+// still sort.
+func TestSuggestTriggerOrderPowerRulesReadWhoseCreature(t *testing.T) {
+	valgavoth := [3]string{"Valgavoth, Harrower of Souls — put a +1/+1 counter on it and draw a card",
+		"Whenever an opponent loses life for the first time during each of their turns, put a +1/+1 counter on Valgavoth and draw a card.", "valgavoth"}
+	arsonist := [3]string{"Gleeful Arsonist — damage equal to its power to that player",
+		"Whenever an opponent casts a noncreature spell, this creature deals damage equal to its power to that player.", "arsonist"}
+	raptor := [3]string{"Marauding Raptor — 2 damage to the creature that entered; +2/+0 if it is a Dinosaur",
+		"Whenever another creature you control enters, this creature deals 2 damage to it. If a Dinosaur is dealt damage this way, this creature gets +2/+0 until end of turn.", "raptor"}
+	altisaur := [3]string{"Apex Altisaur — it fights up to one target creature you don't control",
+		"When this creature enters, it fights up to one target creature you don't control.", "altisaur"}
+	for _, tc := range []struct {
+		name string
+		a, b [3]string
+	}{
+		{"Valgavoth's counter and Gleeful Arsonist's damage", valgavoth, arsonist},
+		{"Marauding Raptor's pump and Apex Altisaur's fight", raptor, altisaur},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, batch := range [][][3]string{{tc.a, tc.b}, {tc.b, tc.a}} {
+				got, sorted, traits := suggestForSources(30, batch...)
+				if sorted || !reflect.DeepEqual(got, []int{0, 1}) {
+					t.Errorf("batch %q first: order %v (sorted %v), want it kept", batch[0][0], got, sorted)
+				}
+				if why := TriggerOrderSuggestedWhy(traits, 30); strings.Contains(why, "power") {
+					t.Errorf("batch %q first: why %q names a power rule", batch[0][0], why)
+				}
+			}
+		})
+	}
+
+	// The same source: a creature's own counter or pump before its own
+	// power read.
+	selfPump := [3]string{"Pyreswipe Hawk — gets +X/+0 until end of turn, X the greatest mana value among artifacts you control",
+		"Whenever this creature attacks, it gets +X/+0 until end of turn, where X is the greatest mana value among artifacts you control.", "hawk"}
+	selfFight := [3]string{"Grothama — you may have this creature fight Grothama, All-Devouring", "", "hawk"}
+	bane := [3]string{"Bane of Progress — destroy all artifacts and enchantments",
+		"When this creature enters, destroy all artifacts and enchantments. Put a +1/+1 counter on this creature for each permanent destroyed this way.", "bane"}
+	baneFight := [3]string{"Voracious Hydra — fight", "When this creature enters, it fights target creature you don't control.", "bane"}
+	// The creature that entered: The Great Henge's counter is on it, and
+	// Voracious Hydra's fight reads it.
+	henge := [3]string{"The Great Henge — put a +1/+1 counter on it and draw a card",
+		"Whenever a nontoken creature you control enters, put a +1/+1 counter on it and draw a card.", "henge"}
+	hydra := [3]string{"Voracious Hydra — choose one: double its counters, or fight target creature you don't control",
+		"This creature fights target creature you don't control.", "hydra"}
+	// A team pump reaches every creature its controller controls.
+	team := [3]string{"Rally — creatures you control get +1/+1 until end of turn",
+		"Whenever another Ally you control enters, creatures you control get +1/+1 until end of turn.", "rally"}
+	for _, tc := range []struct {
+		name        string
+		first, read [3]string
+		why         string
+	}{
+		{"Pyreswipe Hawk's pump before its Grothama fight", selfPump, selfFight, "pumps before what reads power"},
+		{"Bane of Progress's counters before its own fight", bane, baneFight, "counters before what reads power"},
+		{"The Great Henge's counter before Voracious Hydra's fight", henge, hydra, "counters before what reads power"},
+		{"a team pump before Gleeful Arsonist's damage", team, arsonist, "pumps before what reads power"},
+		{"a team pump before Apex Altisaur's fight", team, altisaur, "pumps before what reads power"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, _, _ := suggestForSources(30, tc.read, tc.first)
+			if !reflect.DeepEqual(got, []int{1, 0}) {
+				t.Errorf("order %v: %q must resolve first", got, tc.first[0])
+			}
+			if got, _, _ := suggestForSources(30, tc.first, tc.read); !reflect.DeepEqual(got, []int{0, 1}) {
+				t.Errorf("order %v: %q must stay first", got, tc.first[0])
+			}
+			_, _, traits := suggestForSources(30, tc.first, tc.read)
+			if why := TriggerOrderSuggestedWhy(traits, 30); !strings.Contains(why, tc.why) {
+				t.Errorf("why %q does not name %q", why, tc.why)
+			}
+		})
 	}
 }

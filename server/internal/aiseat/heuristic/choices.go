@@ -601,6 +601,10 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if v, why, ok := st.anyPlayerEachValue(ch, cp.CardIDs, lookup); ok {
 			return v, why
 		}
+		// #6764: Ugin's Mastery's free turn face up (free_face_up.go).
+		if v, ok := p.faceUpGiftValue(st, ch, cp.CardIDs); ok {
+			return v, "turn our own face up for free"
+		}
 		// #3664: an edict's pick ("each player sacrifices a creature")
 		// is a sacrifice, priced as the sacrifice_choice kind above
 		// prices one: give up the least.
@@ -924,6 +928,14 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 			}
 			return 1, "any player: not my combat"
 		}
+		// #7049: a "you may pay" of the bot's own on a stack its own loop
+		// has already filled (optional_loop.go).
+		if kind == choicePayUnless && p.mayPayOnDeepStack(st, ch) {
+			if cp.Apply != nil && *cp.Apply {
+				return 0.25, "may pay: the stack is a loop's already, stop it"
+			}
+			return 1, "may pay: decline, stop the loop"
+		}
 		if kind == choicePayUnless {
 			// #3615: Smothering Tithe in the bot's own draw step, before
 			// any plan (tax_before_main.go).
@@ -1086,6 +1098,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		return 0.5, "commander: leave it"
 
 	case choiceOwnPermanents:
+		// #6764: "you may turn a permanent you control face up", free
+		// (free_face_up.go).
+		if v, ok := p.faceUpGiftValue(st, ch, cp.CardIDs); ok {
+			return v, "turn our own face up for free"
+		}
 		// #6764: "you may put two +1/+1 counters on a creature you
 		// control" (free_value.go).
 		if v, ok := p.counterGiftValue(st, ch, cp.CardIDs); ok {

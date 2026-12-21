@@ -7479,7 +7479,7 @@ func enumerateLegalMoves(g *game.Game) (map[string][]LegalMoveView, map[string]*
 		if p == nil {
 			continue
 		}
-		rep := legal.EnumerateReportLocked(g, p.ID, legal.Options{})
+		rep := legal.EnumerateReportDefaultLocked(g, p.ID)
 		all := rep.Moves
 		if len(all) == 0 {
 			continue
@@ -11598,15 +11598,15 @@ func stampManaIdentity(g *game.Game, card *game.Card, controller uuid.UUID, view
 		if i >= len(raw) {
 			continue
 		}
-		views[i].AddsNoMana = game.ManaAbilityAddsNoMana(g, controller, card.InstanceID, raw[i])
 		// #1443: the colour lists a pick would offer, from the same
 		// narrowing the prompt uses. Nil for a fixed output and for an
 		// ability that adds nothing, whose picking slots all narrowed
-		// away.
-		views[i].ColorOptions = game.ManaAbilityColorOptions(g, controller, card.InstanceID, raw[i])
-		if len(views[i].ColorOptions) > 0 {
-			views[i].DifferentColors = game.ManaAbilityAddsDifferentColors(g, controller, card.InstanceID, raw[i])
-		}
+		// away. The three answers share one reading of the ability's
+		// output (#3615, perf3): ManaAbilityAddsNoMana,
+		// ManaAbilityColorOptions and, beside a non-empty list,
+		// ManaAbilityAddsDifferentColors.
+		views[i].AddsNoMana, views[i].ColorOptions, views[i].DifferentColors =
+			game.ManaAbilityIdentity(g, controller, card.InstanceID, raw[i])
 	}
 }
 
@@ -13830,7 +13830,12 @@ func viewOfZone(z *game.Zone, ids *idStrings) ZoneView {
 		// adventure, an impulse draw), prices it as a permanent (the
 		// battlefield) or sees it coming (the stack). A face-down exile
 		// loses it to the redaction with the rest of its text.
-		if onBattlefield || z.Kind == game.ZoneHand || command || z.Kind == game.ZoneStack || z.Kind == game.ZoneExile {
+		// #7024: and a graveyard card with a cast of its own from there
+		// (flashback, escape, jump-start, retrace): without it a seat
+		// priced a flashback Deep Analysis's target as if the spell
+		// declared nothing, and gave an opponent the two cards.
+		if onBattlefield || z.Kind == game.ZoneHand || command || z.Kind == game.ZoneStack || z.Kind == game.ZoneExile ||
+			(z.Kind == game.ZoneGraveyard && graveyardCastable(c)) {
 			cards[i].Purpose = viewOfPurpose(game.CardPurposeOfPtr(c))
 		}
 		// #6657: and, on the stack, what each alternative cost's cast
@@ -13851,6 +13856,24 @@ func viewOfZone(z *game.Zone, ids *idStrings) ZoneView {
 		Count: len(z.Cards),
 		Cards: cards,
 	}
+}
+
+// graveyardCastable reports whether c, a graveyard card, prints a cast
+// from the graveyard: an alternative cost bound to that zone (flashback,
+// escape, jump-start, retrace; game.AlternativeCostsOfferedFromZone's
+// rule, read without building the list). A cast another permanent
+// grants (Snapcaster Mage, Underworld Breach) is not printed on the card
+// and does not count (#7024).
+func graveyardCastable(c *game.Card) bool {
+	if c.FaceDown {
+		return false
+	}
+	for _, ac := range game.AlternativeCostsFor(game.CatalogKeyOf(c)) {
+		if ac.FromZone == game.ZoneGraveyard {
+			return true
+		}
+	}
+	return false
 }
 
 // SpectatorViewerID is the viewerID of a spectator: a connection with

@@ -3166,6 +3166,39 @@ from a loss into a win.
 
 The one left in a lost game is the Vandalblast window.
 
+
+## The swing that kills goes before development (#6724, S75)
+
+Two turn-order rules around a kill (bot.md
+[The swing that kills goes before development](bot.md#the-swing-that-kills-goes-before-development-6724-s75)).
+`Config.DevelopAfterKill` keeps a cast that adds nothing to the kill for
+the second main phase when the swing already kills a seat (A 5022 sw:
+Dryad, Oracle and Circuitous Route after Craterhoof). `Config.LandBeforeKill`
+plays the turn's untapped land drop before a kill line's cast. Strength
+suite: `judged-1e740b5f-1581-s0`, `judged-3472ab9b-1034-s0` and
+`judged-d76071dc-1665-s3` leave `known-misses.txt`, and no position is
+lost. `finisher-lethal-090ce76b-1530-s2` now also accepts the Forest
+before Craterhoof, which only adds mana. A first draft that deferred any
+non-kill cast missed `judged-7e6d0215-1326-s1` (The Ur-Dragon from the
+command zone, whose rows the view does not show),
+`judged-f7c3a541-1604-s1` (Malakir Bloodwitch's undeclared drain) and the
+gated `do-not-sacrifice-the-commander`; the rule now leaves those alone.
+`TestKillTurnOrder` fails with either switch off.
+
+Measured on develop `2908e671d`, 2026-12-21 UTC, the mixed tables M1–M8
+of #6850, seeds 63000–63007, decks from the `work/s82-cards` dump with
+its 35 `reversible_card` printings flattened, lockstep, rotation, Wilson
+95% intervals, no stalls:
+
+| run | games | result | deal pairs won both ways |
+|---|---:|---|---|
+| head to head against `heuristic-nokillorder` | 128 | 65 / 63, 50.8% (42.2–59.3), Elo +5 | 1 / 0, 63 split |
+| against the pin, this change | 128 | 86 / 42, 67.2% (58.7–74.7), Elo +124 | 26 / 4 |
+| against the pin, develop | 128 | 86 / 42, 67.2% (58.7–74.7), Elo +124 | 26 / 4 |
+| strength suite | 1036 positions | 904 (develop 901), the pin 455 | |
+
+Against the pin every game has develop's winner; 5 end on another turn.
+
 ## The bot's own attack pumps in its swing (#6724, S75)
 
 `judged-88b1c169-1161-s3` (round 11, blind): the bot passed its attack
@@ -6924,6 +6957,7 @@ games; it ships for the decision it corrects.
   - `AISEAT_SOAK_GAMES=N` — independent of the master gate; runs `TestRandomBotSoak` for N games. `AISEAT_SOAK_POLICY=random|heuristic|mixed` picks what fills the seats (default `random`), and `AISEAT_SOAK_SEED=<uint64>` pins the base seed (default: the clock). Game *i* uses `base+i`, and the run logs the base seed and the replay command before the first game, so a green artifact still says which hundred tables were played. A stall prints its own seed too. The nightly `bot-soak-4p` job sets `AISEAT_SOAK_GAMES=100` — S31 exit criterion 4 (#685) — with `AISEAT_SOAK_SEED` derived from the UTC date times 1000, so consecutive nights fuzz disjoint tables rather than overlapping in 99 of 100 games; `bot-soak-2p` plays 100 two-seat games from that seed plus 500. Both take their seeds and the commit they test from the `bot-soak-seed` job.
   - `CMDCTRL_PRINTED_CACHE_CHECKS=0` — set it when **profiling or benchmarking** a test binary (the 3-game soak at `AISEAT_SOAK_SEED=20260923000`, `GOMAXPROCS=2` is the usual recipe). In every test binary each hit of `game`'s printed-characteristic cache is rebuilt and compared ([#1498](https://github.com/krakenhavoc/cmd_and_ctrl/issues/1498), `game/printed_cache.go`), which is the whole suite doubling as the cache's invalidation test — and exactly the cost the cache saves, so a profile taken with the check on shows it (`checkPrintedEntry`). It cannot turn the check on in production.
   - `AISEAT_PERF=1` — `TestPerMoveCost` (`aiseat/permove_cost_test.go`, #3615): seed 7354, `TestAFreeTableSpendsNothing`'s, played lockstep to turn 20, logging ns, allocs and bytes per applied move. It is the number to read when the whole-game tests creep toward their timeouts: one fixed game, so two builds are measured on the same moves. `AISEAT_PERF_SEEDS=a,b,…` plays other seeds, `AISEAT_PERF_MOVES=<path>` writes each seed's move log to `<path>.<seed>`, and `AISEAT_PERF_FIXED_IDS=1` draws every UUID from a seeded stream, so with `AISEAT_DECISION_LOG_MODE=all` two builds' decision logs carry the same views and compare byte for byte (timestamps aside). That comparison is how a performance change shows it changed no decision. Add `-cpuprofile` / `-memprofile` for profiles. On 2026-12-13 develop measured 4.4 ms, 11.2k allocs and 4.3 MB per move on an idle 4-core box; the profile was half projections of the game (`protocol.ViewOfGame`), which `ws.Room` now builds once per game write and shares between the commit's broadcast and the next seat's `ViewFor`.
+  - `BOTARENA_PERF=1` with `CMDCTRL_SCRYFALL_DUMP` — `TestPerfBigBoardTable` (`botarena/perf_table_internal_test.go`, #3615 perf3): the big-board table a human or MCP seat sits at. Four heuristic seats play the token, aristocrats, wide and blc precon tables lockstep (seeds 47000–47002 by default, 30 turns); the fourth chair stands in for the human. It reports, per table and in total, the wall time of a bot decision window, the policy's `Decide` alone, a full room view and a legal-move enumeration (both timed at every eighth commit on boards of 40 or more permanents), and the human seat's wait: the bots' wall time between two of its decisions. `BOTARENA_PERF_SEEDS`, `BOTARENA_PERF_TURNS`, `BOTARENA_PERF_TABLES` and `BOTARENA_PERF_MOVES=<path>` tune it. With `BOTARENA_PERF_FIXED_IDS=1` each sample also logs a digest of the full view and of the enumerated moves, so two builds' logs match only if every move and every sampled view did. `BenchmarkPerf3BigBoardCommit` is one commit on a 150-permanent board: the view and the four seats' asks.
   - `AISEAT_DEBUG=1` — per-move log in the runner tests.
   - `AISEAT_LIVE_MODEL_TESTS=1` — **the only test in the tree that talks to a model over a network** (`aiseat/model/improvise_live_test.go`, #686): it sends one real improvisation call and checks the bundle against the rail the runner would put it through. Needs a transport too (`CMDCTRL_ANTHROPIC_API_KEY`, or `CMDCTRL_OPENAI_ENDPOINT` plus `CMDCTRL_BOT_MODEL`) and skips without one. **No workflow sets it and none should**: CI has no key, and a test whose result depends on a model's judgement is not a gate. Everything else in that package runs against `model.FakeClient`.
   - `AISEAT_DECISION_LOG=<dir>` — writes a per-game decision log for every game played through `playGame`/`playGameIn` (the same writer the server uses, `aiseat/decisionlog`). Unset (the default, and CI) costs nothing: the runner builds no event without an observer. `AISEAT_DECISION_LOG_MODE` takes the same three values as the server variable. This is how the position corpus gets harvested, and what `TestDecisionLogReplaysOffline` uses to prove a recorded window re-decides identically offline. **Mind the disk**: a four-seat game writes a few thousand windows and a four-player board view is ~50 KiB, so one game is 100–250 MiB. `escalated` only saves anything for policies that run Layer A (the `heuristic` TIER, `rules.NewFilter(heuristic.New(), …)`); the bare `heuristic.New()` the whole-game tests seat reports every window as Layer B and keeps them all in full.
@@ -8265,3 +8299,341 @@ mkc-blame-game (Giggling Skitterspike's monstrosity) 5 and 4. The games
 cannot tell the change from noise; it is kept for the clearly wrong prices
 it removes (`TestMigratoryRoutePricedByItsBirds`,
 `TestOliviaPutsCountersOnTheTeam`, `TestMonstrosityPricedOnce`).
+
+## The runaway-leader positions (#6985, S75)
+
+judged13 (#3615) did not record its 3-seat deck triples, so its two
+runaway-leader windows were first kept as a unit test only. Replaying
+every candidate triple and seating at develop `62c8ccc61` (the run's own
+head, lockstep, `--block-grace 0`) found both games: seed 27604 is
+m3c-tricky-terrain, mono-white-weenie, group-hug, and seed 28102 is
+blc-peace-offering, lcc-ahoy-mateys, orzhov-aristocrats, each in that
+chair order with no rotation. The decision logs reproduce the issue's
+reasons word for word, so the windows were harvested as they were played:
+
+| position | window | accept | reject |
+|---|---|---|---|
+| `runaway-leader-61e71761-471-s2` | 27604 T5: group-hug at 35, the leader at 40 with 11 power and one untapped 4-power blocker, the trailing seat at 23 | Agitator Ant at the leader | Agitator Ant at the trailing seat |
+| `runaway-leader-9cbd63c0-518-s2` | 28102 T6: orzhov-aristocrats at 41, the leader at 36 with 10 power and one untapped 3-power blocker, the trailing seat at 31 | Fractal at the leader | Fractal at the trailing seat |
+
+Both are `multiplayer` / `politics` / `runaway-leader`. Today's heuristic
+passes both (`PressRunawayLeader`, #7012). With the switch off it misses
+both (`TestRunawayLeaderPositions`). The pin misses the Fractal window.
+The suite goes to 903 of 1038, the two new positions, with no other
+change.
+
+## A counted draw after what it counts: Armorcraft Judge (#6655, S75)
+
+`judged-f542c2b6-444-s3` (#6655's opening windows): under Grumgully, the
+Generous, with Armorcraft Judge, Birds of Paradise and Elvish Mystic all
+castable, the turn plan cast the Judge first (`Armorcraft Judge → Birds
+of Paradise → Elvish Mystic`, +3.91) and drew one card. Cast after the
+dorks, each entering with Grumgully's counter, it draws three. Neither
+card declared what it does: the Judge's draw is counted at resolution,
+and Grumgully's counter is a replacement.
+
+- Armorcraft Judge declares `draws_counted: creatures_with_plus_one_counter`,
+  a new count on #6593's seam, and Grumgully declares #6595's
+  `creature_entry_counters: 1` (Rhythm of the Wild's field; the guard now
+  accepts it on a card with a Replacement as well as a Static). Grumgully's
+  counter skips Humans, the one case the field overstates.
+- `Config.PlanCountedDrawsLast` (`plan_counted_draw.go`) orders a plan
+  member whose draw counts the bot's creatures (`creatures`), or those
+  with a +1/+1 counter, after the creature members that add to the count,
+  and counts a creature whose counted draw reads its own counter (the Judge
+  under Grumgully). Off in `heuristic-nocounteddrawslast`.
+
+The frozen views of the 236 suite positions that hold either card now
+carry its purpose, as a live view sends (additive, as the `help-opp`
+re-capture was). Three known misses pass, and none is lost:
+`judged-f542c2b6-444-s3` (plan: Birds of Paradise → Elvish Mystic →
+Armorcraft Judge, +5.11), `judged-5e0944e9-1292-s1` (#6659: recast
+Grumgully, then Hardened Scales, now that Grumgully's counters are priced
+as its yield) and `judged-221bc386-580-s1` (Farseek over Voracious Hydra
+for X=1, by +4.14 to +4.13).
+
+Two more of #6655's opening windows close in the same change, neither by
+a code change:
+
+- `judged-479e2886-436-s2` (Lyra over Adeline on curve): the frozen view
+  was captured before a live view sent a command-zone card's ability rows,
+  so Adeline crossed as a 0/4 vigilance body. The 72 positions whose views
+  hold Adeline without her rows now carry the rows and
+  `power_counts_creatures` a live view sends since #6659 and #6723
+  (additive). Adeline is cast, and no other position changes.
+- `judged-479e2886-393-s1` (Arcane Signet over Birds of Paradise and Arbor
+  Elf, no land in hand, two Forests): rounds 12 and 13 judged it arguable.
+  Signet, then Birds with the Signet's mana, gives the same 4 mana next
+  turn as the two dorks and keeps the Elf in hand. Its label now accepts
+  either line and rejects only Mind Stone (colourless, so no Birds) and
+  passing.
+
+The suite goes from 901 to 906 of 1036 (develop `2908e671d`), and none is
+lost; the pin goes from 455 to 456.
+
+Measured 2026-12-21 UTC on develop `2908e671d` plus the change, the dump
+from `work/s82-cards` with its 35 `reversible_card` printings flattened,
+lockstep, rotation, turn budget 60, both seatings of every deal, Wilson
+95% intervals. The mixed tables are #3615 round 12's M1–M8 as explicit
+`--tables` lineups. The head to head is the first submission's (develop
+`2414d1280` plus the same code):
+
+| run | tables | seeds | games | result | deal pairs (current / other / split) |
+|---|---|---|---:|---|---|
+| head to head, `--baseline heuristic-nocounteddrawslast` | curated C, mixed M6 (both hold gruul-counters) | 71000–71015 | 64 | 32 / 32, 50.0% (38.1–61.9) | 0 / 0 / 32 |
+| against the pin, this change | mixed M1–M8 | 80000–80003 | 64 | 39 / 25, 60.9% (48.7–71.9), Elo +77 | 14 / 7 / 11 |
+| against the pin, develop, same deals | mixed M1–M8 | 80000–80003 | 64 | 40 / 24, 62.5% (50.3–73.3), Elo +89 | 14 / 6 / 12 |
+
+The head to head is noise: every deal split. Against the pin one game
+changed winner (M5, seed 80001, second seating), on a table that holds
+none of the changed cards; replayed alone twice with `--parallel 1`, that
+deal gives the same winners and turns for both builds, so it is
+run-to-run variation under `--parallel 2`. The change is kept for the
+judged decisions it fixes, with no regression in the games or the suite.
+
+## Lifelink drains before a block (#6791, S75)
+
+`Config.BlockLifeGainDrains` (`block_drains.go`; `heuristic-noblockdrains`
+turns it off). Before a block calls a combat survivable, each opposing
+triggered row that declares `fires: life_gain` and
+`lose_life_each_opponent` N takes N from the bot for each life-gain event
+its controller's attackers make: one per attacking lifelink creature with
+power, two with double strike, blocked or not. Marauding Blight-Priest's
+row now declares that purpose. At #6791's Dn-9027 the Blight-Priest turned
+the Vampires' lifelink into a drain the block solver never counted.
+`TestABlockCountsTheAttackersLifelinkDrains`: at 16 life against three 2/2
+lifelink tokens, the Bears block with the Blight-Priest on the attacking
+side, and they do not block without it or with the switch off.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-noblockdrains`, wide table A (with mardu-vampires) | 70000–70015 | 32 | 16 / 16, 50.0% (33.6–66.4), Elo +0 | 0 / 0, 16 split |
+| head to head, mardu-vampires with mono-white-weenie, mono-green-stompy and boros-voltron | 71000–71011 | 24 | 12 / 12, 50.0% (31.4–68.6), Elo +0 | 0 / 0, 12 split |
+| `boteval strength` against the pin, curated, this change | 1000–1007 | 48 | 34 / 14, 70.8% (56.8–81.8), Elo +154 | 10 / 0, 14 split |
+| the same deals, develop `2908e671d` against the pin | 1000–1007 | 48 | 34 / 14, every game the same winner and turn | |
+| strength suite | | 1036 positions | 901, as develop (no new miss) | |
+
+The rule needs lifelink attackers and a drain row on the same side, which
+these deals rarely deal, so it is neutral in games. It is kept for the
+combat it no longer calls survivable.
+
+## A held draw's room, and Aetherize held against a lethal attack (#6770, S75)
+
+Two switches, both on in `DefaultConfig` and off in `BaselineConfig`.
+
+`Config.EndStepDrawRoom` (`draw_value.go`). `PriceDrawRoom` prices a card
+drawn past the hand the bot can hold through its next cleanup at a
+quarter of a card. In the bot's own main phase that cleanup was this
+turn's, so a draw instant held for the end step before the bot's turn
+(#6593) was priced as if its cards were discarded tonight. They are not:
+drawn in that end step, they are in hand through the bot's whole next
+turn. While a held draw is priced (`HoldUpMana`'s draw hold and
+`drawLadder`), the cards played before the next cleanup are now one per
+three mana sources (the land drop and that turn's spells, less the card
+its draw step adds), never fewer than the two of any opponent's turn.
+`HoldUpMana`'s draw hold now also weighs the smaller X values
+`drawLadder` prices (`drawRungs`): without them a richer hold priced only
+at the largest X outbid every development beside it. Pinned by
+`TestEndStepDrawIsPricedThroughTheNextTurn` (on ten lands and a hand of
+two, Pull from Tomorrow is held for 8 instead of a 3/3 and Pull for 5)
+and `TestEndStepDrawRoomStillDevelopsBesideAFullHand`. The arena seats the
+switch off as `heuristic-noeotdrawroom`.
+
+`Config.HoldAttackBounce` (`attack_bounce_hold.go`). `holdCards` knew
+draws, held removal, shields and counterspells, not an attackers-only
+sweep: Aetherize declares no `survive`, `protect` or `prevent`, and
+answers nothing in the bot's own main phase, so the turn plan spent its
+mana (C 11000: Thought Vessel at the leftover bar, then 25 damage from an
+Elemental swarm). It is now a hold card while an opponent can attack for
+the bot's life (the reach the shield's hold reads), at the shield's
+lethal chance and save. Against a board that cannot kill the bot it is
+none. Pinned by `TestAetherizeIsHeldAgainstALethalAttack`. The arena
+seats the switch off as `heuristic-noattackbouncehold`.
+
+The branch was first queued as `feat/bot-r11-holds3-1` and returned: it
+conflicted with #7012's `Config.EndStepDrawEdge` in `holdup.go`. Carried
+onto develop `2908e671d` as `feat/bot-r11-instant5-1`, the two prices are
+combined as one reason: a held draw's value is the larger of its
+end-step room price and the edge over its plain price (`endStepEdge`),
+not their sum. Summed, `judged-0dcc07de-1350-s3` turned into a new miss
+(Pull from Tomorrow X=5 held for 7 of 8 mana, +3.90, over Read the Bones
+then Divination, +3.00, with Mana Drain in hand); with the larger of the
+two it passes again.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, turn budget 60, Wilson 95%
+intervals, no stalls, develop `2908e671d` plus this change, 2026-12-21
+UTC. The mixed tables are #3615 round 12's M1–M8 as explicit `--tables`
+lineups. Head to head runs seat two chairs of each.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-noeotdrawroom`: curated table A, M1, M4, M7, M8 (the draw-instant decks) | 81000–81005 | 60 | 30 / 30, 50.0% (37.7–62.3), Elo +0 | 0 current, 0 baseline, 30 split |
+| head to head against `heuristic-noattackbouncehold`: curated tables C and A, M4, M8 (the Aetherize decks) | 82000–82005 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0 | 0 current, 0 baseline, 24 split |
+| `boteval strength` against the pin, mixed M1–M8, this change | 80000–80003 | 64 | 40 / 24, 62.5% (50.3–73.3), Elo +89 | 14 current, 6 pinned, 12 split |
+| the same deals, develop `2908e671d` | 80000–80003 | 64 | 40 / 24, 62.5% (50.3–73.3), Elo +89 | 14 current, 6 pinned, 12 split |
+| strength suite | | 1036 positions | 901, as develop (no new miss); the pin 455 | |
+
+Against the pin every game has develop's winner; two M7 games ended on
+another turn. Both windows are rare and the games cannot tell; the
+switches are kept for the clearly wrong decisions they remove
+(`TestEndStepDrawIsPricedThroughTheNextTurn`,
+`TestAetherizeIsHeldAgainstALethalAttack`), with no regression in games
+or the suite.
+
+## A mana sink leaves a held card's mana (#6770, S75)
+
+`Config.SinkKeepsHeldMana` (`sink_hold.go`, described in
+[bot.md](bot.md)). Found by #3615's precon sweep (develop `ed1fd14ef`,
+seed 50406, dsc-endless-punishment): Suspended Sentence was offered in 8
+windows over 2 seat-games and never cast. Main phase 2 held it (`hold up:
+4 mana for Suspended Sentence`), then Theater of Horrors' `{3}{R}: 1
+damage to target opponent` took the same mana in the next opponent's
+beginning of combat (`mana sink last`), and again in upkeep. The sink now
+waits when the mana left after paying it no longer casts a held card
+(held removal, a held end-step draw, a held flash creature) that the same
+mana pays now; the end step before the bot's turn is exempt. Pinned by
+`TestSinkKeepsHeldRemovalMana` (Lion Sash's exile on an opponent's
+beginning of combat, Infernal Grasp held for Torbran on a Swamp and a
+Plains: the bot passes; with the switch off it exiles) and
+`TestSinkSpendsManaTheHoldDoesNotNeed` (a second Swamp: the sink is
+taken). `heuristic-sinkspendsheld` turns it off.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, turn budget 60, Wilson 95%
+intervals, no stalls, develop `2908e671d` plus this change, 2026-12-21
+UTC. The mixed tables are #3615 round 12's M1–M8 as explicit `--tables`
+lineups (M4 holds dsc-endless-punishment).
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-sinkspendsheld`, mixed M1–M8 | 83000–83002 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0 | 0 current, 0 baseline, 24 split |
+| `boteval strength` against the pin, mixed M1–M8, this change | 80000–80003 | 64 | 41 / 23, 64.1% (51.8–74.7), Elo +100 | 14 current, 5 pinned, 13 split |
+| the same deals, develop `2908e671d` | 80000–80003 | 64 | 40 / 24, 62.5% (50.3–73.3), Elo +89 | 14 current, 6 pinned, 12 split |
+| strength suite | | 1036 positions | 901, as develop (no new miss); the pin 455 | |
+
+Against the pin one game changed winner, to today's seat (M5, seed
+80000, swapped), and one ended a turn later. The head to head is a
+mirror. The change is kept for the clearly wrong spend it removes, with
+no regression in games or the suite.
+
+## Knapsacks bounded by their items, not by a power (#7047, S75)
+
+A 100-game early-turn study (develop `2908e671d`, curated table C, seed
+91205) died with `fatal error: out of memory` in its first game:
+Bristly Bill's "double the +1/+1 counters" had run until the loop
+breaker stopped it (CR 732), so a creature's power was near 2^30, and
+`losses` (combat.go) sized its knapsack table by the attacker's power, an
+8.6 GB allocation. The bot seat runs inside the game server, so a live
+table could crash every game on it. `gangKills` (gang.go, sized by the
+attacker's power) and `castableManaWithin` (resolution_mana.go, sized by
+the mana budget) had the same shape.
+
+`knapsack_bound.go` caps each table at the sum of its items' costs (a
+larger capacity buys nothing: every item already fits, so the answer is
+the same), and past 4096 solves the knapsack by trying every subset of
+its at most 16 items, with the table's tie rule (the later items left
+out). `castableManaWithin` returns the whole hand's mana value when the
+budget covers it. `knapsack_bound_test.go` calls each with a power or
+budget of 2^30 and holds the allocation under 1 MB, and checks over 2,000
+random small knapsacks that the subset search and the table pick the same
+set. The seed now plays past the point where it crashed, with the
+process under 2.8 GB. That game is still slow on a board that size (the
+stack sample was in the view build), which this change does not touch.
+
+The answers are unchanged on every ordinary board. Measured 2026-12-21
+UTC, the dump from `work/s82-cards` with its 35 `reversible_card`
+printings flattened, lockstep, rotation, turn budget 60:
+
+| run | tables | seeds | games | result |
+|---|---|---|---:|---|
+| against the pin, this change | mixed M1–M8 | 80000–80003 | 64 | 40 / 24, 62.5% (50.3–73.3), Elo +89; pairs 14 / 6 / 12 |
+| against the pin, develop, same deals | mixed M1–M8 | 80000–80003 | 64 | 40 / 24, the same winner and turn in every game |
+| strength suite | | 1036 positions | | 901, as develop; the pin 455 |
+
+The pinned heuristic (`aiseat/pinned/heuristic`) is frozen and keeps
+the unbounded `losses`, so a strength run against the pin can still die
+on such a board.
+
+## Monstrosity X, one-shot counter rows and Professor Onyx's edict (#7010, #3615, S75)
+
+`Config.PriceMonstrosityX` (`source_counter.go`),
+`Config.OneShotCountersNotSinks` (`mana_sink.go`) and
+`Config.PriceEdictRows` (`edict_row.go`); `heuristic-flatprecons3` turns
+all three off. Found by #3615's third precon sweep: 102 all-heuristic
+four-seat games on develop `2908e671d` (2026-12-21 UTC), the six precon
+set tables, seeds 80000 + 100·t + g (g = 0–16), `--rotate --lockstep
+--block-grace 0`, turn budget 60. Hydra Broodmaster's "{X}{X}{G}:
+Monstrosity X." declared no counters, so its X was priced at the {X}
+proxy (2.60 at X=4); priced by its X, it was still a mana sink that
+`SinkManaLast` takes after every cast, and lost its main phase to a 1.69
+cast. Zegana, Utopian Speaker's Adapt 4 (5.80) had the same fate. A
+monstrosity or adapt row puts its counters once, so it is no longer taken
+last; it still waits for the main phase and for the stack as a sink does
+(`sink-on-stack-bd532d32-1098-s2`, Polukranos in the bot's draw step,
+still passes). Professor Onyx's −3, "Each opponent sacrifices a creature
+with the greatest power", priced −0.70 beside the +1's 0.90; it is now
+priced by `edictValue`, each live opponent's least valuable creature (a
+floor: Onyx takes the greatest power).
+
+Rerun of the same deals (`boteval arena`, the dsc, m3c, lcc and otc
+tables, 17 games each) with the change, against the sweep on develop:
+
+| deck | row | develop: taken / windows (seat-games used of offered) | this change |
+|---|---|---|---|
+| dsc-death-toll | Professor Onyx, −3 | 0 / 32 (0 of 5) | 4 / 18 (3 of 5) |
+| dsc-endless-punishment | Professor Onyx, −3 | 0 / 16 (0 of 3) | 2 / 12 (2 of 4) |
+| m3c-tricky-terrain | Hydra Broodmaster, Monstrosity X | 0 / 27 (0 of 4) | 4 / 100 (4 of 4) |
+| lcc-explorers-of-the-deep | Zegana, Utopian Speaker, Adapt 4 | 0 / 19 (0 of 4) | 1 / 17 (1 of 4) |
+| otc-desert-bloom | Incubation Druid, Adapt 3 | 1 / 91 (1 of 5) | 4 / 90 (4 of 5) |
+| dsc-endless-punishment | Giggling Skitterspike, Monstrosity 5 | 1 / 34 (1 of 5) | 4 / 31 (4 of 5) |
+
+Once monstrous, Hydra Broodmaster's row stays on offer at its idle price
+(−0.25), which is why its windows rose.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, turn budget 60, Wilson 95%
+intervals, no stalls, develop `2908e671d` plus this change. The mixed
+tables are #3615 round 12's M1–M8.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-flatprecons3`, the dsc, m3c, lcc and otc precon tables | 1000–1007 | 64 | 33 / 31, 51.6% (39.6–63.4), Elo +11 (−73 to +95) | 1 / 0, 31 split |
+| `boteval strength` against the pin, mixed M1–M8, this change | 82000–82003 | 64 | 34 / 30, 53.1% (41.1–64.8), Elo +22 (−63 to +106) | 7 / 5, 20 split |
+| the same deals, develop against the pin | 82000–82003 | 64 | 34 / 30, the same; 62 of 64 games the same winner and turn, the other two the same winner a turn or two sooner (M4) | 7 / 5, 20 split |
+| strength suite | | 1036 positions | 901, as develop (no new miss); the pin 455 | |
+
+The games cannot tell the change from noise; it is kept for the clearly
+wrong prices it removes (`TestMonstrosityXPricedByItsX`,
+`TestMonstrosityXIsNotASink`, `TestOnyxEdictsThreeBigCreatures`).
+
+## Waiting for the main phase past untargeted triggers (#6719, S75)
+
+`judged-aa4f5409-1047-s2` (round 11, lost games on the wide tables): in its
+own draw step, with two opponents' "draw an additional card" triggers on
+the stack (Dictate of Kruphix and Kami of the Crescent Moon), the bot cast
+Assassin's Trophy at Kaito. The judge kept the removal and the mana for the
+main phase. WaitForMain held an instant only with an empty stack, so the
+triggers opened the window. `Config.WaitPastTriggers` (`waitmain.go`)
+holds the same casts and activations when every item on the stack is a
+triggered ability that targets nothing. `judged-a8d07aa9-807-s2` (#6700,
+Bite Down in the draw step under a Smothering Tithe trigger) passes with it
+too. Off in `heuristic-answerstriggers`.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, Wilson 95% intervals, no stalls,
+develop `eb070c56f` plus this change, 2026-12-21 UTC. The mixed tables are
+#3615 round 12's M1–M8 as explicit `--tables` lineups.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-answerstriggers`, mixed M1–M8 | 84000–84007 | 128 | 66 / 62, 51.6% (43.0–60.0), Elo +11 | 4 current, 2 baseline, 58 split |
+| `boteval strength` against the pin, mixed M1–M8 | 84000–84007 | 128 | 66 / 62, 51.6% (43.0–60.0), Elo +11 | 15 current, 13 pinned, 36 split |
+| the same, develop alone | 84000–84007 | 128 | 66 / 62, 51.6% (43.0–60.0), Elo +11 | 15 current, 13 pinned, 36 split |
+| strength suite | | 1038 positions | 910 against develop's 908, no new miss (pin 457) | |
+
+Against the pin, 12 of 128 games played differently and 4 changed winner,
+2 each way (to the bot: M4 seed 84000 and M7 seed 84003, both second
+seatings; to the pin: both seatings of M4 seed 84005). The games cannot
+tell; the change is kept for the two judged decisions it fixes.
+

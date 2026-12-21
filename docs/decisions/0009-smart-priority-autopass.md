@@ -2001,6 +2001,69 @@ frames, appended so the earlier frames are byte-identical:
 `answer_window_own_trigger_shapes_test.go` (internal/legal), each with a
 case the match leaves alone.
 
+### Amendment of 2026-12-21 (#7048): your own end step holds a cast from a hand over its maximum
+
+**Problem.** Smart auto-pass passes the viewer's own end step at the
+default settings (the step is not ticked), and a removal instant declares
+`remove`, which carries no verdict. When the viewer's hand holds more
+cards than its maximum hand size, the cleanup step makes them discard down
+to it (CR 514.1), so the instant they would have cast at their end step is
+discarded instead. The passaudit3 games (216 games, #7048) found 5 such
+plays, each discarded in the replay: Path to Exile (seed 50106, table C1,
+turn 6), Swords to Plowshares (50115, C1, turn 6), Go for the Throat
+(53100, M1, turn 5), Lightning Bolt (53115, M1, turn 4) and Cyclonic Rift
+(53406, M4, turn 6).
+
+**The rule.** At the viewer's own end step with nothing on the stack, while
+their hand holds more cards than their maximum hand size (CR 402.2, as
+`EffectiveMaxHandSizeLocked` folds it: Reliquary Tower or Thought Vessel
+lifts it), a cast of a card from that hand carries `answers_now: true`,
+whatever it declares (`answerWindow.handSizeVerdict`, internal/legal). With
+the stack empty a matched move holds in any window (rule 7's clause of
+2026-10-30), so the step stops.
+
+These are unchanged: a hand at or under the maximum, no maximum hand size,
+an opponent's end step (only the active player discards, CR 514.1),
+anything on the stack, a cast from any other zone, and every activation.
+The client and the MCP seat need no change.
+
+**Fixture and tests.** `smart_pass_agreement.json` gains
+`own_end_step_over_hand_size` ("stop") and `own_end_step_at_hand_size`
+("pass"), appended so the earlier frames are byte-identical.
+`TestAnswersNowCastAtYourOwnEndStepOverYourHandSize` (internal/legal) pins
+the window and what it leaves out.
+
+### Amendment of 2026-12-21 (#7052): the source clause holds only under a trigger that sacrifices its source
+
+**Problem.** The #6999 amendment's second clause matched any move aimed at
+the source of the viewer's own trigger on top of the stack. Its principle
+is "a play the trigger would change or lose", but as written it also matched
+every removal or burn spell that can target the viewer's own creature
+whenever that creature triggered: Lightning Strike at your own Niv-Mizzet
+over its draw trigger, Swords to Plowshares at your own Sheoldred over its
+life gain. In the passaudit3 games (216 games, develop `2908e671d`) that
+made 1,187 own-stack stops where the heuristic did nothing, 5.5 per game,
+and each move was offered again at the next stop.
+
+**The rule.** The source clause now holds only when the trigger is one of
+the keyword upkeep triggers that sacrifice their own source unless
+something is paid or done: cumulative upkeep (CR 702.24a), echo
+(CR 702.30), fading (CR 702.32a) and vanishing (CR 702.63a), read from
+`TriggeredAbility.Keyword` (`game.TriggeredKeyKeyword`,
+`sourceThreateningKeywords`). Mystic Remora's cumulative upkeep, the
+owner's shape on #6999, keeps holding for Otawara. The other three clauses
+(a move aimed at the trigger, a copy of the viewer's spell below it, an
+activation a copying trigger copies) are unchanged.
+
+**Given up.** A non-keyword trigger that sacrifices its own source (Uro's
+"sacrifice it unless it escaped") passes again, as it did before #6999. A
+declared `Purpose` flag can bring it back if wanted.
+
+**Fixture and tests.** `smart_pass_agreement.json` gains
+`own_trigger_source_left_alone` ("pass"), appended.
+`TestAnswersNowOwnTriggerThatLeavesItsSourceAloneKeepsTheVerdict`
+(internal/legal) fails without the change; the Otawara test still passes.
+
 ## Context
 
 S13 shipped the per-step "stops" grid and a global `autoPassPriority`
