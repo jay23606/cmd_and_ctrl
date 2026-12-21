@@ -488,6 +488,22 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 				reason += why
 			}
 		}
+		// #6795: an attack that bounces off a blocker, priced by its
+		// attack triggers and, vigilant, by its lack of downside
+		// (attack_bounce_off.go).
+		bounce := false
+		if !push[ap.Target] {
+			if t := p.attackTriggerValue(st, atk); t != 0 {
+				v += t
+				reason += fmt.Sprintf(" (attack triggers %+.2f)", t)
+			}
+			var bv float64
+			var why string
+			if bv, why, bounce = p.bounceOffValue(st, moves[i], atk, def, declared); bounce {
+				v += bv
+				reason += why
+			}
+		}
 		// #6608: last, so it weighs the whole attack price.
 		if !push[ap.Target] {
 			if k := p.keepValue(st, home, atk); k > 0 {
@@ -498,8 +514,12 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 		if best < 0 || v > bestVal {
 			best, bestVal, bestReason = i, v, reason
 		}
-		if v > 0 && (free < 0 || v > freeVal) && p.freeAttack(st, moves[i]) {
-			free, freeVal, freeReason = i, v, reason
+		if v > 0 && (free < 0 || v > freeVal) {
+			if p.freeAttack(st, moves[i]) {
+				free, freeVal, freeReason = i, v, reason+", free damage"
+			} else if bounce && p.bounceOffSafe(st, moves[i], atk) {
+				free, freeVal, freeReason = i, v, reason+", nothing to lose"
+			}
 		}
 		// ADR 0130 §9: the twin that exerts this attacker, taken when
 		// the exert's gain is worth more than its cost (exert.go).
@@ -548,7 +568,7 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 	if free >= 0 {
 		return aiseat.Decision{
 			Index:  free,
-			Reason: fmt.Sprintf("attack: %s, free damage (+%.2f)", freeReason, freeVal),
+			Reason: fmt.Sprintf("attack: %s (+%.2f)", freeReason, freeVal),
 		}, true
 	}
 	return aiseat.Decision{}, false
@@ -662,6 +682,9 @@ func (p *Policy) lethalPushAs(st *state, def *SeatEval, as *protocol.CardView) b
 			attackers = grownByAttackTokens(attackers, st.attackTokensMade())
 		}
 	}
+	// #7058: the activated team pumps its open mana pays for
+	// (activated_pumps_kill.go).
+	attackers = st.withActivatedPumps(attackers)
 	// #6728: commander damage and poison kill a seat this turn too
 	// (kill_tracks.go), whatever its life.
 	if p.trackKill(st, def, attackers) {
@@ -1127,6 +1150,10 @@ func (p *Policy) decideBlock(st *state, moves []legal.Move) (aiseat.Decision, bo
 	if pickedDrain > 0 && life-through-pickedDrain <= 0 {
 		life -= pickedDrain
 	}
+	// #6791 (Config.BlockHalvingHits): Shredder's hit halves what the
+	// damage leaves (block_halving.go).
+	hv := p.halvingHits(st, incoming, life, through)
+	through = hv.loss(0, 0)
 	desperate := life-through <= p.cfg.BlockChumpLife
 	// #6791 (Config.BlockNextAttack): spare tokens chump when what this
 	// combat leaves is inside the attackers' next swing.
@@ -1201,7 +1228,7 @@ func (p *Policy) decideBlock(st *state, moves []legal.Move) (aiseat.Decision, bo
 					v += wv
 					reason = "block for my planeswalker"
 				}
-			} else if saved := connects(atk, have) - connects(atk, gang) + bandSaved; saved > 0 {
+			} else if saved := hv.saved(atk, have, gang, connects(atk, have)-connects(atk, gang)+bandSaved); saved > 0 {
 				sv := 0.0
 				if desperate {
 					sv = p.desperateSaved(st, life, through, saved)

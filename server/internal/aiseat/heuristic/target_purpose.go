@@ -222,6 +222,8 @@ func tapsNoneForDamage(c *protocol.CardView, cp castParams) bool {
 func (p *Policy) pricedTargetsValue(st *state, targets []targetRef, entryOf func(targetRef) *protocol.TargetPurposeView, self, source *protocol.CardView) (float64, bool) {
 	v, priced := p.pricedTargetsGross(st, targets, entryOf, self, source)
 	v -= p.removalReturnsValue(st, targets, entryOf)
+	// #7089 (attacker_save.go): and the lethal combat damage it stops.
+	v += p.attackerRemovalSave(st, targets, entryOf, source)
 	// #6917 (kill_drains.go): and what the kills' deaths drain from the
 	// bot.
 	dv, refuse := p.killDrainCost(st, targets, func(t targetRef, c *protocol.CardView) bool {
@@ -256,9 +258,20 @@ func (p *Policy) pricedTargetsGross(st *state, targets []targetRef, entryOf func
 	priced := false
 	var noBlock []*protocol.CardView // #4977: can't-block picks, priced together
 	biter := p.biterOf(st, targets, entryOf)
+	// #7086: shrinks on one creature add up (stacked_shrinks.go).
+	stacked := p.stackedShrinks(st, targets, entryOf)
+	var stackedDone map[string]bool
+	if stacked != nil {
+		stackedDone = map[string]bool{}
+	}
 	for _, t := range targets {
 		e := entryOf(t)
 		if t.Kind != "player" {
+			if v, ok := p.stackedShrinkValue(st, t, e, stacked, stackedDone); ok {
+				cards += v
+				priced = true
+				continue
+			}
 			// #6700: a bite's picks, by the biter's damage (bites.go).
 			if biter != nil {
 				if v, ok := p.biteValue(st, biter, t); ok {
@@ -284,6 +297,13 @@ func (p *Policy) pricedTargetsGross(st *state, targets []targetRef, entryOf func
 				priced = true
 				continue
 			}
+			// #6764: a spell or an ability whose targets the row
+			// changes (redirect_choices.go).
+			if v, ok := st.redirectPickValue(p.cfg, t, e); ok {
+				cards += v
+				priced = true
+				continue
+			}
 			// #4559: a graveyard card the entry exiles (mana_sink.go).
 			if v, ok := p.graveyardExileValue(st, t, e, source); ok {
 				cards += v
@@ -301,6 +321,13 @@ func (p *Policy) pricedTargetsGross(st *state, targets []targetRef, entryOf func
 			// with the move's other such picks (cant_block.go).
 			if c, ok := p.cantBlockPick(st, t, e); ok {
 				noBlock = append(noBlock, c)
+				priced = true
+				continue
+			}
+			// #7086: a flicker, removal only of a token
+			// (flicker_picks.go).
+			if v, ok := p.flickerValue(st, t, e); ok {
+				cards += v
 				priced = true
 				continue
 			}
@@ -474,6 +501,13 @@ func (p *Policy) damageCardValue(st *state, id string, dmg int, source *protocol
 		return p.cfg.DamageChip * value * p.cfg.RemovalConfidence * st.removalBoost(p.cfg, c), true
 	case isType(c, "planeswalker"):
 		share := 0.0
+		// #7025 (spread_triggers.go): damage already on its way that
+		// takes every counter leaves nothing for this pick.
+		if p.cfg.SpreadTriggerPicks && !mine {
+			if h, ok := st.stackHarmTo(c, p.cfg.PriceStackRemoval, p.cfg.AbilitiesOnStack); ok && (h.exiled || h.removed || h.damage >= c.Counters["loyalty"]) {
+				return 0, true
+			}
+		}
 		if !protectedFrom(c, source) {
 			if loyalty := c.Counters["loyalty"]; loyalty <= dmg {
 				share = 1

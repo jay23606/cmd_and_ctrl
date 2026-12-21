@@ -168,7 +168,7 @@ func (p *Policy) holdUp(ctx context.Context, st *state, moves []legal.Move, d ai
 			continue
 		}
 		hc := &planCandidate{index: -1, card: anchor.card, value: h, cost: anchor.cost, instant: true, annotated: true, class: 3, baseClass: 3}
-		if lineLeaves(base, lineCands, hc) {
+		if p.holdLineLeaves(base, lineCands, hc) {
 			// The decision keeps this hold's mana open already.
 			return d, false
 		}
@@ -283,10 +283,11 @@ func (p *Policy) lineCandidates(st *state, moves []legal.Move, vals []float64, l
 			}
 			out = append(out, &planCandidate{index: i, move: m, card: card, value: vals[i], cost: cost})
 		case legal.KindActivate:
-			if m.Cost == nil || m.Cost.Mana == "" {
+			cost, ok := p.lineActivationCost(st, m)
+			if !ok {
 				continue
 			}
-			out = append(out, &planCandidate{index: i, move: m, value: vals[i], cost: parseManaCost(m.Cost.Mana, 0), annotated: true, class: 2, baseClass: 2})
+			out = append(out, &planCandidate{index: i, move: m, value: vals[i], cost: cost, annotated: true, class: 2, baseClass: 2})
 		default:
 			return nil, 0, false
 		}
@@ -522,6 +523,10 @@ func (p *Policy) holdCards(st *state, moves []legal.Move, vals []float64) []hold
 			}
 			chance := p.counterHoldChance(st)
 			v := holdCounterShare*p.cfg.CounterValue - st.w.Hand
+			if gv, gc, ok := p.killGuard(st); ok {
+				// #6770: it guards next turn's kill (kill_guard.go).
+				v, chance = max(v, gv), max(chance, gc)
+			}
 			if chance <= 0 || v <= 0 {
 				continue
 			}

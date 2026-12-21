@@ -62,6 +62,8 @@ func (p *Policy) valueOf(st *state, m legal.Move) (float64, string) {
 	v, reason := p.payoffOf(st, m)
 	// #4979: a lifelink grant's counters (lifegain_payoff.go).
 	v += p.lifelinkGrantPayoff(st, m)
+	// #7087 (attacker_save.go): a life gain that outlives lethal combat.
+	v += p.lifeGainSaveValue(st, m)
 	if m.Cost == nil {
 		return v, reason
 	}
@@ -77,6 +79,14 @@ func (p *Policy) valueOf(st *state, m legal.Move) (float64, string) {
 	c, refuse := p.costValue(st, st.bf[m.Source.String()], *m.Cost)
 	if refuse {
 		return suicideValue, "would pay its last life"
+	}
+	// #7023 (sacrifice_punisher.go): the poison an opponent's Bloodroot
+	// Apothecary gives for each token the move sacrifices.
+	if n := p.moveSacrificePoison(st, m); n > 0 {
+		if poisonCostLethal(st, n) {
+			return suicideValue, "its sacrifices would give it a tenth poison counter"
+		}
+		c -= poisonCostValue(st, n)
 	}
 	// #6713 (life_buys.go): an untap of the bot's lands is worth what
 	// the mana casts this turn, in place of the payoff and life proxy.
@@ -561,6 +571,16 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			}
 			if p.purposePriced(ps) {
 				v, reason, purposed = p.purposeValue(st, ps, cp.XValue, nil, false), "activate (declared purpose)", true
+				// #7090 (sweep_drains.go): an activated sweep, a
+				// planeswalker's minus, pays the death drains it sets
+				// off, as a cast one does.
+				if p.cfg.PriceActivatedSweepDrains && p.cfg.PriceSweeps && len(ps.sweeps) > 0 {
+					dv, refuse := p.sweepDrainCost(st, ps.sweeps, cp.XValue)
+					if refuse {
+						return suicideValue, "activate declined: the death drains it sets off would kill the bot"
+					}
+					v -= dv
+				}
 				// A row that taps a creature pays for it below, by when the
 				// tap happens (tapCreatureCost): a loot before combat
 				// costs the attack it replaces.
@@ -613,6 +633,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 				v, reason, purposed = av, "activate (animate to attack)", true
 				targetV = 0
 			}
+			// #7080: a Class's level-up is worth what the level adds
+			// (class_level.go), in place of ActivateBase.
+			if lv, ok := p.classLevelValue(st, src, row); ok {
+				v, reason, purposed = lv, "activate (Class level: what it adds)", true
+			}
 			// A crew before attackers is worth the crewed Vehicle's
 			// attack (crew_attack.go), in place of ActivateBase.
 			if cv, ok := p.crewAttackValue(st, src, row); ok {
@@ -632,6 +657,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			// in place of ActivateBase.
 			if ev, ok := p.edictRowValue(st, src, row, len(cp.Targets)); ok {
 				v, reason, purposed = ev, "activate (each opponent sacrifices a creature)", true
+			}
+			// #7081: "you may sacrifice a creature. When you do, …"
+			// (row_sacrifice_payoff.go), in place of ActivateBase.
+			if sv, ok := p.rowSacrificePayoffValue(st, src, row); ok {
+				v, reason, purposed = sv, "activate (sacrifice for its payoff)", true
 			}
 			// #6665: each opponent discards (opponent_discard.go).
 			if dv, ok := p.opponentsDiscardValue(st, row); ok {
@@ -687,7 +717,9 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			// Strip Mine targeting itself would otherwise beat passing.
 			// #4318: purely defensive rows pay this cost in response too;
 			// other untargeted rows without a priced purpose retain their proxy.
-			if row != nil && row.SacrificeSelf && (purposed || len(cp.Targets) > 0 || answerOnly || rider > 0) {
+			// #7079: a granted row that sacrifices a nontoken source pays
+			// for it as well (granted_sacrifice.go).
+			if row != nil && row.SacrificeSelf && (purposed || len(cp.Targets) > 0 || answerOnly || rider > 0 || p.grantedSacrificeCharged(src, row)) {
 				v -= p.selfSacrificeCost(st, src)
 			}
 			// ADR 0142 decision 6 (answers.go): a row declared `value`
@@ -1021,7 +1053,7 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	}, castEntry, card, card)
 	// #3615: an indestructible permanent, or one picked twice, is not
 	// removed by the pick (wasted_targets.go).
-	waste, idleProxy := p.wastedTargetsValue(st, card, targets, castEntry)
+	waste, idleProxy := p.wastedTargetsValue(st, card, cp, targets, castEntry)
 	targetV -= waste
 	// #6568: one-for-one removal at a token (token_removal.go).
 	targetV -= p.tokenRemovalWaste(st, card, cp, targets, castEntry)
@@ -1671,6 +1703,8 @@ func (st *state) cardTargetValue(cfg Config, id string) float64 {
 		}
 		// #6658, #6719 (engine_growth.go): the board an engine grows.
 		base += st.engineGrowth(cfg, c)
+		// #6719 (opposing_yield.go): what its declared firing rows yield.
+		base += st.opposingYield(cfg, c)
 		// #6767 (attack_tax_relief.go): the attacks a tax stops.
 		base += st.attackTaxRelief(cfg, c)
 		// #7073 (opponent_amps.go): the damage an amplifier adds.

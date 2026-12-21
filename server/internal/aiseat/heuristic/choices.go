@@ -227,6 +227,16 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if v, why, ok := st.pumpSignValue(p.cfg, ch, cp.OptionIndex); ok {
 			return v, why
 		}
+		// #6764: "tap or untap that permanent" by whose it is
+		// (redirect_choices.go).
+		if v, why, ok := st.tapOrUntapValue(p.cfg, ch, cp.OptionIndex); ok {
+			return v, why
+		}
+	case choiceRetarget:
+		// #6764: Deflecting Swat's new target (redirect_choices.go).
+		if v, why, ok := st.retargetValue(p.cfg, ch, cp.Targets); ok {
+			return v, why
+		}
 	case choiceEntryRiot:
 		return st.riotValue(ch, cp.Apply)
 	case choiceTurnSkipOrder:
@@ -336,6 +346,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if cp.Target != nil {
 			targets = append(append([]targetRef(nil), targets...), *cp.Target)
 		}
+		// #7025 (spread_triggers.go): a pick one of the bot's own items
+		// already takes is worth nothing more.
+		if rest, n := p.dropOwnRepeatedPicks(st, ch, targets); n > 0 {
+			return p.repeatedPicksValue(st, m, rest, n)
+		}
 		// #2055: the bot is choosing a target of somebody else's spell
 		// or ability ("of an opponent's choice").
 		if ch != nil && ch.PickTarget != nil && ch.PickTarget.ChosenFor != "" && ch.PickTarget.ChosenFor != st.me {
@@ -353,6 +368,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 			}
 			return st.opponentsChoiceValue(p.cfg, st.me, targets), "pick the permanent to lose"
 		}
+		// #7099: a copy's new target, by what the copied spell does to
+		// it (copy_retarget.go).
+		if v, ok := p.copyRetargetValue(st, ch, targets); ok {
+			return v, "pick target: where the copy does something"
+		}
 		// #6896: an opposing permanent whose ward the bot cannot pay
 		// counters the ability, so its pick is no pick (ward_targets.go).
 		if p.cfg.PriceUnpaidWard {
@@ -368,7 +388,7 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		// #7098: a +1/+1 counter clause declared neither way is read
 		// from its wording (counter_picks.go).
 		if p.cfg.PriceBeneficialPicks && ch != nil && ch.PickTarget != nil && (ch.PickTarget.Beneficial || st.undeclaredCounterPick(p.cfg, ch)) {
-			return st.beneficialPickValueText(p.cfg, targets, p.beneficialRepeats(st, ch.Source), st.ownPickText(ch), p.cfg.PriceOwnPickGain), "pick target: give it to our own"
+			return st.beneficialPickValueText(p.cfg, targets, p.beneficialRepeats(st, ch.Source), st.ownPickText(ch), p.cfg.PriceOwnPickGain, landOnlyPick(p.cfg, ch)), "pick target: give it to our own"
 		}
 		// #6699: a destroy does nothing to an indestructible permanent
 		// (destroy_targets.go).
@@ -383,6 +403,14 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 				return v + st.opponentsChoiceValue(p.cfg, st.me, own), "pick target: a destroy loses our own"
 			}
 			targets = rest
+		}
+		// #7099: a stun at a creature already tapped and stunned does
+		// nothing (stun_picks.go).
+		if st.pickStunsOnly(p.cfg, ch) {
+			targets = st.dropStunned(targets)
+			if st.ownStunLock() {
+				return st.lockedStunValue(p.cfg, targets), "pick target: lock it under the stun lock"
+			}
 		}
 		// #6968: a tap is worth what it stops (tap_targets.go).
 		if p.cfg.PriceTapPicks && st.pickTapsOnly(ch) {
@@ -629,6 +657,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if ch != nil && ch.ChooseDestination == chooseUntap && p.cfg.PriceUntapPicks {
 			return st.untapPickValue(cp.CardIDs, lookup), "untap our own lands"
 		}
+		// #6764: a pick played for free (Evercoat Ursine,
+		// free_play_pick.go).
+		if v, ok := p.valuePlayFree(st, ch, cp.CardIDs); ok {
+			return v, "play it for free"
+		}
 		// #2680: a prompt that says the named card goes onto the
 		// battlefield is not a discard (puts.go).
 		if v, ok := p.valuePutOntoBattlefield(st, ch, cp.CardIDs); ok {
@@ -639,7 +672,16 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if v, ok := st.valueTakenFromOutside(p.cfg, ch, cp.CardIDs); ok {
 			return v, "take the best from outside the game"
 		}
+		// The London mulligan's bottom pick prices the hand it keeps as
+		// a whole (opening_bottom.go).
+		if v, ok := p.openingBottomValue(st, ch, cp.CardIDs); ok {
+			return v, "bottom what the opening needs least"
+		}
 		if v, ok := st.valueKeptInHand(p.cfg, ch, cp.CardIDs); ok {
+			// #7074: a rummage's draws (rummage.go).
+			if d := p.rummageDrawValue(st, ch, cp.CardIDs); d != 0 {
+				return v + d, "discard the worst for the draws"
+			}
 			return v, "name the worst, keep the rest"
 		}
 		if v, ok := st.valueTakenFromLibrary(p.cfg, ch, cp.CardIDs); ok {
@@ -956,6 +998,14 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 				}
 				return 1, why
 			}
+			// #7084: a tax that spends a held card's mana (held_spend.go).
+			if decline, why, ok := p.taxAgainstHeld(st, ch); ok {
+				yes := cp.Apply != nil && *cp.Apply
+				if yes == decline {
+					return 0.25, why
+				}
+				return 1, why
+			}
 			if decline, why, ok := p.taxAgainstPlan(st, ch); ok {
 				yes := cp.Apply != nil && *cp.Apply
 				if yes == decline {
@@ -1114,6 +1164,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		// payoff less X (sacrifice_payoff.go).
 		if v, ok := p.sacrificePayoffValue(st, ch, cp.CardIDs); ok {
 			return v, "sacrifice for its payoff"
+		}
+		// #7085: Benthic Anomaly's "choose one of those creatures to
+		// copy" copies the best (foreign_picks.go).
+		if v, ok := p.chosenCopyValue(st, ch, cp.CardIDs); ok {
+			return v, "copy the best"
 		}
 		// #2680: a karoo's return, Lotus Field's sacrifice — give up
 		// the permanent worth least (puts.go).

@@ -54,8 +54,12 @@ func (g *Game) betterCostedLocked(p *Player, plan tapPlan, cost ParsedCost, xVal
 		sc, th := j.judge(c, all)
 		// judge counts each untapped source's own mana; a Signet left
 		// is worth its net gain only when the mana left can fund it.
+		// As in judge (#7033), a dear source that makes one mana (a
+		// painland's {G}) has no surplus to lean on, so beside it mana
+		// left still counts (#7093); noDearerThan keeps the alternative
+		// from spending more of it.
 		sc.left = 0
-		if th.dear == 0 {
+		if !leansOnBigDear(c, all) {
 			sc.left = manaLeftAfter(c, ordinary, costed)
 		}
 		return sc, th
@@ -134,6 +138,18 @@ func (g *Game) betterCostedLocked(p *Player, plan tapPlan, cost ParsedCost, xVal
 	return best, true
 }
 
+// leansOnBigDear reports whether `plan` books a dear source that makes
+// more than one mana (a Treasure-like or once-a-turn source with a
+// surplus), beside which mana left does not count (#6933, #7033).
+func leansOnBigDear(plan tapPlan, sources []tapSource) bool {
+	for _, e := range plan {
+		if s, ok := sourceFor(sources, e); ok && dearSource(s) && len(s.Slots) > 1 {
+			return true
+		}
+	}
+	return false
+}
+
 // costedOvershoots is overshoots for a costed plan: the mana its entries
 // make, less what the costed ones owe, is more than `cost` asks for.
 func costedOvershoots(plan tapPlan, sources []tapSource, cost ParsedCost, xValue int) bool {
@@ -143,7 +159,7 @@ func costedOvershoots(plan tapPlan, sources []tapSource, cost ParsedCost, xValue
 		if !ok {
 			continue
 		}
-		if dearSource(s) {
+		if dearSource(s) && len(s.Slots) > 1 {
 			return false
 		}
 		net += len(s.Slots) - s.Cost.Generic - len(s.Cost.Required)
@@ -333,6 +349,59 @@ func (g *Game) fullerPlanLocked(controller uuid.UUID, plan tapPlan, short Parsed
 		return nil, false
 	}
 	return best, true
+}
+
+// fewerDearPlainLocked is #6779's retry without a Signet (tapaudit8).
+// #6779 asks the costed planner for a plan with no dear candidate, and the
+// costed planner finds none on a board with no source whose ability costs
+// mana, so a plan of plain sources that spends nothing dear was never
+// tried. The coloured pass is first-found: with Vault of Champions ({W} or
+// {B}), Spectator Seating ({R} or {W}), a Mountain and a Treasure, it booked
+// the Vault for Anguished Unmaking's {W}, and the Treasure was the only
+// {B} left, so the Treasure was cracked where the Seating's {W} and the
+// Vault's {B} pay (seed 38704 r4).
+//
+// It solves once more from the same candidates less the dear ones
+// (dearSource), keeping a dear candidate the spell asks for (Wanted: a
+// Treasure for Hired Hexblade), and takes the plan when it spends strictly
+// fewer dear candidates than `plan`. A plan may tap more permanents, the
+// trade #6779 already makes.
+//
+// ORDERING ONLY, under #6779's bounds: the same cost from the same
+// candidates, the caller's locks and exclusions stay excluded, the
+// affordability probe skips it, and the payer carries the plan out on a
+// clone first (planFundsLocked).
+//
+// Caller must hold g.mu.
+func (g *Game) fewerDearPlainLocked(controller uuid.UUID, plan tapPlan, short ParsedCost, excluded map[uuid.UUID]bool, wish *autoTapWish) (tapPlan, bool) {
+	all := gatherWishedSources(g, controller, excluded, wish)
+	cheap := make([]tapSource, 0, len(all))
+	for _, s := range all {
+		if dearSource(s) && !s.Wanted {
+			continue
+		}
+		cheap = append(cheap, s)
+	}
+	if len(cheap) == len(all) {
+		return nil, false
+	}
+	sortTapSources(cheap)
+	alt, ok := g.solveTapPlanLocked(controller, cheap, short, 0, wish)
+	if !ok || dearCount(alt, all) >= dearCount(plan, all) {
+		return nil, false
+	}
+	return alt, true
+}
+
+// dearCount is how many of `plan`'s entries book a dear candidate.
+func dearCount(plan tapPlan, sources []tapSource) int {
+	n := 0
+	for _, e := range plan {
+		if s, ok := sourceFor(sources, e); ok && dearSource(s) {
+			n++
+		}
+	}
+	return n
 }
 
 // lessDearCostedLocked is #6779's retry for a plan that must spend

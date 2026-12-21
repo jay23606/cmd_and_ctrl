@@ -130,11 +130,19 @@ func (st *state) firingRowYield(cfg Config, c *protocol.CardView, pp *protocol.P
 			}
 		}
 		return v
+	case "opponent_cast":
+		// #6719 (draw_engines.go): Rhystic Study.
+		return st.opponentCastYield(cfg, once, len(st.opps))
 	case "life_gain":
 		events, life := st.expectedLifeGain(c)
 		// #6595: the life the bot's death drains gain (death_drain.go).
 		de, dl := st.deathLifeGain(cfg, c)
 		events, life = events+de, life+dl
+		// #7080: "for the first time each turn" fires once a turn at
+		// most (class_level.go).
+		if pp.OncePerTurn && events > engineTurns {
+			events = engineTurns
+		}
 		v := once * events
 		if pp.LoseLifeThatMuch && len(st.opps) > 0 {
 			v += cfg.DamageToOpponent * life

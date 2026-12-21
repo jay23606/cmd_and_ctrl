@@ -173,8 +173,9 @@ type PurposeView struct {
 	// whenever its controller discards a card it matches (ADR 0126's
 	// amendment of 2026-10-06).
 	DiscardPayoff *DiscardPayoffView `json:"discard_payoff,omitempty"`
-	// SacrificePayoff is present on a triggered row that asks "you may
-	// sacrifice" as it resolves and pays out when one goes (#6984).
+	// SacrificePayoff is present on a triggered or activated row that
+	// asks "you may sacrifice" as it resolves and pays out when one goes
+	// (#6984, #7081).
 	SacrificePayoff *SacrificePayoffView `json:"sacrifice_payoff,omitempty"`
 	// OnOpponentDiscard is present on a triggered row of a card that
 	// pays out when an opponent's spell or ability makes its controller
@@ -200,7 +201,8 @@ type PurposeView struct {
 	// "opponent_draw", "combat_damage_to_player", "creature_enters",
 	// "life_gain", "self_attacks" (#6608), "you_attack" (#6659),
 	// "self_dies" (#6712), "creature_attacks" (#6724), "saddled_attacks"
-	// (#6851), "player_attacks" (#6922) or "your_combat" (#6809), once per event. The row's other amounts are what one
+	// (#6851), "player_attacks" (#6922), "your_combat" (#6809) or
+	// "becomes_level" (#7080, once), once per event. The row's other amounts are what one
 	// firing does. Not an amount: Priced ignores it.
 	Fires string `json:"fires,omitempty"`
 	// AttackersAtLeast: a "player_attacks" row fires when any player
@@ -210,6 +212,10 @@ type PurposeView struct {
 	// PerOpponent: one firing does the row's amounts once for each
 	// opponent of its controller (#6659): Adeline's Human for each.
 	PerOpponent bool `json:"per_opponent,omitempty"`
+	// OncePerTurn: the row fires at most once each turn, on the first
+	// event (#7080): Gourmand's Talent's "for the first time each turn".
+	// Not an amount: Priced ignores it.
+	OncePerTurn bool `json:"once_per_turn,omitempty"`
 	// EnteringCounters is the +1/+1 counters a creature_enters row puts
 	// on the creature that fired it (#6595).
 	EnteringCounters int `json:"entering_counters,omitempty"`
@@ -223,6 +229,12 @@ type PurposeView struct {
 	// DrawerLosesLife: an opponent_draw row makes the opponent who drew
 	// lose this much life (#6626).
 	DrawerLosesLife int `json:"drawer_loses_life,omitempty"`
+	// SacrificerPoison: an opponent_sacrifice row gives the opponent who
+	// sacrificed this many poison counters (#7023).
+	SacrificerPoison int `json:"sacrificer_poison,omitempty"`
+	// SacrificedNoncreatureToken: an opponent_sacrifice row fires only
+	// for a noncreature token (#7023).
+	SacrificedNoncreatureToken bool `json:"sacrificed_noncreature_token,omitempty"`
 	// DoublesPlusOneCounters: on a card, +1/+1 counters put on its
 	// controller's creatures are doubled (#6595).
 	DoublesPlusOneCounters bool `json:"doubles_plus_one_counters,omitempty"`
@@ -252,6 +264,15 @@ type PurposeView struct {
 	// deals the player the attacking creature attacks (#6724):
 	// Hellrider's 1.
 	DamageDefender int `json:"damage_defender,omitempty"`
+	// CounterAnthem: on a creature_attacks row, each firing puts one
+	// counter of its kind on the row's source, and with threshold or
+	// more every creature its controller controls gets pump (#6724):
+	// Beastmaster Ascension's {kind: quest, threshold: 7, pump: +5/+5}.
+	CounterAnthem *CounterAnthemView `json:"counter_anthem,omitempty"`
+	// HalvesLife: on a combat_damage_to_player row, the player the
+	// source hits loses half their life, rounded up (#6791): Shredder,
+	// Shadow Master's.
+	HalvesLife bool `json:"halves_life,omitempty"`
 	// LifeGain is the life its controller gains.
 	LifeGain int `json:"life_gain,omitempty"`
 	// AwakenLand is the N of "Awaken N—[cost]": the +1/+1 counters put
@@ -343,6 +364,9 @@ type PurposeView struct {
 	// LoseLifeEachOpponentX: on a spell, each opponent loses X life, X
 	// the cast's announced X (#6594): Exsanguinate.
 	LoseLifeEachOpponentX bool `json:"lose_life_each_opponent_x,omitempty"`
+	// GainLifeX: on a spell, its controller gains X life, X the cast's
+	// announced X (#7087): Sphinx's Revelation.
+	GainLifeX bool `json:"gain_life_x,omitempty"`
 	// DevotionDrain: as it enters, each opponent loses X life, X its
 	// controller's devotion to these colour letters with it on the
 	// battlefield (#6724): Gray Merchant of Asphodel "B".
@@ -444,7 +468,7 @@ func (p *PurposeView) Priced() bool {
 	// How often a row fires is not what it does, and a card's counter
 	// statics are read by the permanent's cast price alone (#6595).
 	q.Fires, q.DoublesPlusOneCounters, q.CreatureEntryCounters = "", false, 0
-	q.AttackersAtLeast = 0
+	q.AttackersAtLeast, q.OncePerTurn = 0, false
 	// A team counter doubling is read by its own price, which a Config
 	// may leave off (team_counters.go).
 	q.DoublesTeamCounters = false
@@ -483,6 +507,12 @@ func (p *PurposeView) Priced() bool {
 	// And a ping for each attacker, by the swing it adds to (#6724,
 	// attack_pings.go): the card's cast is priced as before.
 	q.DamageDefender = 0
+	// A counter anthem, by the swing it adds to (#6724,
+	// counter_anthem.go): the card's cast is priced as before.
+	q.CounterAnthem = nil
+	// And a hit's halving, by the block it prices (#6791,
+	// block_halving.go): the card's cast is priced as before.
+	q.HalvesLife = false
 	return q != PurposeView{}
 }
 
@@ -539,6 +569,10 @@ type TargetPurposeView struct {
 	// PhasesOut: the clause phases the picked permanent out until its
 	// controller's next untap step (CR 702.26, #6788).
 	PhasesOut bool `json:"phases_out,omitempty"`
+	// Flickers: the clause exiles the picked permanent and returns it to
+	// the battlefield, so only a token is removed (CR 400.7, CR 111.7,
+	// #7086).
+	Flickers bool `json:"flickers,omitempty"`
 	// Copies: the clause copies the picked spell or ability on the stack
 	// for the row's controller (CR 707.10, #6758).
 	Copies bool `json:"copies,omitempty"`
@@ -546,6 +580,9 @@ type TargetPurposeView struct {
 	// end of turn, of Pump's power and toughness with Pump's keywords
 	// (#6665, Llanowar Loamspeaker).
 	Animates bool `json:"animates,omitempty"`
+	// Redirects: the clause changes the targets of the picked spell or
+	// ability on the stack (CR 115.7, #6764).
+	Redirects bool `json:"redirects,omitempty"`
 	// Copies: the clause copies the picked spell or ability on the stack
 	// ExileGrows: the card type ("permanent" or "creature") an exiled
 	// pick must have for the effect to put a +1/+1 counter on its
@@ -607,6 +644,13 @@ type DamageBonusView struct {
 }
 
 // PumpView is game.Pump on the wire: a self pump until end of turn.
+// CounterAnthemView is PurposeView.CounterAnthem (#6724).
+type CounterAnthemView struct {
+	Kind      string   `json:"kind"`
+	Threshold int      `json:"threshold"`
+	Pump      PumpView `json:"pump"`
+}
+
 type PumpView struct {
 	Power     int      `json:"power,omitempty"`
 	Toughness int      `json:"toughness,omitempty"`
@@ -637,13 +681,16 @@ type DiscardPayoffView struct {
 }
 
 // SacrificePayoffView is game.SacrificePayoff on the wire: what one
-// optional sacrifice of a triggered row buys (#6984).
+// optional sacrifice of a triggered or activated row buys (#6984, #7081).
 type SacrificePayoffView struct {
 	// DamageAtPower: damage equal to the sacrificed creature's power to
 	// any target.
 	DamageAtPower bool `json:"damage_at_power,omitempty"`
 	// DestroysNonland: destroy target nonland permanent.
 	DestroysNonland bool `json:"destroys_nonland,omitempty"`
+	// DestroysCreatureOrPlaneswalker: destroy target creature or
+	// planeswalker (#7081).
+	DestroysCreatureOrPlaneswalker bool `json:"destroys_creature_or_planeswalker,omitempty"`
 	// Tokens is the tokens it creates for its controller.
 	Tokens int `json:"tokens,omitempty"`
 	// Populate is how many times it populates.
@@ -831,7 +878,9 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		DamageToCreature:            p.DamageToCreature,
 		DamageEachOpponent:          p.DamageEachOpponent,
 		DamageDefender:              p.DamageDefender,
+		HalvesLife:                  p.HalvesLife,
 		LoseLifeEachOpponentX:       p.LoseLifeEachOpponentX,
+		GainLifeX:                   p.GainLifeX,
 		DevotionDrain:               p.DevotionDrain,
 		OpponentsCantBlock:          p.OpponentsCantBlock,
 		CounterRefundsMana:          p.CounterRefundsMana,
@@ -865,10 +914,13 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		Fires:                       string(p.Fires),
 		AttackersAtLeast:            p.AttackersAtLeast,
 		PerOpponent:                 p.PerOpponent,
+		OncePerTurn:                 p.OncePerTurn,
 		EnteringCounters:            p.EnteringCounters,
 		DrawsAtPower:                p.DrawsAtPower,
 		LoseLifeThatMuch:            p.LoseLifeThatMuch,
 		DrawerLosesLife:             p.DrawerLosesLife,
+		SacrificerPoison:            p.SacrificerPoison,
+		SacrificedNoncreatureToken:  p.SacrificedNoncreatureToken,
 		DoublesPlusOneCounters:      p.DoublesPlusOneCounters,
 		CreatureEntryCounters:       p.CreatureEntryCounters,
 	}
@@ -882,6 +934,9 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 	if pm := p.Pump; pm != nil {
 		v.Pump = &PumpView{Power: pm.Power, Toughness: pm.Toughness, Keywords: append([]string(nil), pm.Keywords...), CantBeBlocked: pm.CantBeBlocked}
 		v.Pump.CantBlock = pm.CantBlock // #4977
+	}
+	if ca := p.CounterAnthem; ca != nil {
+		v.CounterAnthem = &CounterAnthemView{Kind: ca.Kind, Threshold: ca.Threshold, Pump: PumpView{Power: ca.Pump.Power, Toughness: ca.Pump.Toughness, Keywords: append([]string(nil), ca.Pump.Keywords...)}}
 	}
 	if db := p.DamageBonus; db != nil {
 		v.DamageBonus = &DamageBonusView{Plus: db.Plus, Times: db.Times, Colors: db.Colors}
@@ -944,8 +999,10 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 				Exiles: t.Exiles, ExileGrows: t.ExileGrows,
 				UntilEndOfTurn: string(t.UntilEndOfTurn), Lasting: string(t.Lasting), Bites: t.Bites,
 				PhasesOut: t.PhasesOut, // #6788
+				Flickers:  t.Flickers,  // #7086
 				Copies:    t.Copies,    // #6758
 				Animates:  t.Animates,  // #6665
+				Redirects: t.Redirects, // #6764
 			}
 			if pm := t.Pump; pm != nil {
 				out[i].Pump = &PumpView{Power: pm.Power, Toughness: pm.Toughness, Keywords: append([]string(nil), pm.Keywords...), CantBeBlocked: pm.CantBeBlocked}
@@ -964,13 +1021,14 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 	}
 	if sp := p.SacrificePayoff; sp != nil {
 		v.SacrificePayoff = &SacrificePayoffView{
-			DamageAtPower:         sp.DamageAtPower,
-			DestroysNonland:       sp.DestroysNonland,
-			Tokens:                sp.Tokens,
-			Populate:              sp.Populate,
-			Draws:                 sp.Draws,
-			SubtypeAnthemCounters: sp.SubtypeAnthemCounters,
-			AnthemSubtype:         sp.AnthemSubtype,
+			DamageAtPower:                  sp.DamageAtPower,
+			DestroysNonland:                sp.DestroysNonland,
+			DestroysCreatureOrPlaneswalker: sp.DestroysCreatureOrPlaneswalker,
+			Tokens:                         sp.Tokens,
+			Populate:                       sp.Populate,
+			Draws:                          sp.Draws,
+			SubtypeAnthemCounters:          sp.SubtypeAnthemCounters,
+			AnthemSubtype:                  sp.AnthemSubtype,
 		}
 	}
 	if w := p.Answers.Wire(); len(w) > 0 {

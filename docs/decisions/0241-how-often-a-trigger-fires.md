@@ -2,7 +2,7 @@
 
 **Status:** Accepted · 2026-12-15 · S75 — Agents at the table: a current seat, quieter turns, sharper bots (#6595).
 **Numbering:** checked on 2026-12-15 after fetching every remote branch (2,091 refs) and listing `docs/decisions/` on each, as [README.md](README.md#picking-a-number) says. The highest number on any branch was 0240 (`feat/s82-gap12-log-flume`), so this is **0241**.
-**Amendments:** 2026-12-15, [what one death does](#amendment-2026-12-15-what-one-death-does) (#6610, #6595); 2026-12-16, [every creature's death and a counter doubling](#amendment-2026-12-16-every-creatures-death-and-a-counter-doubling) (#6595); 2026-12-16, [an attack trigger per opponent, and the commander's rows](#amendment-2026-12-16-an-attack-trigger-per-opponent-and-the-commanders-rows) (#6659); 2026-12-18, [a ping for each attacker](#amendment-2026-12-18-a-ping-for-each-attacker) (#6724); 2026-12-18, [an attack of N creatures by any player](#amendment-2026-12-18-an-attack-of-n-creatures-by-any-player) (#6922); 2026-12-21, [a trigger at the beginning of combat](#amendment-2026-12-21-a-trigger-at-the-beginning-of-combat) (#6809).
+**Amendments:** 2026-12-15, [what one death does](#amendment-2026-12-15-what-one-death-does) (#6610, #6595); 2026-12-16, [every creature's death and a counter doubling](#amendment-2026-12-16-every-creatures-death-and-a-counter-doubling) (#6595); 2026-12-16, [an attack trigger per opponent, and the commander's rows](#amendment-2026-12-16-an-attack-trigger-per-opponent-and-the-commanders-rows) (#6659); 2026-12-18, [a ping for each attacker](#amendment-2026-12-18-a-ping-for-each-attacker) (#6724); 2026-12-18, [an attack of N creatures by any player](#amendment-2026-12-18-an-attack-of-n-creatures-by-any-player) (#6922); 2026-12-21, [a trigger at the beginning of combat](#amendment-2026-12-21-a-trigger-at-the-beginning-of-combat) (#6809); 2026-12-21, [an anthem an attack's counters switch on](#amendment-2026-12-21-an-anthem-an-attacks-counters-switch-on) (#6724); 2026-12-21, [a hit that halves a life total](#amendment-2026-12-21-a-hit-that-halves-a-life-total) (#6791); 2026-12-21, [an opponent casting a spell](#amendment-2026-12-21-an-opponent-casting-a-spell) (#6719).
 **Builds on:** ADR 0126 §6 (a declared `Purpose`, catalog data the engine never reads), ADR 0033 §3 (a policy reads the view), #3072 and #3146 (landfall payoffs and `landfallCastValue`), #3165 (creature-enter payoffs), #4979 (lifegain payoffs).
 
 ## Context
@@ -95,3 +95,34 @@ The catalog already says what some triggered rows pay per event (`LandfallPayoff
 2. **`TeamCounters` (with `TeamSubtype`) is allowed on a `your_combat` row**, beside an activated row of the controller's own and a `death_payoff` trigger. Hakbal's row is `{fires: your_combat, team_counters: 1, team_subtype: Merfolk}`: an explore puts a +1/+1 counter on the creature, or a land card into its controller's hand, a card worth at least the counter, so the counter is the floor of either outcome.
 3. **The heuristic reads it in a copy only** (`Config.PriceCopiedTeamCounters`, `copy_value.go`; arena `heuristic-noengines10`): a copy of the bot's own such trigger is worth one counter per creature of the subtype it controls, times its counter doublers. `firingRowYield` has no case for it, so a cast of the card is priced as before; the yield of a combat trigger over the coming turns is not yet counted.
 4. As decision 7: nothing here is game state.
+
+## Amendment 2026-12-21: an anthem an attack's counters switch on
+
+**Context.** Beastmaster Ascension puts a quest counter on itself for each creature its controller attacks with, and with seven or more its controller's creatures get +5/+5. Judged window `judged-1aa7416f-1626-s3` (#6724): six counters, five untapped creatures and a seat on 7 with three blockers. The attack makes the seventh counter and every attacker at least 6/7, so it kills. The trigger declared nothing, so the bot read its 1/2 Spiders as they stood and cast Austere Command on its own board.
+
+**Decisions.**
+
+1. **`CounterAnthem`** (`counter_anthem`: `{kind, threshold, pump}`) on a `creature_attacks` row: each firing puts one `kind` counter on the row's source, and with `threshold` or more on it every creature its controller controls gets `pump`. Beastmaster Ascension's row is `{fires: creature_attacks, counter_anthem: {kind: quest, threshold: 7, pump: {power: 5, toughness: 5}}}`. Refused without `Fires`, on any other frequency, without a kind or a threshold of at least 1, and with a pump that does not only add (`checkFires`). The anthem itself stays the card's static; the declaration is what the trigger builds toward. `Priced` ignores it, so the card's cast is priced as before.
+2. **The heuristic** (`Config.CounterAnthems`, `aiseat/heuristic/counter_anthem.go`) adds the pump to its attackers in every check that asks what its own swing deals (`lethalCombatWith`), when the source's counters are below the threshold now and the creatures it declares bring them to it, while that attack is still to come. A token put onto the battlefield attacking adds no counter but gets the pump. The arena seats it off as `heuristic-nocounteranthems`.
+3. As decision 7: nothing here is game state.
+
+## Amendment 2026-12-21: a hit that halves a life total
+
+**Context.** Shredder, Shadow Master's "whenever Shredder deals combat damage to a player, that player loses half their life, rounded up" declared nothing. Judged window `judged-3b1af09b-2088-s1` (#6791): the bot on 14, a token copy of Shredder attacking it, and Omnath, Locus of Rage untapped. The hit takes 14 to 9 and then to 4, but the block read only the 5 damage, called 9 survivable, and took it.
+
+**Decisions.**
+
+1. **`HalvesLife`** (`halves_life`) on a `combat_damage_to_player` row: the player its source hits loses half their life, rounded up. Shredder, Shadow Master, Virtus the Veiled, Ebonblade Reaper, Unstoppable Slasher and Radioactive Man declare `{fires: combat_damage_to_player, halves_life: true}`. Refused without `Fires` and on any other frequency (`checkFires`). Grievous Wound and Scytheclaw, whose halving is not their own source's hit, declare none. `Priced` ignores it, so the card's cast is priced as before.
+2. **The heuristic** (`Config.BlockHalvingHits`, `aiseat/heuristic/block_halving.go`) reads it when it blocks: after the combat's damage, each declared attacker that connects halves what is left, rounded up, one after another. That is what the combat takes, for the desperate test and the life curve, and a block that stops such an attacker outright saves its halving with its damage. The arena seats it off as `heuristic-nohalvinghits`.
+3. As decision 7: nothing here is game state.
+
+## Amendment 2026-12-21: an opponent casting a spell
+
+**Context.** #3615's judged17 study found Loran of the Third Path's destroy aimed at a 1/1 Thopter token over an opponent's Rhystic Study (`judged-e7bdc0fd-1834-s0`), and at a Saga over an opponent's Guardian Project and Elemental Bond (`judged-b602e94c-920-s3`, #6719). None of the three said how often it draws, so each was priced as a bare enchantment. Rhystic Study fires on an event no frequency names, and Elemental Bond draws only for a creature with power 3 or more and gives a smaller one nothing, which decision 3's `draws_at_power` could not say without `entering_counters`.
+
+**Decisions.**
+
+1. **A new frequency, `opponent_cast`** (`game.FiresOpponentCast`): once for each spell an opponent of its controller casts. The row's amounts are what one firing gives its controller when the caster does not pay. Rhystic Study's row is `{fires: opponent_cast, draws: 1}`.
+2. **`draws_at_power` without `entering_counters`.** A `creature_enters` row may set `DrawsAtPower` with `Draws` alone: it draws for a creature with at least that power and does nothing for a smaller one. Elemental Bond is `{fires: creature_enters, draws: 1, draws_at_power: 3}`; `checkFires` now requires only `Draws` beside it. Guardian Project is a plain `{fires: creature_enters, draws: 1}`.
+3. **The heuristic** (`Config.PriceDrawEngines`, `aiseat/heuristic/draw_engines.go`; arena `heuristic-nodrawengines`) prices an `opponent_cast` row by one firing for each opponent of its controller on each of its next turns, on the half of them the caster does not pay, for its own cast (`firingRowYield`) and as an opponent's removal target (`opposingYield`), and counts an opponent's `draws_at_power` draw on half of its firings.
+4. As decision 7: nothing here is game state. The strength suite's frozen views holding the three cards carry the new fields, additively, as a live view of the same window does.

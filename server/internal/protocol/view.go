@@ -584,6 +584,15 @@ type PendingChoiceView struct {
 	// other prompt, and on one whose card is hidden.
 	Subject *CardView `json:"subject,omitempty"`
 
+	// RetargetItem and RetargetSlot populate a "retarget" prompt (CR
+	// 115.7, #1196): the stack item whose target is being changed and
+	// which of its targets the prompt asks about (#6764). The item is on
+	// the stack, so they show nothing any seat cannot already see. A
+	// bot reads them to weigh the new target against the one the item
+	// has now. Absent on every other prompt.
+	RetargetItem string `json:"retarget_item,omitempty"`
+	RetargetSlot int    `json:"retarget_slot,omitempty"`
+
 	// TypeOptions populates the S26 "choose_creature_type" kind: every
 	// creature type the engine knows (CR 205.3m), for the picker to
 	// filter. Materialised here from game.AllCreatureTypes rather than
@@ -6498,6 +6507,15 @@ type ActivatedAbilityView struct {
 	// never activates another player's row without one. Absent when the
 	// card declares none. Public with the row.
 	Purpose *PurposeView `json:"purpose,omitempty"`
+	// LevelAdds is, on a Class's "{cost}: Level N" row (CR 716.2a), the
+	// declared purposes of the triggered abilities level N turns on
+	// (game.ClassLevelPurposesPtr, #7080): Gourmand's Talent's level 2
+	// is a life_gain row that makes a 3/3 Raccoon. A gated ability is
+	// not one of the permanent's rows until its level is reached, so
+	// this is where the bot reads what the activation buys. Absent on
+	// every other row and when the level's abilities declare nothing.
+	// Public with the row.
+	LevelAdds []PurposeView `json:"level_adds,omitempty"`
 }
 
 // CounterCostView describes the counter components of an ability's
@@ -10752,6 +10770,9 @@ func stampActivatedAbilities(g *game.Game, bf *ZoneView) {
 	// #4770: the trigger-mana reader, taken once for the same reason; nil
 	// on every board with no triggered mana ability.
 	triggerMana, _ := g.TapTriggerManaLocked()
+	// #7065 (perf4): and "does any activation cost increase tax a mana
+	// ability", asked once for the frame instead of priced per row.
+	var manaTax game.ImposedSacrificeGate
 	for i := range bf.Cards {
 		c := &bf.Cards[i]
 		// #521: this guard used to be `c.oracleID == ""`, which
@@ -10809,7 +10830,7 @@ func stampActivatedAbilities(g *game.Game, bf *ZoneView) {
 		stampManaConditions(g, card, controller, c.ManaAbilities, restricted)
 		stampManaIdentity(g, card, controller, c.ManaAbilities)
 		stampManaCounterCosts(g, card, controller, c.ManaAbilities)
-		stampManaChargedCost(g, card, controller, c.ManaAbilities)
+		stampManaChargedCost(g, &manaTax, card, controller, c.ManaAbilities)
 		stampManaTriggerAdds(triggerMana, card, controller, c.ManaAbilities)
 		// #1369: last, after every stamp above has written into the
 		// rows. The option lists read out of the controller's HAND go
@@ -10971,7 +10992,7 @@ func (c *CardView) anyPlayerManaRowsFor(g *game.Game, card game.Card, seat uuid.
 	stampManaConditions(g, &card, seat, mine, restricted)
 	stampManaIdentity(g, &card, seat, mine)
 	stampManaCounterCosts(g, &card, seat, mine)
-	stampManaChargedCost(g, &card, seat, mine)
+	stampManaChargedCost(g, nil, &card, seat, mine)
 	// #4770: the mana its triggers would add goes to the activator's pool.
 	if tm, ok := g.TapTriggerManaLocked(); ok {
 		stampManaTriggerAdds(tm, &card, seat, mine)
@@ -11623,7 +11644,10 @@ func stampManaIdentity(g *game.Game, card *game.Card, controller uuid.UUID, view
 // discount that empties the component out completely still stamps a
 // pointer to "", which is a real answer and not the same as nil (see
 // ManaAbilityView.ChargedManaCost). Caller must hold g's read lock.
-func stampManaChargedCost(g *game.Game, card *game.Card, controller uuid.UUID, views []ManaAbilityView) {
+//
+// gate is the projection's once-per-frame "is any mana ability taxed at
+// all" answer (#7065, perf4; game.ImposedSacrificeGate); nil asks per row.
+func stampManaChargedCost(g *game.Game, gate *game.ImposedSacrificeGate, card *game.Card, controller uuid.UUID, views []ManaAbilityView) {
 	if len(views) == 0 {
 		return
 	}
@@ -11631,7 +11655,7 @@ func stampManaChargedCost(g *game.Game, card *game.Card, controller uuid.UUID, v
 	for i := range views {
 		// #5382: a tap-only row an activation cost increase taxes is
 		// stamped too, so the chip shows the {2} the engine charges.
-		if i >= len(raw) || !g.ManaAbilityChargesManaForEffect(controller, *card, raw[i]) {
+		if i >= len(raw) || !g.ManaAbilityChargesManaWith(gate, controller, *card, raw[i]) {
 			continue
 		}
 		views[i].PhyrexianSymbols, views[i].PhyrexianGranted = phyrexianSymbolsIn(g, controller, raw[i].ManaCost)
@@ -13014,6 +13038,10 @@ func viewOfPendingChoices(g *game.Game) []PendingChoiceView {
 			pt.Harmful = c.PickTargetHarmful
 			pt.Beneficial = c.PickTargetBeneficial
 			v.PickTarget = pt
+		}
+		if c.Kind == game.PendingChoiceRetarget && c.RetargetItem != uuid.Nil {
+			v.RetargetItem = c.RetargetItem.String()
+			v.RetargetSlot = c.RetargetSlot
 		}
 		// PendingChoiceTriggerOrder — S19 sub-PR 8. Resolve each
 		// pending-trigger ID to its label + source so the reorder
@@ -15423,6 +15451,9 @@ func viewOfCardPtrIDs(c *game.Card, ids *idStrings) CardView {
 	eff := game.EffectiveOf(c)
 	// One read for all three P/T fields below (#1498).
 	power, powerForComparison, toughness := game.PowerToughnessFrom(c, eff)
+	// Built once: the wire's type line, and the planeswalker test the
+	// starting loyalty reads (#7065, perf4).
+	typeLine := effectiveTypeLine(c, eff)
 	view := CardView{
 		InstanceID: c.InstanceID.String(),
 		Name:       eff.Name,
@@ -15431,7 +15462,7 @@ func viewOfCardPtrIDs(c *game.Card, ids *idStrings) CardView {
 		ScryfallID: c.ScryfallID,
 		IsToken:    game.IsTokenPtr(c),
 		TokenCopy:  game.IsTokenPtr(c) && c.OracleID != "",
-		TypeLine:   effectiveTypeLine(c, eff),
+		TypeLine:   typeLine,
 		Colors:     append([]string(nil), eff.Colors...),
 		Protection: viewOfProtection(c),
 		// S16 sub-PR 1 + hotfix: CardView.power / .toughness is the
@@ -15448,7 +15479,7 @@ func viewOfCardPtrIDs(c *game.Card, ids *idStrings) CardView {
 		Tapped:        c.Tapped,
 		Counters:      counters,
 		// #6595: printed loyalty, on a planeswalker only.
-		StartingLoyalty: viewStartingLoyalty(c, eff),
+		StartingLoyalty: viewStartingLoyalty(c, typeLine),
 		IsCommander:     c.IsCommander,
 		IsCompanion:     c.IsCompanion,
 		// ADR 0207: printed, like the name.
@@ -16348,6 +16379,14 @@ func viewOfActivatedAbilityRows(g *game.Game, c game.Card, raw []game.ActivatedA
 		// ADR 0106 §1 decision 8 and ADR 0126 §6: what the row does,
 		// and the bot's reason to reach across.
 		v.Purpose = viewOfPurpose(a.Purpose)
+		// #7080: what a Class's level-up turns on (level_adds).
+		if a.ClassLevelTo > 1 {
+			for _, lp := range game.ClassLevelPurposesPtr(&c, a.ClassLevelTo) {
+				if pv := viewOfPurpose(lp); pv != nil {
+					v.LevelAdds = append(v.LevelAdds, *pv)
+				}
+			}
+		}
 		// #1594: a computed life component (War Room's "pay life
 		// equal to the number of colors in your commanders' color
 		// identity") is priced for the controller now, through the

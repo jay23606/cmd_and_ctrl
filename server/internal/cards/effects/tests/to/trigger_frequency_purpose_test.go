@@ -51,6 +51,16 @@ func TestTriggerFrequencyDeclarations(t *testing.T) {
 		}},
 		// #6724: 1 to the defender, once for each creature its controller attacks with.
 		{"f02557b0-f422-48cb-875e-2c814c39967d", "Hellrider", []game.Purpose{{Fires: game.FiresCreatureAttacks, DamageDefender: 1}}},
+		// #6791: the player its hit damages loses half their life.
+		{"ee82947d-1cf0-4c53-84d4-81f81c6201ee", "Shredder, Shadow Master", []game.Purpose{{Fires: game.FiresCombatDamageToPlayer, HalvesLife: true}}},
+		// #7023: two poison to the opponent who sacrificed a noncreature token.
+		{"09ecb8df-2a17-4e5a-814c-474bce54794d", "Bloodroot Apothecary", []game.Purpose{
+			{Fires: game.FiresOpponentSacrifice, SacrificerPoison: 2, SacrificedNoncreatureToken: true},
+		}},
+		// #6719: the draw engines an opponent's removal is priced by.
+		{"53236dd7-845a-444c-96d5-f41ed7325d8f", "Rhystic Study", []game.Purpose{{Fires: game.FiresOpponentCast, Draws: 1}}},
+		{"4f9e07ae-6341-4b46-9f77-f17ab659d266", "Guardian Project", []game.Purpose{{Fires: game.FiresCreatureEnters, Draws: 1}}},
+		{"d9a7e5a6-3e41-4fc6-987a-18fe1b9d67dd", "Elemental Bond", []game.Purpose{{Fires: game.FiresCreatureEnters, Draws: 1, DrawsAtPower: 3}}},
 	} {
 		got := rows(c.oracle, c.name)
 		if len(got) != len(c.want) {
@@ -62,6 +72,13 @@ func TestTriggerFrequencyDeclarations(t *testing.T) {
 				t.Errorf("%s row %d declares %+v, want %+v", c.name, i, got[i], c.want[i])
 			}
 		}
+	}
+	// #6724: Beastmaster Ascension's quest counter on each attack, and
+	// the +5/+5 at seven.
+	if got := rows("11b5308d-5bc0-4782-875f-a28be36e665d", "Beastmaster Ascension"); len(got) != 1 || got[0].Fires != game.FiresCreatureAttacks ||
+		got[0].CounterAnthem == nil || got[0].CounterAnthem.Kind != "quest" || got[0].CounterAnthem.Threshold != 7 ||
+		got[0].CounterAnthem.Pump.Power != 5 || got[0].CounterAnthem.Pump.Toughness != 5 {
+		t.Errorf("Beastmaster Ascension declares %+v, want one creature_attacks row with a quest anthem of +5/+5 at 7", got)
 	}
 	for _, c := range []struct {
 		oracle, name string
@@ -102,17 +119,29 @@ func TestTriggerFrequencyGuard(t *testing.T) {
 		{"entering counters", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresCreatureEnters, EnteringCounters: 1}, ""},
 		{"entering counters on upkeep", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresYourUpkeep, EnteringCounters: 1}, "does not fire on a creature entering"},
 		{"entering counters without fires", effects.PurposeOnTriggered, game.Purpose{EnteringCounters: 1}, "without Fires"},
-		{"power split without draws", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresCreatureEnters, EnteringCounters: 2, DrawsAtPower: 3}, "without both Draws"},
+		{"power split without draws", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresCreatureEnters, EnteringCounters: 2, DrawsAtPower: 3}, "DrawsAtPower without Draws"},
 		{"that much", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresLifeGain, LoseLifeThatMuch: true}, ""},
 		{"that much on a draw", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresOpponentDraw, LoseLifeThatMuch: true}, "does not fire on its controller gaining life"},
 		{"the drawer loses", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresOpponentDraw, DrawerLosesLife: 2}, ""},
 		{"the drawer loses on upkeep", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresYourUpkeep, DrawerLosesLife: 2}, "does not fire on an opponent drawing"},
 		{"the drawer loses without fires", effects.PurposeOnTriggered, game.Purpose{DrawerLosesLife: 2}, "without Fires"},
+		{"the sacrificer's poison", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresOpponentSacrifice, SacrificerPoison: 2, SacrificedNoncreatureToken: true}, ""},
+		{"the sacrificer's poison on a draw", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresOpponentDraw, SacrificerPoison: 2}, "does not fire on an opponent sacrificing"},
+		{"the sacrificer's poison without fires", effects.PurposeOnTriggered, game.Purpose{SacrificerPoison: 2}, "without Fires opponent_sacrifice"},
+		{"a sacrifice that does nothing", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresOpponentSacrifice, SacrificedNoncreatureToken: true}, "declares nothing one firing does"},
 		{"a ping per attacker", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresCreatureAttacks, DamageDefender: 1}, ""},
 		{"a ping per attacker on its own attack", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresSelfAttacks, DamageDefender: 1}, "does not fire on each creature"},
 		{"a ping without fires", effects.PurposeOnTriggered, game.Purpose{DamageDefender: 1}, "without Fires"},
 		{"a negative ping", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresCreatureAttacks, DamageDefender: -1}, "negative"},
 		{"a firing that does nothing", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresCreatureAttacks}, "declares nothing one firing does"},
+		{"a counter anthem per attacker", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresCreatureAttacks, CounterAnthem: &game.CounterAnthem{Kind: "quest", Threshold: 7, Pump: game.Pump{Power: 5, Toughness: 5}}}, ""},
+		{"a counter anthem on its own attack", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresSelfAttacks, CounterAnthem: &game.CounterAnthem{Kind: "quest", Threshold: 7, Pump: game.Pump{Power: 5, Toughness: 5}}}, "does not fire on each creature"},
+		{"a counter anthem without fires", effects.PurposeOnTriggered, game.Purpose{CounterAnthem: &game.CounterAnthem{Kind: "quest", Threshold: 7, Pump: game.Pump{Power: 5, Toughness: 5}}}, "without Fires"},
+		{"a counter anthem without a threshold", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresCreatureAttacks, CounterAnthem: &game.CounterAnthem{Kind: "quest", Pump: game.Pump{Power: 5}}}, "threshold of at least 1"},
+		{"a counter anthem that shrinks", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresCreatureAttacks, CounterAnthem: &game.CounterAnthem{Kind: "quest", Threshold: 7, Pump: game.Pump{Power: -1}}}, "only adds"},
+		{"a hit that halves", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresCombatDamageToPlayer, HalvesLife: true}, ""},
+		{"a halving on its attack", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresSelfAttacks, HalvesLife: true}, "does not fire on its source dealing combat damage"},
+		{"a halving without fires", effects.PurposeOnTriggered, game.Purpose{HalvesLife: true}, "without Fires"},
 		{"per opponent", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresYouAttack, Tokens: 1, CreatureTokens: 1, PerOpponent: true}, ""},
 		{"per opponent without fires", effects.PurposeOnTriggered, game.Purpose{Tokens: 1, PerOpponent: true}, "without Fires"},
 		{"per opponent alone", effects.PurposeOnTriggered, game.Purpose{Fires: game.FiresYouAttack, PerOpponent: true}, "declares nothing one firing does"},

@@ -274,8 +274,11 @@ type Purpose struct {
 	// Spider's "destroy target nonland permanent", Chitterspitter's acorn
 	// counter, Promise of Aclazotz's populate. The heuristic prices each
 	// answer to that prompt as the payoff less the permanent given up.
-	// Nil is "not a sacrifice payoff". Refused on every other slot. A
-	// pointer so Purpose stays comparable.
+	// It is also set on an ACTIVATED row whose effect asks "you may
+	// sacrifice a creature" the same way (#7081: Grist, the Hunger Tide's
+	// −2), and the heuristic then prices the activation too, at the best
+	// creature to give up. Nil is "not a sacrifice payoff". Refused on
+	// every other slot. A pointer so Purpose stays comparable.
 	SacrificePayoff *SacrificePayoff
 	// OnOpponentDiscard is set on a TRIGGERED row of a card that pays
 	// out when an opponent's spell or ability makes its controller
@@ -342,6 +345,10 @@ type Purpose struct {
 	// PerOpponent: true}, a Human for each opponent. Refused without
 	// Fires.
 	PerOpponent bool
+	// OncePerTurn: the row fires at most once each turn, on the first
+	// event of the turn (#7080): Gourmand's Talent's "Whenever you gain
+	// life for the first time each turn". Refused without Fires.
+	OncePerTurn bool
 	// EnteringCounters is the +1/+1 counters a creature_enters row puts
 	// on the creature whose entering fired it (#6595): Tribute to the
 	// World Tree 2. Refused unless Fires is creature_enters.
@@ -363,6 +370,15 @@ type Purpose struct {
 	// fired it loses this much life (#6626): Sheoldred, the Apocalypse 2.
 	// Refused unless Fires is opponent_draw.
 	DrawerLosesLife int
+	// SacrificerPoison: on an opponent_sacrifice row, the opponent whose
+	// sacrifice fired it gets this many poison counters (#7023): Bloodroot
+	// Apothecary 2. Refused unless Fires is opponent_sacrifice.
+	SacrificerPoison int
+	// SacrificedNoncreatureToken: an opponent_sacrifice row fires only
+	// for a noncreature token (#7023: Bloodroot Apothecary's "an opponent
+	// sacrifices a noncreature token"). False is any permanent. Refused
+	// unless Fires is opponent_sacrifice.
+	SacrificedNoncreatureToken bool
 
 	// The fields below were added for exert (ADR 0130 §9 and its
 	// amendment of 2026-10-07). The heuristic reads them on a row the
@@ -412,6 +428,17 @@ type Purpose struct {
 	// deals the player or planeswalker the attacking creature attacks
 	// (#6724): Hellrider's 1. Refused on any other row.
 	DamageDefender int
+	// CounterAnthem is what one firing of a creature_attacks row builds
+	// toward (#6724): each firing puts one Kind counter on the row's
+	// source, and with Threshold or more on it every creature its
+	// controller controls gets Pump. Beastmaster Ascension's quest
+	// counters, seven for +5/+5. Refused on any other row. A reader
+	// counts the source's counters from the view.
+	CounterAnthem *CounterAnthem
+	// HalvesLife: on a combat_damage_to_player row, the player the
+	// source hits loses half their life, rounded up (#6791): Shredder,
+	// Shadow Master's. Refused on any other row.
+	HalvesLife bool
 	// LifeGain is the life its controller gains: Resolute Survivors' 1.
 	LifeGain int
 	// LoseLifeEachOpponent is the life each opponent loses, on a
@@ -426,6 +453,11 @@ type Purpose struct {
 	// printed number, so it is a flag the reader multiplies by the cast's
 	// X. Refused off the card.
 	LoseLifeEachOpponentX bool
+	// GainLifeX is set on a spell whose controller gains X life, X the
+	// announced X (#7087): Sphinx's Revelation, Overrule. A flag the
+	// reader multiplies by the cast's X, as LoseLifeEachOpponentX is.
+	// Refused off the card.
+	GainLifeX bool
 	// DevotionDrain is set on a permanent whose enters
 	// effect makes each opponent lose X life, X its controller's
 	// devotion (CR 700.5) to these colour letters, counted with the
@@ -844,12 +876,30 @@ const (
 	// are what one firing puts on its controller's creatures of
 	// TeamSubtype; the bot prices a copy of the trigger by them.
 	FiresYourCombat TriggerFrequency = "your_combat"
+	// FiresOpponentSacrifice: once for each permanent an opponent of its
+	// controller sacrifices (#7023; Bloodroot Apothecary's "whenever an
+	// opponent sacrifices a noncreature token, that player gets two
+	// poison counters"). The row's SacrificerPoison is what one firing
+	// gives the opponent who sacrificed; the bot charges an opponent's
+	// into each sacrifice its own moves make.
+	FiresOpponentSacrifice TriggerFrequency = "opponent_sacrifice"
+	// FiresOpponentCast: once for each spell an opponent of its
+	// controller casts (#6719; Rhystic Study's "whenever an opponent
+	// casts a spell"). The row's amounts are what one firing gives its
+	// controller when the caster does not pay.
+	FiresOpponentCast TriggerFrequency = "opponent_cast"
+	// FiresBecomesLevel: once, when its Class becomes the level that
+	// gates it (#7080; Wizard Class's "When this Class becomes level 2,
+	// draw two cards"). The row's amounts are what that one firing
+	// does; the view stamps it on the Class's level-up row (level_adds)
+	// and the bot prices the level-up by it.
+	FiresBecomesLevel TriggerFrequency = "becomes_level"
 )
 
 // Known reports whether f is one of the declared frequencies.
 func (f TriggerFrequency) Known() bool {
 	switch f {
-	case FiresYourUpkeep, FiresOpponentDraw, FiresCombatDamageToPlayer, FiresCreatureEnters, FiresLifeGain, FiresSelfAttacks, FiresYouAttack, FiresSelfDies, FiresCreatureAttacks, FiresPlayerAttacks, FiresSaddledAttacks, FiresYourCombat:
+	case FiresYourUpkeep, FiresOpponentDraw, FiresCombatDamageToPlayer, FiresCreatureEnters, FiresLifeGain, FiresSelfAttacks, FiresYouAttack, FiresSelfDies, FiresCreatureAttacks, FiresPlayerAttacks, FiresSaddledAttacks, FiresYourCombat, FiresOpponentSacrifice, FiresOpponentCast, FiresBecomesLevel:
 		return true
 	}
 	return false
@@ -996,7 +1046,9 @@ type TargetPurpose struct {
 	// Mode's teamwork counter, Monstrous Rage's Role) does not stop a
 	// benefit being declared; it is left unpriced, so the price is a
 	// floor. A change that is partly a harm and partly a benefit, or
-	// whose direction is chosen at resolution, declares nothing.
+	// whose direction is chosen at resolution, declares nothing, except
+	// a printed +N/-M, which is a harm whose point is the toughness it
+	// takes (#7086: Eldrazi Confluence's +3/-3).
 	UntilEndOfTurn TargetEffect
 	// Pump is what the change is, when it is printed in amounts: the
 	// power and toughness it adds (negative for a harm's -N/-N), the
@@ -1044,6 +1096,15 @@ type TargetPurpose struct {
 	// is gone, not as removal (#6788). Declared only on a clause that can
 	// pick a permanent, and on no other change to the same pick.
 	PhasesOut bool
+	// Flickers is set when the clause exiles its picked permanent and
+	// returns it to the battlefield (#7086): Eldrazi Confluence's "Exile
+	// target nonland permanent, then return it to the battlefield tapped
+	// under its owner's control". It comes back as a new object
+	// (CR 400.7), so only a token, which can't come back (CR 111.7), is
+	// removed; a reader prices any other pick as the permanent kept.
+	// Declared only on a clause that can pick a permanent, and on no
+	// other change to the same pick.
+	Flickers bool
 	// Copies is set when the clause copies the picked spell or ability on
 	// the stack for the row's controller (CR 707.10): Stella Lee's "Copy
 	// target instant or sorcery spell you control", Twincast, Strionic
@@ -1059,6 +1120,13 @@ type TargetPurpose struct {
 	// Declared only beside UntilEndOfTurn "benefit" and a Pump with a
 	// size, on a clause that picks a permanent.
 	Animates bool
+	// Redirects is set when the clause changes the targets of the picked
+	// spell or ability (CR 115.7): Deflecting Swat's "you may choose new
+	// targets for target spell or ability". A reader prices the pick by
+	// what moving its targets is worth, not as a counter of it: nothing
+	// for an item with no targets (#6764). Declared only on a clause that
+	// picks from the stack.
+	Redirects bool
 }
 
 // TargetEffect is TargetPurpose.UntilEndOfTurn and TargetPurpose.Lasting:
@@ -1119,7 +1187,7 @@ func (r TargetReturn) IsZero() bool { return r == TargetReturn{} }
 func (t TargetPurpose) IsZero() bool {
 	return !t.HasPlayerAmount() && t.Damage == 0 && !t.DamageIsX && t.DamagePerTapped == 0 && t.Returns.IsZero() && !t.Reanimates &&
 		!t.Exiles && t.ExileGrows == "" && t.UntilEndOfTurn == "" && t.Pump == nil &&
-		!t.PumpPowerIsX && !t.PumpToughnessIsX && t.Lasting == "" && !t.Bites && !t.PhasesOut && !t.Copies && !t.Animates
+		!t.PumpPowerIsX && !t.PumpToughnessIsX && t.Lasting == "" && !t.Bites && !t.PhasesOut && !t.Flickers && !t.Copies && !t.Animates && !t.Redirects
 }
 
 // HasPlayerAmount reports whether the entry names an amount only a
@@ -1216,6 +1284,9 @@ type SacrificePayoff struct {
 	// DestroysNonland: destroy target nonland permanent (Skyfisher
 	// Spider).
 	DestroysNonland bool
+	// DestroysCreatureOrPlaneswalker: destroy target creature or
+	// planeswalker (#7081: Grist, the Hunger Tide's −2).
+	DestroysCreatureOrPlaneswalker bool
 	// Tokens is the tokens it creates for its controller (Ziatora's
 	// three Treasures).
 	Tokens int
@@ -1282,6 +1353,16 @@ type LandfallPayoff struct {
 // and with the same rules (#3165): printed amounts only, none counted at
 // resolution.
 type CreatureEnterPayoff LandfallPayoff
+
+// CounterAnthem is Purpose.CounterAnthem (#6724): the counter kind one
+// firing puts on the row's source, the count that switches the anthem
+// on, and what the anthem gives each creature its controller controls.
+// Printed amounts.
+type CounterAnthem struct {
+	Kind      string
+	Threshold int
+	Pump      Pump
+}
 
 // DevotionGate is Purpose.CreatureAtDevotion (#6659): the colour letters
 // of the devotion a God counts ("W", "BR") and the printed threshold.
@@ -1663,8 +1744,10 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 	// #6595: a split card has no triggered rows and no statics; the
 	// first half's declaration, else the second's.
 	out.Fires, out.EnteringCounters, out.DrawsAtPower, out.LoseLifeThatMuch, out.DrawerLosesLife = p.Fires, p.EnteringCounters, p.DrawsAtPower, p.LoseLifeThatMuch, p.DrawerLosesLife
+	out.SacrificerPoison, out.SacrificedNoncreatureToken = p.SacrificerPoison, p.SacrificedNoncreatureToken
 	if out.Fires == "" {
 		out.Fires, out.EnteringCounters, out.DrawsAtPower, out.LoseLifeThatMuch, out.DrawerLosesLife = o.Fires, o.EnteringCounters, o.DrawsAtPower, o.LoseLifeThatMuch, o.DrawerLosesLife
+		out.SacrificerPoison, out.SacrificedNoncreatureToken = o.SacrificerPoison, o.SacrificedNoncreatureToken
 	}
 	out.DoublesPlusOneCounters = p.DoublesPlusOneCounters || o.DoublesPlusOneCounters
 	out.PickedRemoval = p.PickedRemoval

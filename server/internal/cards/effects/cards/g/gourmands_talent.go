@@ -50,18 +50,38 @@ func init() {
 				"During your turn, artifacts you control have \"{2}, {T}, Sacrifice this artifact: You gain 3 life.\""),
 		},
 		Triggered: []game.TriggeredAbility{
-			effects.AtLevel(2, effects.On(game.EventChangeLife, func(ev game.Event, source *game.Card, _ game.Characteristic, g *game.Game) bool {
-				return effects.SocB28FirstLifeGainThisTurn(ev, source, g)
-			}, "Gourmand's Talent — create a 3/3 green Raccoon creature token",
-				effects.Do(effects.CreateToken{Template: effects.TokenCard("3/3 green Raccoon"), N: 1}))),
-			effects.AtLevel(3, effects.On(game.EventChangeLife, func(ev game.Event, source *game.Card, _ game.Characteristic, g *game.Game) bool {
-				return effects.SocB28FirstLifeGainThisTurn(ev, source, g)
-			}, "Gourmand's Talent — put a +1/+1 counter on each creature you control",
-				effects.Do(effects.Instruction(effects.PutAPlusOneCounterOnEachCreatureYouControlStep)))),
+			gourmandsRaccoon(),
+			gourmandsCounters(),
 		},
 		Activated: []effects.ActivatedAbility{
 			effects.LevelUp(2, effects.ManaCost("{2}{G}")),
 			effects.LevelUp(3, effects.ManaCost("{3}{G}")),
 		},
 	})
+}
+
+// gourmandsRaccoon is level 2's trigger. Its purpose (#7080) says what
+// one firing makes, a 3/3 Raccoon, and that it fires on the first life
+// gain of a turn only; the view stamps it on the "{2}{G}: Level 2" row
+// (level_adds), and the bot prices the level-up by it.
+func gourmandsRaccoon() game.TriggeredAbility {
+	t := effects.AtLevel(2, effects.On(game.EventChangeLife, func(ev game.Event, source *game.Card, _ game.Characteristic, g *game.Game) bool {
+		return effects.SocB28FirstLifeGainThisTurn(ev, source, g)
+	}, "Gourmand's Talent — create a 3/3 green Raccoon creature token",
+		effects.Do(effects.CreateToken{Template: effects.TokenCard("3/3 green Raccoon"), N: 1})))
+	t.Purpose = game.Purpose{Fires: game.FiresLifeGain, OncePerTurn: true, Tokens: 1, CreatureTokens: 1, CreatureTokenPower: 3, CreatureTokenToughness: 3}
+	return t
+}
+
+// gourmandsCounters is level 3's trigger. Its purpose (#7080) says one
+// firing puts a +1/+1 counter on each creature its controller controls,
+// on the first life gain of a turn only; the bot prices the level-3 row
+// by it.
+func gourmandsCounters() game.TriggeredAbility {
+	t := effects.AtLevel(3, effects.On(game.EventChangeLife, func(ev game.Event, source *game.Card, _ game.Characteristic, g *game.Game) bool {
+		return effects.SocB28FirstLifeGainThisTurn(ev, source, g)
+	}, "Gourmand's Talent — put a +1/+1 counter on each creature you control",
+		effects.Do(effects.Instruction(effects.PutAPlusOneCounterOnEachCreatureYouControlStep))))
+	t.Purpose = game.Purpose{Fires: game.FiresLifeGain, OncePerTurn: true, TeamCounters: 1}
+	return t
 }
