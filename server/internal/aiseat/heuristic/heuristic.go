@@ -692,6 +692,14 @@ type Config struct {
 	// OwnPermanentTarget. Needs PriceTargetPurposes. Off (the baseline)
 	// prices the pick as cardTargetValue always did.
 	PriceReanimation bool
+	// ReanimateBlocksLethal adds LethalClockFloor to a declared
+	// reanimation's price when the card would be the bot's only
+	// creature that can block an opposing commander one hit from lethal
+	// (reanimate_blocker.go, #7071): Lyra back from an opponent's
+	// graveyard in front of Aurelia at 18 commander damage, over a
+	// bigger Arvinox that cannot block a flier. On in DefaultConfig; off
+	// in BaselineConfig and the arena's `heuristic-noreanimateblocker`.
+	ReanimateBlocksLethal bool
 	// ReanimateLeavesWithOwner prices a reanimation pick owned by an
 	// opponent the bot's swing kills this turn at nothing: the card
 	// leaves the game with its owner (CR 800.4a; owner_leaves.go,
@@ -957,6 +965,13 @@ type Config struct {
 	// price of a combat grant with nothing to answer. Off (the zero
 	// value) keeps those.
 	PriceSelfEvasion bool
+	// PriceAnimateAttacks prices a row of the bot's own whose target
+	// entry declares Animates (Llanowar Loamspeaker's land made a 3/3
+	// haste creature, #6665, animate_attack.go) by the attack the
+	// animated permanent makes this turn, in place of ActivateBase. Off
+	// (the zero value, and the arena's `heuristic-noanimateattacks`)
+	// keeps ActivateBase.
+	PriceAnimateAttacks bool
 	// PricePlusMinusX prices a row that gives its target "+X/-X until end
 	// of turn" with X announced (Chatterfang, Squirrel General, #6809,
 	// plus_minus_x.go) pick by pick: an opposing creature it kills at its
@@ -1380,6 +1395,14 @@ type Config struct {
 	// bot can point at it. On in DefaultConfig; off in BaselineConfig and
 	// the arena's `heuristic-nocounterthreat`.
 	PriceCounterThreat bool
+	// CounterPricesAuraGrant prices countering an opponent's Aura spell
+	// cast on its own creature by what the Aura gives that creature
+	// (double strike, a power bonus, evasion) when the creature can then
+	// attack the bot with no creature of the bot's able to block it
+	// (aura_grant.go, #7072): Battle Mastery on Aurelia. Needs
+	// PriceCounterThreat. On in DefaultConfig; off in BaselineConfig and
+	// the arena's `heuristic-auraasbody`.
+	CounterPricesAuraGrant bool
 	// KeepCounterThreat is the price a spell needs for the bot's only
 	// counter (counter_threat.go).
 	KeepCounterThreat float64
@@ -2035,6 +2058,15 @@ type Config struct {
 	// Explorer's mill took the last two cards. On in DefaultConfig; off
 	// in BaselineConfig and the arena's `heuristic-landfalldecks`.
 	LandfallKeepsLibrary bool
+	// SearchKeepsLibrary prices a cast or activation that puts lands
+	// from the library onto the battlefield as a loss when the cards it
+	// searches out, plus the bot's own declared landfall draws and mills
+	// for each of those lands, reach the cards left in its library
+	// (landfall_library.go, #6696): Kodama's Reach or Evolving Wilds
+	// with two cards left under Tatyova and Icetill Explorer. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-searchdecks`.
+	SearchKeepsLibrary bool
 	// PricePlaneswalkerLoyalty prices a planeswalker's cast with its
 	// printed loyalty as counters, as the board prices it once it
 	// resolves (engine_value.go, #6595). Off, the card in hand had no
@@ -2719,6 +2751,13 @@ type Config struct {
 	// (block_drains.go, #6791). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-noblockdrains`.
 	BlockLifeGainDrains bool
+	// BlockTargetDrains adds, to BlockLifeGainDrains' count, the
+	// attacking seat's "target opponent loses that much life" rows
+	// (Vito, Sanguine Bond) when the bot is that seat's only live
+	// opponent or the drain would kill it (block_drains.go, #6791). On
+	// in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noblocktargetdrains`.
+	BlockTargetDrains bool
 	// BlockTradeCosts prices what a block costs beyond the bodies at a
 	// total that does not need it (block_trade.go, #6797): a token
 	// attacker killed at TokenLossShare, an attacker's own dies row, a
@@ -3071,6 +3110,7 @@ func DefaultConfig() Config {
 		PriceSacrificePayoffs: true,
 		SacrificeSurplusLands: true,
 		PriceSelfEvasion:      true,
+		PriceAnimateAttacks:   true,
 		PricePlusMinusX:       true,
 		// #6809: a copy of Hakbal's explore is worth its counters.
 		PriceCopiedTeamCounters: true,
@@ -3285,6 +3325,10 @@ func DefaultConfig() Config {
 		PriceStackSweeps: true,
 		// #7073: an opponent's damage amplifier is priced by its damage.
 		PriceOpponentAmps: true,
+		// #7071: a reanimated blocker in front of a lethal commander.
+		ReanimateBlocksLethal: true,
+		// #7072: an Aura spell is countered by what it gives its host.
+		CounterPricesAuraGrant: true,
 		// #6764: a rock is no keeper past the mana wanted.
 		SurplusRocks: true,
 		// #6768: an Equipment with no creature to go on is no keeper.
@@ -3355,6 +3399,8 @@ func DefaultConfig() Config {
 		PriceBites: true,
 		// #6696: a land drop that decks the bot.
 		LandfallKeepsLibrary: true,
+		// #6696: a search for lands that decks the bot.
+		SearchKeepsLibrary: true,
 		// #6595: a planeswalker's loyalty and an Altar's outlet.
 		PricePlaneswalkerLoyalty: true,
 		PriceSacOutlets:          true,
@@ -3582,6 +3628,7 @@ func DefaultConfig() Config {
 		BlockDeathGrowth: true,
 		// #6791: lifelink drains count toward a lethal combat.
 		BlockLifeGainDrains: true,
+		BlockTargetDrains:   true,
 		// #6797: trades at a comfortable total.
 		BlockTradeCosts:    true,
 		BlockCardTradeLife: 20,
@@ -3812,6 +3859,7 @@ func BaselineConfig() Config {
 	c.BlockDeathPunish = false
 	c.BlockDeathGrowth = false
 	c.BlockLifeGainDrains = false
+	c.BlockTargetDrains = false
 	c.BlockTradeCosts = false
 	c.BlockDeathCredits = false
 	c.BlockCommanderDamage = false
@@ -3875,6 +3923,7 @@ func BaselineConfig() Config {
 	c.PriceSacrificePayoffs = false
 	c.SacrificeSurplusLands = false
 	c.PriceSelfEvasion = false
+	c.PriceAnimateAttacks = false
 	c.PricePlusMinusX = false
 	c.PriceCopiedTeamCounters = false
 	c.PayoffManaEngines = false
@@ -3993,6 +4042,8 @@ func BaselineConfig() Config {
 	c.PriceAttackTaxRelief = false
 	c.PriceStackSweeps = false
 	c.PriceOpponentAmps = false
+	c.ReanimateBlocksLethal = false
+	c.CounterPricesAuraGrant = false
 	c.SurplusRocks = false
 	c.IdleEquipmentKeep = 0
 	c.PriceEnteredCounters = false
@@ -4027,6 +4078,7 @@ func BaselineConfig() Config {
 	c.BenefitsNoThreat = false
 	c.PriceBites = false
 	c.LandfallKeepsLibrary = false
+	c.SearchKeepsLibrary = false
 	c.PricePlaneswalkerLoyalty = false
 	c.PriceSacOutlets = false
 	c.PriceEngineYield = false

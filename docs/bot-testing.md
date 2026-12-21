@@ -8595,6 +8595,35 @@ The pinned heuristic (`aiseat/pinned/heuristic`) is frozen and keeps
 the unbounded `losses`, so a strength run against the pin can still die
 on such a board.
 
+## Llanowar Loamspeaker's animated land (#6665, S75)
+
+Llanowar Loamspeaker's "{T}: Target land you control becomes a 3/3
+Elemental creature with haste until end of turn" declared only a benefit
+to its pick and kept the flat `ActivateBase`, so it was never used. Its
+target entry now declares `animates` with the creature's size in its
+`pump`, and `Config.PriceAnimateAttacks` (`animate_attack.go`; off as the
+arena's `heuristic-noanimateattacks`) prices the row, in the bot's own
+precombat main phase or beginning of combat, by the animated land's best
+attack (`attackGivenUp`). `animate_attack_test.go` pins it: the Forest
+swings into an open board (a pass with the switch off), stays home from a
+5/5 that would block and kill it, and a tapped Forest is left alone.
+
+Measured 2026-12-21 UTC on develop `4d39eb5f7`, decks from the
+`work/s82-cards` dump with its 35 `reversible_card` printings flattened,
+lockstep, rotation, turn budget 60:
+
+| run | tables | seeds | games | result |
+|---|---|---|---:|---|
+| head to head against `heuristic-noanimateattacks` | precon blc (the three Loamspeaker decks and family-matters) | 91000–91015 | 32 | 16 / 16, 50.0% (33.6–66.4), Elo +0; pairs 0 / 0 / 16 split |
+| the row's use, all four chairs `heuristic` | precon blc | 91000–91015 | 16 | used 3 times in 2 of 9 seat-games offered (65 windows) |
+| the row's use, all four chairs `heuristic-noanimateattacks` | precon blc | 91000–91015 | 16 | used 0 times in 67 windows |
+| against the pin | mixed M1–M8 | 92000–92003 | 64 | 34 / 30, 53.1% (41.1–64.8), Elo +22; the same winner as `heuristic-noanimateattacks` on the same deals in all 64 games (63 the same turn) |
+| strength suite | | 1038 positions | | 915, as develop; no new miss |
+
+No mixed table holds Loamspeaker, so the run against the pin is a check
+that nothing else moved. The games cannot tell; the change is kept for
+the decision its tests pin.
+
 ## Monstrosity X, one-shot counter rows and Professor Onyx's edict (#7010, #3615, S75)
 
 `Config.PriceMonstrosityX` (`source_counter.go`),
@@ -8794,6 +8823,19 @@ kill unblocked. Both positions pass and leave `known-misses.txt`;
 `TestDeadAnywaySwings` fails with the switch off. Off in
 `heuristic-nodeadanyway`.
 
+## Vito's drain in the block's read of a combat (#6791, S75)
+
+`Config.BlockLifeGainDrains` left the attacking seat's "target opponent
+loses that much life" rows (Vito, Thorn of the Dusk Rose, Sanguine Bond,
+Exquisite Blood) out of the life a combat costs, because their controller
+may pick another opponent. `Config.BlockTargetDrains` (`block_drains.go`)
+counts them, each lifelinker's whole combat damage per row, when the bot
+is that seat's only live opponent, or when that drain on top of the
+combat's damage would kill the bot, since its controller then takes the
+kill. `block_target_drains_test.go` covers both cases, at 16 life in a
+two-player game and at 18 in a four-player one, and each fails with the
+switch off. Off in `heuristic-noblocktargetdrains`.
+
 Decks from the `work/s82-cards` dump with its 35 `reversible_card`
 printings flattened, lockstep, rotation, Wilson 95% intervals, no stalls,
 develop `4d39eb5f7` plus this change, 2026-12-21 UTC. The mixed tables are
@@ -8811,3 +8853,44 @@ Against the pin one game of 64 changed: M5 seed 85001, first seating, went
 from a pin win on turn 16 to a bot win on turn 15. The change is kept for
 the two judged decisions it fixes, with no regression in games or the
 suite.
+
+## A land search that empties the library (#6696, S75)
+
+`judged-9685ef5d-1999-s2` (round 9): two cards left in the library, with
+Tatyova's landfall draw and Icetill Explorer's landfall mill out.
+`LandfallKeepsLibrary` already refused the land drop, and the bot's next
+picks were Kodama's Reach (+5.24) and Evolving Wilds (+4.14). Each takes
+its lands from the library, and each land sets off the same draw and
+mill. `Config.SearchKeepsLibrary` (`landfall_library.go`, `searchDecks`)
+refuses a cast or activation that declares `lands` when the cards it
+takes (its `lands`, `tutors` and `self_mill_tutor`) plus the landfall
+draws and mills for each land reach the cards left. The 17 frozen views
+holding Icetill Explorer's landfall row now carry its `landfall_payoff`
+`mills: 1`, as a live view sends it (additive). The position still
+misses: the bot now casts Courser of Kruphix and taps out over Swan Song,
+which its known-misses line says. `TestALandSearchThatDecksTheBotIsNotMade`
+pins the rule. Off in `heuristic-searchdecks`.
+
+Develop `4d39eb5f7` plus this change, 2026-12-21 UTC, decks from the
+`work/s82-cards` dump with its 35 `reversible_card` printings flattened,
+lockstep, rotation, turn budget 60, Wilson 95% intervals, no stalls. The
+mixed tables are #3615 round 12's M1–M8 as explicit `--tables` lineups.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-searchdecks`, curated A–C | 91000–91023 | 144 | 72 / 72, 50.0% (41.9–58.1), Elo +0 | 0 / 0, 72 split |
+| `boteval strength` against the pin, mixed M1–M8 | 93000–93003 | 64 | 33 / 31, 51.6% (39.6–63.4), Elo +11 | 5 current, 4 pinned, 23 split |
+| the same deals, `heuristic-searchdecks` against the pin | 93000–93003 | 64 | 33 / 31, the same; every game the same winner, one on another turn | 5 / 4, 23 split |
+| strength suite | | 1038 positions | 915, no new miss; the pin 457 | |
+
+The rule did not fire in these games: a library a few cards from empty is
+rare inside the turn budget. It is kept for the clearly wrong pick it
+removes, with no change in games or the suite.
+| head to head against `heuristic-noblocktargetdrains`, mixed M1–M8 | 86000–86007 | 128 | 64 / 64, 50.0% (41.5–58.5), Elo +0 | 0 / 0, 64 split |
+| `boteval strength` against the pin, mixed M1–M8 | 85000–85003 | 64 | 30 / 64, 46.9% (35.2–58.9), Elo −22 | 3 current, 5 pinned, 24 split |
+| the same, develop's behaviour | 85000–85003 | 64 | 30 / 64, 46.9% (35.2–58.9), Elo −22 | 3 current, 5 pinned, 24 split |
+| strength suite | | 1038 positions | 915, the same as develop, no new miss (pin 457) | |
+
+Against the pin every game has develop's winner; one (M7 seed 85000,
+second seating) ends on turn 13 instead of 22. The games cannot tell; the
+change is kept for the combat it no longer calls survivable.
