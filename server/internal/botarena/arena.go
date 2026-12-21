@@ -1506,6 +1506,15 @@ const VariantNoCountedDrawsLast = "nocounteddrawslast"
 // NoCountedDrawsLastContestant is an arena name only.
 const NoCountedDrawsLastContestant = string(tiers.Heuristic) + "-" + VariantNoCountedDrawsLast
 
+// VariantNoLandSpendRocks is today's heuristic pricing the land drop's
+// spend without a rock cast this turn or a land's trigger mana
+// (Config.LandSpendRocks off, #7050), seated as
+// `heuristic-nolandspendrocks`.
+const VariantNoLandSpendRocks = "nolandspendrocks"
+
+// NoLandSpendRocksContestant is an arena name only.
+const NoLandSpendRocksContestant = string(tiers.Heuristic) + "-" + VariantNoLandSpendRocks
+
 // VariantKeepOneLand is today's heuristic keeping a one-land six at the
 // stop, as before #6702's second slice (Config.MulliganOneLandTo 0),
 // seated as `heuristic-keeponeland`.
@@ -1647,6 +1656,15 @@ const VariantFreeLife = "freelife"
 
 // FreeLifeContestant is an arena name only.
 const FreeLifeContestant = string(tiers.Heuristic) + "-" + VariantFreeLife
+
+// VariantFreeResolutionLife is today's heuristic leaving the life a
+// spell's resolution takes free, as before #7056 and #7057
+// (Config.PriceResolutionLife false), seated as
+// `heuristic-freeresolutionlife`.
+const VariantFreeResolutionLife = "freeresolutionlife"
+
+// FreeResolutionLifeContestant is an arena name only.
+const FreeResolutionLifeContestant = string(tiers.Heuristic) + "-" + VariantFreeResolutionLife
 
 // VariantFreeDamage is today's heuristic casting a symmetric upkeep
 // damage engine as before #6793 (Config.PriceSymmetricDamage false),
@@ -2632,6 +2650,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoCommanderEngine}, nil
 	case NoCountedDrawsLastContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoCountedDrawsLast}, nil
+	case NoLandSpendRocksContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoLandSpendRocks}, nil
 	case KeepOneLandContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantKeepOneLand}, nil
 	case NoHandFlashbackContestant:
@@ -2668,6 +2688,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFreeXLife}, nil
 	case FreeLifeContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFreeLife}, nil
+	case FreeResolutionLifeContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFreeResolutionLife}, nil
 	case FreeDamageContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFreeDamage}, nil
 	case NoGrowthContestant:
@@ -3179,7 +3201,7 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNoCheckLand, VariantShockFirst, VariantLandSpendOff, VariantNoLandFacts:
 		return true
-	case VariantNoCommanderEngine, VariantNoCountedDrawsLast:
+	case VariantNoCommanderEngine, VariantNoCountedDrawsLast, VariantNoLandSpendRocks:
 		return true
 	case VariantNoHandFlashback, VariantNoHandRecast, VariantNoBogDredge:
 		return true
@@ -3196,6 +3218,8 @@ func knownVariant(v string) bool {
 	case VariantFreeXLife:
 		return true
 	case VariantFreeLife:
+		return true
+	case VariantFreeResolutionLife:
 		return true
 	case VariantFreeDamage:
 		return true
@@ -4498,6 +4522,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.PlanCountedDrawsLast = false
 		opt.Heuristic = &h
+	case VariantNoLandSpendRocks:
+		h := heuristic.DefaultConfig()
+		h.LandSpendRocks = false
+		opt.Heuristic = &h
 	case VariantKeepOneLand:
 		h := heuristic.DefaultConfig()
 		h.MulliganOneLandTo = 0
@@ -4541,6 +4569,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantFreeLife:
 		h := heuristic.DefaultConfig()
 		h.PriceLifeBuys = false
+		opt.Heuristic = &h
+	case VariantFreeResolutionLife:
+		h := heuristic.DefaultConfig()
+		h.PriceResolutionLife = false
 		opt.Heuristic = &h
 	case VariantFreeDamage:
 		h := heuristic.DefaultConfig()
