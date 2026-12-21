@@ -6957,7 +6957,7 @@ games; it ships for the decision it corrects.
   - `AISEAT_SOAK_GAMES=N` — independent of the master gate; runs `TestRandomBotSoak` for N games. `AISEAT_SOAK_POLICY=random|heuristic|mixed` picks what fills the seats (default `random`), and `AISEAT_SOAK_SEED=<uint64>` pins the base seed (default: the clock). Game *i* uses `base+i`, and the run logs the base seed and the replay command before the first game, so a green artifact still says which hundred tables were played. A stall prints its own seed too. The nightly `bot-soak-4p` job sets `AISEAT_SOAK_GAMES=100` — S31 exit criterion 4 (#685) — with `AISEAT_SOAK_SEED` derived from the UTC date times 1000, so consecutive nights fuzz disjoint tables rather than overlapping in 99 of 100 games; `bot-soak-2p` plays 100 two-seat games from that seed plus 500. Both take their seeds and the commit they test from the `bot-soak-seed` job.
   - `CMDCTRL_PRINTED_CACHE_CHECKS=0` — set it when **profiling or benchmarking** a test binary (the 3-game soak at `AISEAT_SOAK_SEED=20260923000`, `GOMAXPROCS=2` is the usual recipe). In every test binary each hit of `game`'s printed-characteristic cache is rebuilt and compared ([#1498](https://github.com/krakenhavoc/cmd_and_ctrl/issues/1498), `game/printed_cache.go`), which is the whole suite doubling as the cache's invalidation test — and exactly the cost the cache saves, so a profile taken with the check on shows it (`checkPrintedEntry`). It cannot turn the check on in production.
   - `AISEAT_PERF=1` — `TestPerMoveCost` (`aiseat/permove_cost_test.go`, #3615): seed 7354, `TestAFreeTableSpendsNothing`'s, played lockstep to turn 20, logging ns, allocs and bytes per applied move. It is the number to read when the whole-game tests creep toward their timeouts: one fixed game, so two builds are measured on the same moves. `AISEAT_PERF_SEEDS=a,b,…` plays other seeds, `AISEAT_PERF_MOVES=<path>` writes each seed's move log to `<path>.<seed>`, and `AISEAT_PERF_FIXED_IDS=1` draws every UUID from a seeded stream, so with `AISEAT_DECISION_LOG_MODE=all` two builds' decision logs carry the same views and compare byte for byte (timestamps aside). That comparison is how a performance change shows it changed no decision. Add `-cpuprofile` / `-memprofile` for profiles. On 2026-12-13 develop measured 4.4 ms, 11.2k allocs and 4.3 MB per move on an idle 4-core box; the profile was half projections of the game (`protocol.ViewOfGame`), which `ws.Room` now builds once per game write and shares between the commit's broadcast and the next seat's `ViewFor`.
-  - `BOTARENA_PERF=1` with `CMDCTRL_SCRYFALL_DUMP` — `TestPerfBigBoardTable` (`botarena/perf_table_internal_test.go`, #3615 perf3): the big-board table a human or MCP seat sits at. Four heuristic seats play the token, aristocrats, wide and blc precon tables lockstep (seeds 47000–47002 by default, 30 turns); the fourth chair stands in for the human. It reports, per table and in total, the wall time of a bot decision window, the policy's `Decide` alone, a full room view and a legal-move enumeration (both timed at every eighth commit on boards of 40 or more permanents), and the human seat's wait: the bots' wall time between two of its decisions. `BOTARENA_PERF_SEEDS`, `BOTARENA_PERF_TURNS`, `BOTARENA_PERF_TABLES` and `BOTARENA_PERF_MOVES=<path>` tune it. With `BOTARENA_PERF_FIXED_IDS=1` each sample also logs a digest of the full view and of the enumerated moves, so two builds' logs match only if every move and every sampled view did. `BenchmarkPerf3BigBoardCommit` is one commit on a 150-permanent board: the view and the four seats' asks.
+  - `BOTARENA_PERF=1` with `CMDCTRL_SCRYFALL_DUMP` — `TestPerfBigBoardTable` (`botarena/perf_table_internal_test.go`, #3615 perf3): the big-board table a human or MCP seat sits at. Four heuristic seats play the token, aristocrats, wide and blc precon tables lockstep (seeds 47000–47002 by default, 30 turns); the fourth chair stands in for the human. It reports, per table and in total, the wall time of a bot decision window, the policy's `Decide` alone, a full room view and a legal-move enumeration (both timed at every eighth commit on boards of 40 or more permanents), and the human seat's wait: the bots' wall time between two of its decisions. `BOTARENA_PERF_SEEDS`, `BOTARENA_PERF_TURNS`, `BOTARENA_PERF_TABLES` and `BOTARENA_PERF_MOVES=<path>` tune it. With `BOTARENA_PERF_FIXED_IDS=1` each sample also logs a digest of the full view and of the enumerated moves, so two builds' logs match only if every move and every sampled view did. `BenchmarkPerf3BigBoardCommit` is one commit on a 150-permanent board: the view and the four seats' asks. Since the bots got stronger its games no longer reach 150 permanents; `BenchmarkPerf4BigBoardView` (`botarena/perf4_internal_test.go`, #7065) is one view rebuild on the first board of `BOTARENA_PERF_BOARD` (80) permanents at `BOTARENA_PERF_SEED` (47004), and `TestPerf4AnswersAsBefore` holds perf4's view cuts to the answers they replaced. The perf binaries are test binaries, so the printed-characteristic cache's hit-and-verify (`CMDCTRL_PRINTED_CACHE_CHECKS`) is in their profiles and not in production's.
   - `AISEAT_DEBUG=1` — per-move log in the runner tests.
   - `AISEAT_LIVE_MODEL_TESTS=1` — **the only test in the tree that talks to a model over a network** (`aiseat/model/improvise_live_test.go`, #686): it sends one real improvisation call and checks the bundle against the rail the runner would put it through. Needs a transport too (`CMDCTRL_ANTHROPIC_API_KEY`, or `CMDCTRL_OPENAI_ENDPOINT` plus `CMDCTRL_BOT_MODEL`) and skips without one. **No workflow sets it and none should**: CI has no key, and a test whose result depends on a model's judgement is not a gate. Everything else in that package runs against `model.FakeClient`.
   - `AISEAT_DECISION_LOG=<dir>` — writes a per-game decision log for every game played through `playGame`/`playGameIn` (the same writer the server uses, `aiseat/decisionlog`). Unset (the default, and CI) costs nothing: the runner builds no event without an observer. `AISEAT_DECISION_LOG_MODE` takes the same three values as the server variable. This is how the position corpus gets harvested, and what `TestDecisionLogReplaysOffline` uses to prove a recorded window re-decides identically offline. **Mind the disk**: a four-seat game writes a few thousand windows and a four-player board view is ~50 KiB, so one game is 100–250 MiB. `escalated` only saves anything for policies that run Layer A (the `heuristic` TIER, `rules.NewFilter(heuristic.New(), …)`); the bare `heuristic.New()` the whole-game tests seat reports every window as Layer B and keeps them all in full.
@@ -8871,6 +8871,22 @@ misses: the bot now casts Courser of Kruphix and taps out over Swan Song,
 which its known-misses line says. `TestALandSearchThatDecksTheBotIsNotMade`
 pins the rule. Off in `heuristic-searchdecks`.
 
+## A blocker sacrificed before combat damage (#6700, S75)
+
+`judged-babdf269-1398-s1` (round 9): in the declare blockers step the
+bot sacrificed its blocking Meren of Clan Nel Toth to Umbral Collar
+Zealot for one surveil. Meren dies in combat anyway, which is why
+sacrifice.go's "dying anyway" bar took it. But dying now, it fired the
+attacking seat's Cordial Vampire before damage: a +1/+1 counter on each
+of five unblocked Vampires at the bot. `Config.EarlyDeathGrowth`
+(`early_death_growth.go`) keeps such a sacrifice off that bar when an
+opposing `death_payoff` row that sees any creature die declares
+`team_counters` and its controller has a matching attacker at the bot that
+nothing blocks or that tramples. The position passes; its known-misses
+line is removed. `TestBlockerIsNotSacrificedIntoCordialVampire` fails with
+the switch off. Off in `heuristic-earlydeaths`. Yahenni's own counter is
+not declared, so it is not counted.
+
 Develop `4d39eb5f7` plus this change, 2026-12-21 UTC, decks from the
 `work/s82-cards` dump with its 35 `reversible_card` printings flattened,
 lockstep, rotation, turn budget 60, Wilson 95% intervals, no stalls. The
@@ -9156,3 +9172,178 @@ in both seatings went to ramp first. The two judged windows it was built
 for, `judged-a7a7de1a-261-s1` (Mind Stone over Arc Trail at an X=1
 Goldvein Hydra) and `judged-ad718dd3-369-s2` (Arcane Signet or Nature's
 Lore over Goldvein Hydra for X=1), now pass and left `known-misses.txt`.
+
+## Attacks that bounce off a blocker (#6795, S75)
+
+`Config.AttackBounceOff` (docs/bot.md, "An attack that bounces off a
+blocker") builds the owner's decision of 2026-12-21: a vigilant attack
+that bounces off a blocker with no downside is worth 0.10 and is sent
+when nothing clears the bar; the bot's attack triggers are counted on
+every attack it prices one at a time; a bounce-off with neither stays
+worth nothing. `heuristic-nobounceoff` is the switch off.
+
+**Positions.** Three hand-built `combat` / `bounce-off` positions, a 2/4
+into three seats that each hold one untapped 2/3:
+`bounce-off-vigilant-s0` (vigilance: attack), `bounce-off-trigger-s0`
+(an attack trigger that draws a card: attack) and `bounce-off-plain-s0`
+(neither: pass). Today's heuristic passes all three; with the switch off
+it misses the first two (`TestBounceOffPositions`). The pin attacks in
+all three, so it misses the plain one. `judged-41b97135-1738-s3` (#3615)
+now sends the vigilant Ms. Bumbleflower at the player instead of
+passing; the judge wanted Garruk, so it stays a known miss with its new
+pick. The suite goes from 917 of 1039 (develop `47423f476`) to 920 of
+1042; the pin from 458 to 460.
+
+**Games.** Measured on develop `4d39eb5f7` plus the change, 2026-12-21
+UTC, decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, Wilson 95% intervals, no
+stalls. The mixed tables are #6850's M1–M8. The 3-seat tables are
+`boteval arena` runs over four deck triples (boros-voltron,
+mono-white-weenie, selesnya-tokens; atraxa-superfriends,
+mono-green-stompy, mardu-vampires; otc-most-wanted, golgari-reanimator,
+esper-control; dsc-death-toll, izzet-spellslinger, gruul-counters), 12
+games each, seeds 91000–91011, once with one chair of the first policy
+and two of the second and once the other way round, so each side holds
+half the chairs (`boteval strength` needs an even number of chairs).
+
+| run | tables, seeds | games | result | paired |
+|---|---|---:|---|---|
+| head to head against `heuristic-nobounceoff` | mixed M1–M8, 90000–90003 | 64 | 32 / 32, 50.0% (38.1–61.9), Elo +0 | 0 / 0, 32 split |
+| against the pin, switch on | mixed M1–M8, 90000–90003 | 64 | 36 / 28, 56.2% (44.1–67.7), Elo +44 | 9 / 5, 18 split |
+| against the pin, switch off, same deals | mixed M1–M8, 90000–90003 | 64 | 36 / 28, 56.2% (44.1–67.7), Elo +44 | 9 / 5, 18 split; 62 of 64 games the same winner and turn as the switch on |
+| head to head against `heuristic-nobounceoff` | 3-seat, 91000–91011 | 96 | 41 / 55, 42.7% (33.3–52.7), Elo −51 (−121 to +19) | 94 of 96 games the same winner and turn as all three chairs switched off; the other 2 keep their winner |
+| against the pin, switch on | 3-seat, 91000–91011 | 96 | 60 / 36, 62.5% (52.5–71.5), Elo +89 (+17 to +160) | |
+| against the pin, switch off, same deals | 3-seat, 91000–91011 | 96 | 60 / 36, 62.5% (52.5–71.5), Elo +89 (+17 to +160) | 95 of 96 games the same winner and turn as the switch on |
+
+The 3-seat head to head's lean is the chair split, not the switch: run
+again against a table with every chair switched off, on the same seeds,
+94 of the 96 games replay move for move and the other two have the same
+winner. In 48 all-heuristic games with decision logs (seeds 92000–92003
+on M1–M8 and the four triples), the switch decided 13 vigilant
+bounce-off attacks (12 sent under the bar) and priced attack triggers
+into 14 of 1808 attack decisions (12 for Adeline's Humans, 2 for the
+bot's own Aurelia, the Law Above's attack-count draw). The
+games cannot tell it from noise. It ships on, for the decisions the owner
+named, with no regression in games or the suite.
+wide tables hold mardu-vampires (Cordial Vampire) and golgari-reanimator
+(Umbral Collar Zealot).
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-earlydeaths`, wide D–E | 92000–92023 | 96 | 46 / 50, 47.9% (38.2–57.8), Elo −14 | 0 current, 2 baseline, 46 split |
+| the same, second batch | 92100–92123 | 96 | 47 / 47 and 2 draws, 50.0% (40.1–59.9), Elo +0 | 0 / 0, 47 split, 1 drawn |
+| **both** | | 192 | 93 / 97, 48.9% (41.9–56.0) | 0 current, 2 baseline |
+| `boteval strength` against the pin, mixed M1–M8 | 93000–93003 | 64 | 33 / 31, 51.6% (39.6–63.4), Elo +11; every game the same winner and turn as develop | 5 current, 4 pinned, 23 split |
+| strength suite | | 1038 positions | 916 against develop's 915, no new miss; the pin 457 | |
+
+The games cannot tell the change from noise. It is kept for the judged
+decision it fixes, with no change against the pin.
+
+## Sacrifices under an opponent's Bloodroot Apothecary (#7023, S75)
+
+With `PriceSacrificePunishers` each permanent a move sacrifices, and each
+Treasure its payment cracks, costs the poison an opponent's
+`opponent_sacrifice` row gives (`sacrifice_punisher.go`), and a move that
+reaches ten counters is refused. `sacrifice_punisher_test.go` pins 54000 B
+turn 28: at 34 life and 8 poison the Blood token's draw is a pass
+(`heuristic-nosacpunishers` cracks it), a cast the lands pay is priced as
+without the Apothecary, one that needs the Treasure is charged its two
+counters, and at 8 poison it is refused.
+
+## Triggers that stack together, one pick each (#7025, S75)
+
+With `SpreadTriggerPicks` a trigger of the bot's own does not aim at a pick
+an item of its own already takes, on the stack or announced in the pending
+batch (`spread_triggers.go`). `spread_triggers_test.go` pins the issue's
+three windows: Hullbreaker Horror's second bounce goes at Meren once the
+first is announced at Mondrak (53010 B turn 28), Omnath's second 3 at
+Elspeth once the first kills The Eternal Wanderer (53106 A turn 47), and
+Coercive Recruiter's second steal at Hakbal once the first takes Thassa
+(54106 A turn 29). `heuristic-nospreadtriggers` repeats each pick.
+
+Develop `4d39eb5f7` plus this change, 2026-12-21 UTC, the `work/s82-cards`
+dump with its 35 `reversible_card` printings flattened, lockstep, rotation,
+turn budget 60:
+
+| run | tables | seeds | games | result | deals won both seatings |
+|---|---|---|---:|---|---|
+| head to head, `--baseline heuristic-nosacpunishers` | precon blc (the Apothecary's table) | 91000–91023 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0 | none: 24 split |
+| head to head, the same | precon blc | 91024–91119 | 192 | 95 / 97, 49.5% (42.5–56.5), Elo −4 (−53 to +45) | 1 current, 2 baseline, 93 split |
+| the issue's deal against the pin | precon blc | 54000 | 2 | 1 / 1; `heuristic-nosacpunishers` 0 / 2, as filed | the swapped seating flips to current |
+| against the pin, this change | mixed M1–M8 | 93000–93003 | 64 | 33 / 31, 51.6% (39.6–63.4), Elo +11 | 5 current, 4 pinned, 23 split |
+| against the pin, develop (`heuristic-nosacpunishers`), same deals | mixed M1–M8 | 93000–93003 | 64 | 33 / 31, every game the same | the same |
+
+Strength suite: 915 of 1038, the same as develop, no new miss. The window is
+rare (one deck holds the Apothecary), so the games cannot tell; the change
+is kept for the game it stops throwing away. The auto-tapper already spends
+a source that sacrifices itself last (`autotap.go` `lastResort`), so a
+Treasure is cracked only when nothing else pays.
+| head to head, `--baseline heuristic-nospreadtriggers` | wide B (Omnath, Hullbreaker), precon lcc (Coercive Recruiter) | 94000–94047 | 192 | 96 / 96, 50.0% (43.0–57.0), Elo +0; wide B 49 / 47, lcc 47 / 49 | 2 current, 2 baseline, 92 split |
+| against the pin, this change | mixed M1–M8 | 93000–93003 | 64 | 33 / 31, 51.6% (39.6–63.4), Elo +11 | 5 current, 4 pinned, 23 split |
+| against the pin, develop, same deals | mixed M1–M8 | 93000–93003 | 64 | 33 / 31, every game the same | the same |
+
+Strength suite: 915 of 1038, the same as develop, no new miss. The games
+cannot tell; the change is kept for the fizzled triggers it removes.
+Threaten clauses (Coercive Recruiter) still declare no purpose, so a God
+below devotion is still priced as a creature to steal: left on #7025.
+
+## A granted row pays for the card it sacrifices (#7079, S75)
+
+`Config.ChargeGrantedSacrifice` (`granted_sacrifice.go`);
+`heuristic-freegrantedsacrifice` turns it off. Found by #3615's fourth
+precon sweep: 228 all-heuristic four-seat games on develop `4d39eb5f7`
+(roll-up 14), the six precon set tables (seeds 50000 + 100·t + g,
+g = 0–9) and 24 mixed tables, one per precon beside an aggro, a combo and
+a control curated deck (seeds 51000 + 100·i + g, g = 0–6). Gourmand's
+Talent makes the bot's artifacts Foods on its turn. The granted row,
+"{2}, {T}, Sacrifice this artifact: You gain 3 life.", declares only
+`value` and has no target, so it kept the flat `ActivateBase` with its
+source free: Sol Ring at 41 life (50000 T12), Swiftfoot Boots (50006 T8),
+Helm of the Host, Lightning Greaves and a 7-mana Rolling Hamsphere
+(50007 T8, T9, T11) and Arcane Signet (51206 T16) went for 3 life each.
+A granted row on a nontoken source now pays `selfSacrificeCost`, as a
+priced row does; a token keeps the proxy.
+
+Replaying the 228 deals with the change: no nontoken artifact sacrificed
+for life (Food and Treasure tokens still are), 224 games the same winner
+and turn, 1 changed winner (50006).
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, Wilson 95% intervals, no stalls,
+2026-12-21 UTC. The mixed tables M1–M8 are #3615 round 12's, as explicit
+`--tables` lineups.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-freegrantedsacrifice`, the blc precon table and the three Gourmand decks' mixed tables | 61000–61007 | 64 | 32 / 32, 50.0% (38.1–61.9), Elo +0 | 0 / 0, 32 split |
+| `boteval strength` against the pin, precon tables | 62000–62003 | 48 | 34 / 14, 70.8% (56.8–81.8), Elo +154 | 10 current, 0 pinned, 14 split |
+| the same, with the switch off (develop) | 62000–62003 | 48 | 34 / 14, the same | the same |
+| `boteval strength` against the pin, mixed M1–M8 | 62100–62103 | 64 | 41 / 23, 64.1% (51.8–74.7), Elo +100 | 15 current, 6 pinned, 11 split |
+| the same, with the switch off (develop) | 62100–62103 | 64 | 41 / 23, the same | the same |
+| strength suite | | 1038 positions | 915, as develop (no new miss); the pin 457 | |
+
+The games cannot tell: the window is rare (Gourmand's Talent on the
+battlefield, a nontoken artifact and two spare mana with nothing better).
+The change is kept for the clearly wrong trade it removes
+(`TestGrantedFoodRowPaysForSolRing`, `TestGrantedFoodRowOnATokenKeepsItsProxy`).
+
+## Growth Spiral's draw and Chitterspitter's Squirrel declared (#7081, S75)
+
+Two precon rows declared nothing the heuristic prices (#3615's fourth
+precon sweep, develop `4d39eb5f7`): Growth Spiral only `value`, so its
+draw counted for nothing (cast in 0 of 94 windows on m3c-tricky-terrain),
+and Chitterspitter's "{G}, {T}: Create a 1/1 green Squirrel creature
+token." only `makes_blocker`, so #7011's token body was not read and the
+row kept the flat 0.50. Both declare them now, as Ant Queen does. Catalog
+data only, so both policies read it; there is no switch.
+
+Replaying the sweep's blc and m3c deals (20 precon-table games and the
+eight decks' 56 mixed-table games, seeds as #7079's): Chitterspitter's
+row is priced 1.04 and taken 12 times in 6 seat-games (develop: 7, at
+0.50), Growth Spiral cast once in 46 windows (develop: 0 of 94). No game
+changed winner, 74 of 76 the same winner and turn. Growth Spiral is still
+priced 0.10 in the bot's main phase, so the end-step cast is what is left
+(cf. #6593). Against the pin on the precon tables (seeds 62000–62003, 48
+games): 34 / 14, 70.8% (56.8–81.8), Elo +154, the same as develop. The
+mixed tables M1–M8 hold neither card. Strength suite 915 / 1038, as
+develop.

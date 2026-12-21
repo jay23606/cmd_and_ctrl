@@ -412,7 +412,7 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 // LoseLifeThatMuch a life_gain row's. DoublesPlusOneCounters and
 // CreatureEntryCounters are the card's own statics.
 func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
-	if p.EnteringCounters < 0 || p.DrawsAtPower < 0 || p.CreatureEntryCounters < 0 || p.DrawerLosesLife < 0 || p.DamageDefender < 0 || p.AttackersAtLeast < 0 {
+	if p.EnteringCounters < 0 || p.DrawsAtPower < 0 || p.CreatureEntryCounters < 0 || p.DrawerLosesLife < 0 || p.SacrificerPoison < 0 || p.DamageDefender < 0 || p.AttackersAtLeast < 0 {
 		fail("has a negative amount")
 	}
 	if (p.DoublesPlusOneCounters || p.CreatureEntryCounters != 0) && slot != PurposeOnCard {
@@ -430,6 +430,9 @@ func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
 		}
 		if p.EnteringCounters != 0 || p.DrawsAtPower != 0 || p.LoseLifeThatMuch || p.DrawerLosesLife != 0 {
 			fail("sets EnteringCounters, DrawsAtPower, LoseLifeThatMuch or DrawerLosesLife without Fires — each says what one firing does (#6595)")
+		}
+		if p.SacrificerPoison != 0 || p.SacrificedNoncreatureToken {
+			fail("sets SacrificerPoison or SacrificedNoncreatureToken without Fires opponent_sacrifice (#7023)")
 		}
 		if p.DamageDefender != 0 {
 			fail("sets DamageDefender without Fires — it is what one firing of a creature_attacks row deals (#6724)")
@@ -463,6 +466,9 @@ func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
 	if p.DrawerLosesLife != 0 && p.Fires != game.FiresOpponentDraw {
 		fail("sets DrawerLosesLife on a row that does not fire on an opponent drawing (#6626)")
 	}
+	if (p.SacrificerPoison != 0 || p.SacrificedNoncreatureToken) && p.Fires != game.FiresOpponentSacrifice {
+		fail("sets SacrificerPoison or SacrificedNoncreatureToken on a row that does not fire on an opponent sacrificing (#7023)")
+	}
 	if p.DamageDefender != 0 && p.Fires != game.FiresCreatureAttacks {
 		fail("sets DamageDefender on a row that does not fire on each creature its controller attacks with (#6724)")
 	}
@@ -483,7 +489,8 @@ func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
 	once := p
 	once.Fires, once.Answers, once.PerOpponent, once.AttackersAtLeast, once.OncePerTurn = "", 0, false, 0, false
 	once.EnteringCounters, once.DrawsAtPower, once.LoseLifeThatMuch, once.DrawerLosesLife = 0, 0, false, 0
-	if once.IsZero() && p.EnteringCounters == 0 && !p.LoseLifeThatMuch && p.DrawerLosesLife == 0 {
+	once.SacrificerPoison, once.SacrificedNoncreatureToken = 0, false
+	if once.IsZero() && p.EnteringCounters == 0 && !p.LoseLifeThatMuch && p.DrawerLosesLife == 0 && p.SacrificerPoison == 0 {
 		fail("sets Fires on a row that declares nothing one firing does (#6595)")
 	}
 }
@@ -1031,6 +1038,12 @@ func checkTargetPurposes(name, where string, p game.Purpose, stmt *game.TargetSp
 			e.Pump == nil || e.Pump.Power <= 0 || e.Pump.Toughness <= 0 || e.PumpPowerIsX || e.PumpToughnessIsX) {
 			fail(fmt.Sprintf("animates slot %d without a permanent clause, a benefit until end of turn and a pump that sizes the creature (#6665)", e.Slot))
 		}
+		if e.Redirects && !clause.Abilities && !slices.Contains(clause.Zones, game.ZoneStack) {
+			fail(fmt.Sprintf("redirects slot %d, whose clause %q cannot target a spell or an ability on the stack (#6764)", e.Slot, clause.Label))
+		}
+		if e.Redirects && (e.HasPlayerAmount() || e.Damage != 0 || e.DamageIsX || e.UntilEndOfTurn != "" || e.Lasting != "" || e.Bites || e.PhasesOut || e.Copies || !e.Returns.IsZero()) {
+			fail(fmt.Sprintf("redirects slot %d beside another change to the same pick (#6764)", e.Slot))
+		}
 		if r := e.Returns; !r.IsZero() {
 			if !slices.Contains(clause.Zones, game.ZoneBattlefield) {
 				fail(fmt.Sprintf("returns something to the controller of slot %d, whose clause %q cannot target a permanent", e.Slot, clause.Label))
@@ -1235,6 +1248,15 @@ func PhasesOutTarget(slot int) game.TargetPurpose {
 // does, not as a counter of the bot's own spell.
 func CopiesTarget(slot int) game.TargetPurpose {
 	return game.TargetPurpose{Slot: slot, Copies: true}
+}
+
+// RedirectsTarget is the target entry for a clause that changes the
+// targets of its pick on the stack (CR 115.7, #6764): Deflecting Swat's
+// "you may choose new targets for target spell or ability". The bot
+// prices the pick by what moving its targets is worth, not as a counter
+// of it.
+func RedirectsTarget(slot int) game.TargetPurpose {
+	return game.TargetPurpose{Slot: slot, Redirects: true}
 }
 
 // ForTargets is a Purpose that declares only what happens to the

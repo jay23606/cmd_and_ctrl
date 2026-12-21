@@ -227,6 +227,12 @@ type PurposeView struct {
 	// DrawerLosesLife: an opponent_draw row makes the opponent who drew
 	// lose this much life (#6626).
 	DrawerLosesLife int `json:"drawer_loses_life,omitempty"`
+	// SacrificerPoison: an opponent_sacrifice row gives the opponent who
+	// sacrificed this many poison counters (#7023).
+	SacrificerPoison int `json:"sacrificer_poison,omitempty"`
+	// SacrificedNoncreatureToken: an opponent_sacrifice row fires only
+	// for a noncreature token (#7023).
+	SacrificedNoncreatureToken bool `json:"sacrificed_noncreature_token,omitempty"`
 	// DoublesPlusOneCounters: on a card, +1/+1 counters put on its
 	// controller's creatures are doubled (#6595).
 	DoublesPlusOneCounters bool `json:"doubles_plus_one_counters,omitempty"`
@@ -565,6 +571,9 @@ type TargetPurposeView struct {
 	// end of turn, of Pump's power and toughness with Pump's keywords
 	// (#6665, Llanowar Loamspeaker).
 	Animates bool `json:"animates,omitempty"`
+	// Redirects: the clause changes the targets of the picked spell or
+	// ability on the stack (CR 115.7, #6764).
+	Redirects bool `json:"redirects,omitempty"`
 	// Copies: the clause copies the picked spell or ability on the stack
 	// ExileGrows: the card type ("permanent" or "creature") an exiled
 	// pick must have for the effect to put a +1/+1 counter on its
@@ -897,6 +906,8 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		DrawsAtPower:                p.DrawsAtPower,
 		LoseLifeThatMuch:            p.LoseLifeThatMuch,
 		DrawerLosesLife:             p.DrawerLosesLife,
+		SacrificerPoison:            p.SacrificerPoison,
+		SacrificedNoncreatureToken:  p.SacrificedNoncreatureToken,
 		DoublesPlusOneCounters:      p.DoublesPlusOneCounters,
 		CreatureEntryCounters:       p.CreatureEntryCounters,
 	}
@@ -977,6 +988,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 				PhasesOut: t.PhasesOut, // #6788
 				Copies:    t.Copies,    // #6758
 				Animates:  t.Animates,  // #6665
+				Redirects: t.Redirects, // #6764
 			}
 			if pm := t.Pump; pm != nil {
 				out[i].Pump = &PumpView{Power: pm.Power, Toughness: pm.Toughness, Keywords: append([]string(nil), pm.Keywords...), CantBeBlocked: pm.CantBeBlocked}

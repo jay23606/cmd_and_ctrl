@@ -227,6 +227,16 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if v, why, ok := st.pumpSignValue(p.cfg, ch, cp.OptionIndex); ok {
 			return v, why
 		}
+		// #6764: "tap or untap that permanent" by whose it is
+		// (redirect_choices.go).
+		if v, why, ok := st.tapOrUntapValue(p.cfg, ch, cp.OptionIndex); ok {
+			return v, why
+		}
+	case choiceRetarget:
+		// #6764: Deflecting Swat's new target (redirect_choices.go).
+		if v, why, ok := st.retargetValue(p.cfg, ch, cp.Targets); ok {
+			return v, why
+		}
 	case choiceEntryRiot:
 		return st.riotValue(ch, cp.Apply)
 	case choiceTurnSkipOrder:
@@ -335,6 +345,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		targets := cp.Targets
 		if cp.Target != nil {
 			targets = append(append([]targetRef(nil), targets...), *cp.Target)
+		}
+		// #7025 (spread_triggers.go): a pick one of the bot's own items
+		// already takes is worth nothing more.
+		if rest, n := p.dropOwnRepeatedPicks(st, ch, targets); n > 0 {
+			return p.repeatedPicksValue(st, m, rest, n)
 		}
 		// #2055: the bot is choosing a target of somebody else's spell
 		// or ability ("of an opponent's choice").
@@ -640,6 +655,10 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 			return v, "take the best from outside the game"
 		}
 		if v, ok := st.valueKeptInHand(p.cfg, ch, cp.CardIDs); ok {
+			// #7074: a rummage's draws (rummage.go).
+			if d := p.rummageDrawValue(st, ch, cp.CardIDs); d != 0 {
+				return v + d, "discard the worst for the draws"
+			}
 			return v, "name the worst, keep the rest"
 		}
 		if v, ok := st.valueTakenFromLibrary(p.cfg, ch, cp.CardIDs); ok {

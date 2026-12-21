@@ -78,6 +78,14 @@ func (p *Policy) valueOf(st *state, m legal.Move) (float64, string) {
 	if refuse {
 		return suicideValue, "would pay its last life"
 	}
+	// #7023 (sacrifice_punisher.go): the poison an opponent's Bloodroot
+	// Apothecary gives for each token the move sacrifices.
+	if n := p.moveSacrificePoison(st, m); n > 0 {
+		if poisonCostLethal(st, n) {
+			return suicideValue, "its sacrifices would give it a tenth poison counter"
+		}
+		c -= poisonCostValue(st, n)
+	}
 	// #6713 (life_buys.go): an untap of the bot's lands is worth what
 	// the mana casts this turn, in place of the payoff and life proxy.
 	if uv, why, ok := p.lifeBuysUntap(st, m, c); ok {
@@ -692,7 +700,9 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			// Strip Mine targeting itself would otherwise beat passing.
 			// #4318: purely defensive rows pay this cost in response too;
 			// other untargeted rows without a priced purpose retain their proxy.
-			if row != nil && row.SacrificeSelf && (purposed || len(cp.Targets) > 0 || answerOnly || rider > 0) {
+			// #7079: a granted row that sacrifices a nontoken source pays
+			// for it as well (granted_sacrifice.go).
+			if row != nil && row.SacrificeSelf && (purposed || len(cp.Targets) > 0 || answerOnly || rider > 0 || p.grantedSacrificeCharged(src, row)) {
 				v -= p.selfSacrificeCost(st, src)
 			}
 			// ADR 0142 decision 6 (answers.go): a row declared `value`
@@ -1676,6 +1686,8 @@ func (st *state) cardTargetValue(cfg Config, id string) float64 {
 		}
 		// #6658, #6719 (engine_growth.go): the board an engine grows.
 		base += st.engineGrowth(cfg, c)
+		// #6719 (opposing_yield.go): what its declared firing rows yield.
+		base += st.opposingYield(cfg, c)
 		// #6767 (attack_tax_relief.go): the attacks a tax stops.
 		base += st.attackTaxRelief(cfg, c)
 		// #7073 (opponent_amps.go): the damage an amplifier adds.

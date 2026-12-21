@@ -426,6 +426,14 @@ const VariantNoFreeFaceUp = "nofreefaceup"
 // NoFreeFaceUpContestant is an arena name only.
 const NoFreeFaceUpContestant = string(tiers.Heuristic) + "-" + VariantNoFreeFaceUp
 
+// VariantFlatRedirects prices a retarget prompt and a "tap or untap that
+// permanent" pick flat, as before #6764's Config.PriceRedirectChoices,
+// seated as `heuristic-flatredirects`.
+const VariantFlatRedirects = "flatredirects"
+
+// FlatRedirectsContestant is an arena name only.
+const FlatRedirectsContestant = string(tiers.Heuristic) + "-" + VariantFlatRedirects
+
 // VariantNoTaxRelief prices the removal of an opponent's attack tax as
 // any permanent's, as before #6767's Config.PriceAttackTaxRelief, seated
 // as `heuristic-notaxrelief`.
@@ -519,6 +527,14 @@ const VariantNoBlockTargetDrains = "noblocktargetdrains"
 // NoBlockTargetDrainsContestant is an arena name only.
 const NoBlockTargetDrainsContestant = string(tiers.Heuristic) + "-" + VariantNoBlockTargetDrains
 
+// VariantNoSpreadTriggers aims each of the bot's own triggers at the best pick even when a
+// batch-mate already takes it, as before #7025 (Config.SpreadTriggerPicks false), seated as
+// `heuristic-nospreadtriggers`.
+const VariantNoSpreadTriggers = "nospreadtriggers"
+
+// NoSpreadTriggersContestant is an arena name only.
+const NoSpreadTriggersContestant = string(tiers.Heuristic) + "-" + VariantNoSpreadTriggers
+
 // VariantNoLifelinkDrain prices a team lifelink grant after blocks as before #6919
 // (Config.LifelinkTeamDrain false), seated as `heuristic-nolifelinkdrain`.
 const VariantNoLifelinkDrain = "nolifelinkdrain"
@@ -532,6 +548,14 @@ const VariantNoDrawPunishers = "nodrawpunishers"
 
 // NoDrawPunishersContestant is an arena name only.
 const NoDrawPunishersContestant = string(tiers.Heuristic) + "-" + VariantNoDrawPunishers
+
+// VariantNoSacrificePunishers prices a sacrifice under an opponent's Bloodroot Apothecary by the
+// permanent alone as before #7023 (Config.PriceSacrificePunishers false), seated as
+// `heuristic-nosacpunishers`.
+const VariantNoSacrificePunishers = "nosacpunishers"
+
+// NoSacrificePunishersContestant is an arena name only.
+const NoSacrificePunishersContestant = string(tiers.Heuristic) + "-" + VariantNoSacrificePunishers
 
 // VariantNoShrinkPicks gives up the cheapest creature to Plague
 // Belcher's -1/-1 counters, as before #6699 (Config.PriceShrinkPicks
@@ -576,6 +600,14 @@ const VariantNoBeneficialRows = "nobeneficialrows"
 // NoBeneficialRowsContestant is an arena name only.
 const NoBeneficialRowsContestant = string(tiers.Heuristic) + "-" + VariantNoBeneficialRows
 
+// VariantNoRummageDraws scores a discard prompt that pays for draws by
+// the cards kept alone, as before #7074 (Config.PriceRummageDraws
+// false), seated as `heuristic-norummagedraws`.
+const VariantNoRummageDraws = "norummagedraws"
+
+// NoRummageDrawsContestant is an arena name only.
+const NoRummageDrawsContestant = string(tiers.Heuristic) + "-" + VariantNoRummageDraws
+
 // VariantNoPassingControl prices Alexios held by the bot as its own
 // permanent, as before #6924 (Config.PricePassingControl false), seated
 // as `heuristic-nopassingcontrol`.
@@ -583,6 +615,15 @@ const VariantNoPassingControl = "nopassingcontrol"
 
 // NoPassingControlContestant is an arena name only.
 const NoPassingControlContestant = string(tiers.Heuristic) + "-" + VariantNoPassingControl
+
+// VariantHoldSpendsColours walks a held card's line assuming the worst
+// tap and passes the last main phase with a rock the cleanup discards,
+// as before #7061 (Config.HoldKeepsColours false), seated as
+// `heuristic-holdspendscolours`.
+const VariantHoldSpendsColours = "holdspendscolours"
+
+// HoldSpendsColoursContestant is an arena name only.
+const HoldSpendsColoursContestant = string(tiers.Heuristic) + "-" + VariantHoldSpendsColours
 
 // VariantNoSweepPassing charges a sweep's loss of Alexios held by the
 // bot to the bot, as before #6924's sweep half
@@ -1379,6 +1420,16 @@ const VariantSearchDecks = "searchdecks"
 // SearchDecksContestant is an arena name only.
 const SearchDecksContestant = string(tiers.Heuristic) + "-" + VariantSearchDecks
 
+// VariantEarlyDeaths is today's heuristic sacrificing its own blocker
+// before combat damage as dying anyway even when an opposing team-counter
+// death payoff grows the attackers still to hit it, as before #6700's
+// early-death slice (Config.EarlyDeathGrowth false), seated as
+// `heuristic-earlydeaths`.
+const VariantEarlyDeaths = "earlydeaths"
+
+// EarlyDeathsContestant is an arena name only.
+const EarlyDeathsContestant = string(tiers.Heuristic) + "-" + VariantEarlyDeaths
+
 // VariantNoHoldUp is today's heuristic without #6596's mana held up in
 // its main phase for an instant worth more on the opponents' turns, and
 // pricing a shield spell (Teferi's Protection) by its mana value
@@ -1799,6 +1850,15 @@ const VariantNoGrowth = "nogrowth"
 // NoGrowthContestant is an arena name only.
 const NoGrowthContestant = string(tiers.Heuristic) + "-" + VariantNoGrowth
 
+// VariantNoOpposingYield is today's heuristic pricing an opposing engine
+// as a removal target by its body, without what its declared firing rows
+// yield, as before #6719's Config.PriceOpposingYield, seated as
+// `heuristic-noopposingyield`.
+const VariantNoOpposingYield = "noopposingyield"
+
+// NoOpposingYieldContestant is an arena name only.
+const NoOpposingYieldContestant = string(tiers.Heuristic) + "-" + VariantNoOpposingYield
+
 // VariantKeepDescent is today's heuristic pricing the removal of a
 // symmetric upkeep damage engine on the table as any enchantment's, as
 // before #6793's second slice (Config.AnswerSymmetricDamage false),
@@ -2081,6 +2141,13 @@ const VariantNoOpenFree = "noopenfree"
 // NoOpenFreeContestant is an arena name only.
 const NoOpenFreeContestant = string(tiers.Heuristic) + "-" + VariantNoOpenFree
 
+// VariantNoBounceOff is today's heuristic pricing an attack that bounces off a blocker at nothing, its attack triggers
+// uncounted, as before #6795's bounce-off price (Config.AttackBounceOff false), seated as `heuristic-nobounceoff`.
+const VariantNoBounceOff = "nobounceoff"
+
+// NoBounceOffContestant is an arena name only.
+const NoBounceOffContestant = string(tiers.Heuristic) + "-" + VariantNoBounceOff
+
 // VariantInstantCounterBar is today's heuristic holding a counter at a spell aimed at it to InstantThreshold, as before
 // #6657's bar (Config.CounterBarAtMe false), seated as `heuristic-instantcounterbar`.
 const VariantInstantCounterBar = "instantcounterbar"
@@ -2112,6 +2179,15 @@ const VariantFlatPrecons3 = "flatprecons3"
 
 // FlatPrecons3Contestant is an arena name only.
 const FlatPrecons3Contestant = string(tiers.Heuristic) + "-" + VariantFlatPrecons3
+
+// VariantFreeGrantedSacrifice is today's heuristic leaving a granted
+// row's nontoken source free, as before #7079
+// (Config.ChargeGrantedSacrifice false), seated as
+// `heuristic-freegrantedsacrifice`.
+const VariantFreeGrantedSacrifice = "freegrantedsacrifice"
+
+// FreeGrantedSacrificeContestant is an arena name only.
+const FreeGrantedSacrificeContestant = string(tiers.Heuristic) + "-" + VariantFreeGrantedSacrifice
 
 // VariantCastNinjas is today's heuristic casting a Ninja in its first
 // main phase whatever this turn's attack, as before #6879
@@ -2393,6 +2469,7 @@ const PinnedContestant = pinned.Name
 // `heuristic-nobites` (#6700) is one too.
 // `heuristic-landfalldecks` (#6696) is one too.
 // `heuristic-searchdecks` (#6696) is one too.
+// `heuristic-earlydeaths` (#6700) is one too.
 // `heuristic-nowide` (#3615 round 6) is one too.
 // `heuristic-tappedfetch` (#3615 round 6) is one too.
 // `heuristic-paysupkeep` (#3615 round 6) is one too.
@@ -2452,6 +2529,7 @@ const PinnedContestant = pinned.Name
 // `heuristic-ignoreward` (#6896) is one too.
 // `heuristic-flatownpicks` (#6895) is one too.
 // `heuristic-noopenfree` (#6795) is one too.
+// `heuristic-nobounceoff` (#6795) is one too.
 // `heuristic-nosaddleattacks` (#6851) is one too.
 // `heuristic-nopingprice` (#6868) is one too.
 // `heuristic-noexiledsacrifice` (#6850) is one too.
@@ -2462,6 +2540,7 @@ const PinnedContestant = pinned.Name
 // `heuristic-noninjutsu` (#6808) is one too.
 // `heuristic-flatgraveyard` (#7009) is one too.
 // `heuristic-flatprecons3` (#7010) is one too.
+// `heuristic-freegrantedsacrifice` (#7079) is one too.
 // `heuristic-castninjas` (#6879) is one too.
 // `heuristic-ninjutsubar` (#6879) is one too.
 // `heuristic-noeotedge` (#6593) is one too.
@@ -2557,8 +2636,12 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoVictimDies}, nil
 	case NoBeneficialRowsContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBeneficialRows}, nil
+	case NoRummageDrawsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoRummageDraws}, nil
 	case NoPassingControlContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoPassingControl}, nil
+	case HoldSpendsColoursContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantHoldSpendsColours}, nil
 	case NoSweepPassingContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoSweepPassing}, nil
 	case NoPassingKeepContestant:
@@ -2583,6 +2666,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoTaxRelief}, nil
 	case NoFreeFaceUpContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoFreeFaceUp}, nil
+	case FlatRedirectsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFlatRedirects}, nil
 	case NoEnteredCountersContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoEnteredCounters}, nil
 	case NoAttackPunishersContestant:
@@ -2595,6 +2680,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoSacrificePayoffs}, nil
 	case NoPressLeaderContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoPressLeader}, nil
+	case NoSpreadTriggersContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoSpreadTriggers}, nil
 	case NoLifelinkDrainContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoLifelinkDrain}, nil
 	case NoBlockDrainsContestant:
@@ -2603,6 +2690,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBlockTargetDrains}, nil
 	case NoDrawPunishersContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoDrawPunishers}, nil
+	case NoSacrificePunishersContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoSacrificePunishers}, nil
 	case NoShrinkPicksContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoShrinkPicks}, nil
 	case NoTapPicksContestant:
@@ -2757,6 +2846,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantLandfallDecks}, nil
 	case SearchDecksContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantSearchDecks}, nil
+	case EarlyDeathsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantEarlyDeaths}, nil
 	case NoWideContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoWide}, nil
 	case TappedFetchContestant:
@@ -2903,6 +2994,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFreeDamage}, nil
 	case NoGrowthContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoGrowth}, nil
+	case NoOpposingYieldContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoOpposingYield}, nil
 	case KeepDescentContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantKeepDescent}, nil
 	case NoProtectionEvasionContestant:
@@ -2989,6 +3082,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoSaddleAttacks}, nil
 	case NoOpenFreeContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoOpenFree}, nil
+	case NoBounceOffContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBounceOff}, nil
 	case InstantCounterBarContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantInstantCounterBar}, nil
 	case NoNinjutsuContestant:
@@ -2997,6 +3092,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFlatGraveyard}, nil
 	case FlatPrecons3Contestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFlatPrecons3}, nil
+	case FreeGrantedSacrificeContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFreeGrantedSacrifice}, nil
 	case CastNinjasContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantCastNinjas}, nil
 	case NinjutsuBarContestant:
@@ -3272,23 +3369,27 @@ func knownVariant(v string) bool {
 		return true
 	case VariantPinned:
 		return true
-	case VariantNoFreeFaceUp:
+	case VariantNoFreeFaceUp, VariantFlatRedirects:
 		return true
 	case VariantNoWastedTargets, VariantNoStackRemoval, VariantTutorWeight1, VariantNoThreatDamage:
 		return true
-	case VariantNoOwnRemoval, VariantNoTokenRemoval, VariantNoBeneficialPicks, VariantNoDestroyIndestructible, VariantNoBeneficialRows, VariantNoFreeChoiceValue, VariantNoTargetOutcomes, VariantNoShrinkPicks, VariantNoTapPicks, VariantHoldThroughCleanup, VariantNoKillMargin:
+	case VariantNoOwnRemoval, VariantNoTokenRemoval, VariantNoBeneficialPicks, VariantNoDestroyIndestructible, VariantNoBeneficialRows, VariantNoRummageDraws, VariantNoFreeChoiceValue, VariantNoTargetOutcomes, VariantNoShrinkPicks, VariantNoTapPicks, VariantHoldThroughCleanup, VariantNoKillMargin:
 		return true
 	case VariantNoKillMana, VariantNoSurplusRocks, VariantNoEnteredCounters, VariantNoIdleEquipment:
+		return true
+	case VariantHoldSpendsColours:
 		return true
 	case VariantNoTaxRelief:
 		return true
 	case VariantNoPickedRemoval, VariantNoSacrificePayoffs, VariantNoPressLeader:
 		return true
+	case VariantNoSpreadTriggers:
+		return true
 	case VariantNoLifelinkDrain, VariantNoBlockDrains, VariantNoBlockTargetDrains:
 		return true
 	case VariantNoAttackPunishers, VariantNoPunisherKill:
 		return true
-	case VariantNoDrawPunishers:
+	case VariantNoDrawPunishers, VariantNoSacrificePunishers:
 		return true
 	case VariantNoTaxBeforeMain, VariantNoLifeLethal, VariantNoCardTax, VariantNoSwingLethal:
 		return true
@@ -3352,7 +3453,7 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNoDrawCount, VariantNoHoldRemoval, VariantNoHoldUp, VariantNoEOTDraws, VariantNoFlashHold, VariantNoLoyaltyEOT, VariantRemovalOnStack, VariantNoBaseX, VariantNoHandX:
 		return true
-	case VariantChipOpenings, VariantLeftoverAnswers, VariantBenefitThreats, VariantNoBites, VariantLandfallDecks, VariantSearchDecks:
+	case VariantChipOpenings, VariantLeftoverAnswers, VariantBenefitThreats, VariantNoBites, VariantLandfallDecks, VariantSearchDecks, VariantEarlyDeaths:
 		return true
 	case VariantSinkOnStack:
 		return true
@@ -3460,7 +3561,7 @@ func knownVariant(v string) bool {
 		return true
 	case VariantFreeDamage:
 		return true
-	case VariantNoGrowth:
+	case VariantNoGrowth, VariantNoOpposingYield:
 		return true
 	case VariantKeepDescent:
 		return true
@@ -3520,7 +3621,7 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNoSaddleAttacks:
 		return true
-	case VariantNoOpenFree, VariantInstantCounterBar, VariantNoNinjutsu, VariantCastNinjas, VariantFlatGraveyard, VariantFlatPrecons3:
+	case VariantNoOpenFree, VariantNoBounceOff, VariantInstantCounterBar, VariantNoNinjutsu, VariantCastNinjas, VariantFlatGraveyard, VariantFlatPrecons3, VariantFreeGrantedSacrifice:
 		return true
 	case VariantNinjutsuBar, VariantNoEOTEdge, VariantSinkSpendsHeld, VariantAttackerPick:
 		return true
@@ -4206,9 +4307,17 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.PriceBeneficialRows = false
 		opt.Heuristic = &h
+	case VariantNoRummageDraws:
+		h := heuristic.DefaultConfig()
+		h.PriceRummageDraws = false
+		opt.Heuristic = &h
 	case VariantNoPassingControl:
 		h := heuristic.DefaultConfig()
 		h.PricePassingControl = false
+		opt.Heuristic = &h
+	case VariantHoldSpendsColours:
+		h := heuristic.DefaultConfig()
+		h.HoldKeepsColours = false
 		opt.Heuristic = &h
 	case VariantNoSweepPassing:
 		h := heuristic.DefaultConfig()
@@ -4279,6 +4388,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.PressRunawayLeader = false
 		opt.Heuristic = &h
+	case VariantNoSpreadTriggers:
+		h := heuristic.DefaultConfig()
+		h.SpreadTriggerPicks = false
+		opt.Heuristic = &h
 	case VariantNoLifelinkDrain:
 		h := heuristic.DefaultConfig()
 		h.LifelinkTeamDrain = false
@@ -4294,6 +4407,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoDrawPunishers:
 		h := heuristic.DefaultConfig()
 		h.PriceDrawPunishers = false
+		opt.Heuristic = &h
+	case VariantNoSacrificePunishers:
+		h := heuristic.DefaultConfig()
+		h.PriceSacrificePunishers = false
 		opt.Heuristic = &h
 	case VariantNoShrinkPicks:
 		h := heuristic.DefaultConfig()
@@ -4633,6 +4750,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.SearchKeepsLibrary = false
 		opt.Heuristic = &h
+	case VariantEarlyDeaths:
+		h := heuristic.DefaultConfig()
+		h.EarlyDeathGrowth = false
+		opt.Heuristic = &h
 	case VariantNoWalkerAttacks:
 		h := heuristic.DefaultConfig()
 		h.AttackPlaneswalkers = false
@@ -4875,6 +4996,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.PriceEngineGrowth = false
 		opt.Heuristic = &h
+	case VariantNoOpposingYield:
+		h := heuristic.DefaultConfig()
+		h.PriceOpposingYield = false
+		opt.Heuristic = &h
 	case VariantKeepDescent:
 		h := heuristic.DefaultConfig()
 		h.AnswerSymmetricDamage = false
@@ -5053,6 +5178,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.AttackOpenFree = false
 		opt.Heuristic = &h
+	case VariantNoBounceOff:
+		h := heuristic.DefaultConfig()
+		h.AttackBounceOff = false
+		opt.Heuristic = &h
 	case VariantInstantCounterBar:
 		h := heuristic.DefaultConfig()
 		h.CounterBarAtMe = false
@@ -5065,6 +5194,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.PriceFreeFaceUp = false
 		opt.Heuristic = &h
+	case VariantFlatRedirects:
+		h := heuristic.DefaultConfig()
+		h.PriceRedirectChoices = false
+		opt.Heuristic = &h
 	case VariantFlatGraveyard:
 		h := heuristic.DefaultConfig()
 		h.PriceGraveyardReturns = false
@@ -5074,6 +5207,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h.PriceMonstrosityX = false
 		h.PriceEdictRows = false
 		h.OneShotCountersNotSinks = false
+		opt.Heuristic = &h
+	case VariantFreeGrantedSacrifice:
+		h := heuristic.DefaultConfig()
+		h.ChargeGrantedSacrifice = false
 		opt.Heuristic = &h
 	case VariantCastNinjas:
 		h := heuristic.DefaultConfig()
