@@ -307,6 +307,85 @@ const VariantNoAttackerSweeps = "noattackersweeps"
 // NoAttackerSweepsContestant is an arena name only.
 const NoAttackerSweepsContestant = string(tiers.Heuristic) + "-" + VariantNoAttackerSweeps
 
+// VariantNoExileIndestructible prices an exile's pick of an
+// indestructible permanent like a destroy's, as before #7088
+// (Config.ExileIgnoresIndestructible false), seated as
+// `heuristic-noexileindestructible`.
+const VariantNoExileIndestructible = "noexileindestructible"
+
+// NoExileIndestructibleContestant is an arena name only.
+const NoExileIndestructibleContestant = string(tiers.Heuristic) + "-" + VariantNoExileIndestructible
+
+// VariantNoStackShrinks prices each of a move's shrinks on one creature
+// on its own, as before #7086 (Config.StackShrinkPicks false), seated
+// as `heuristic-nostackshrinks`.
+const VariantNoStackShrinks = "nostackshrinks"
+
+// NoStackShrinksContestant is an arena name only.
+const NoStackShrinksContestant = string(tiers.Heuristic) + "-" + VariantNoStackShrinks
+
+// VariantNoFlickers prices a flicker of an opposing permanent as
+// removal, as before #7086 (Config.PriceFlickers false), seated as
+// `heuristic-noflickers`.
+const VariantNoFlickers = "noflickers"
+
+// NoFlickersContestant is an arena name only.
+const NoFlickersContestant = string(tiers.Heuristic) + "-" + VariantNoFlickers
+
+// VariantNoRemovalPicks turns off #7088's and #7086's prices together
+// (Config.ExileIgnoresIndestructible, StackShrinkPicks and
+// PriceFlickers false), for their head to head, seated as
+// `heuristic-noremovalpicks`.
+const VariantNoRemovalPicks = "noremovalpicks"
+
+// NoRemovalPicksContestant is an arena name only.
+const NoRemovalPicksContestant = string(tiers.Heuristic) + "-" + VariantNoRemovalPicks
+
+// VariantNoForeignPicks prices an own_permanents pick of an opponent's
+// permanent as giving it up, as before #7085
+// (Config.PriceForeignPermanentPicks false), seated as
+// `heuristic-noforeignpicks`.
+const VariantNoForeignPicks = "noforeignpicks"
+
+// NoForeignPicksContestant is an arena name only.
+const NoForeignPicksContestant = string(tiers.Heuristic) + "-" + VariantNoForeignPicks
+
+// VariantLoyaltyAfterCast lets a cast outrank a free plus loyalty
+// ability in the bot's own main phase, as before #7088's follow-on
+// (Config.LoyaltyBeforeCast false), seated as
+// `heuristic-loyaltyaftercast`.
+const VariantLoyaltyAfterCast = "loyaltyaftercast"
+
+// LoyaltyAfterCastContestant is an arena name only.
+const LoyaltyAfterCastContestant = string(tiers.Heuristic) + "-" + VariantLoyaltyAfterCast
+
+// VariantNoActivatedSweepDrains prices an activated sweep without the
+// death drains it sets off, as before #7090
+// (Config.PriceActivatedSweepDrains false), seated as
+// `heuristic-noactivatedsweepdrains`.
+const VariantNoActivatedSweepDrains = "noactivatedsweepdrains"
+
+// NoActivatedSweepDrainsContestant is an arena name only.
+const NoActivatedSweepDrainsContestant = string(tiers.Heuristic) + "-" + VariantNoActivatedSweepDrains
+
+// VariantNoSweepAftermath prices a sweep without its victims' death
+// tokens and the edicts their deaths set off, as before #7090
+// (Config.PriceSweepAftermath false), seated as
+// `heuristic-nosweepaftermath`.
+const VariantNoSweepAftermath = "nosweepaftermath"
+
+// NoSweepAftermathContestant is an arena name only.
+const NoSweepAftermathContestant = string(tiers.Heuristic) + "-" + VariantNoSweepAftermath
+
+// VariantNoCopySweeps turns off #7085's and #7090's prices together
+// (Config.PriceForeignPermanentPicks, PriceActivatedSweepDrains and
+// PriceSweepAftermath false), for their head to head, seated as
+// `heuristic-nocopysweeps`.
+const VariantNoCopySweeps = "nocopysweeps"
+
+// NoCopySweepsContestant is an arena name only.
+const NoCopySweepsContestant = string(tiers.Heuristic) + "-" + VariantNoCopySweeps
+
 // VariantNoWastedTargets disables only #3615's price of an instant's
 // or a sorcery's pick that removes nothing: an indestructible permanent,
 // or one picked twice (Config.PriceWastedTargets false), seated as
@@ -1320,6 +1399,14 @@ const VariantNoRampFirst = "norampfirst"
 // NoRampFirstContestant is an arena name only.
 const NoRampFirstContestant = string(tiers.Heuristic) + "-" + VariantNoRampFirst
 
+// VariantOldBottoms is today's heuristic pricing the London mulligan's
+// bottom pick card by card at the discard's price, as before
+// Config.OpeningBottom, seated as `heuristic-oldbottoms`.
+const VariantOldBottoms = "oldbottoms"
+
+// OldBottomsContestant is an arena name only.
+const OldBottomsContestant = string(tiers.Heuristic) + "-" + VariantOldBottoms
+
 // VariantCastBeforeFetch is today's heuristic casting before it cracks a
 // fetch land whose land enters untapped, as before #6903
 // (Config.FetchBeforeCasts false), seated as `heuristic-castbeforefetch`.
@@ -1576,6 +1663,16 @@ const VariantNoLifeSave = "nolifesave"
 
 // NoLifeSaveContestant is an arena name only.
 const NoLifeSaveContestant = string(tiers.Heuristic) + "-" + VariantNoLifeSave
+
+// VariantNoStackLifeSave is today's heuristic reading only combat damage
+// in DrawSavesFromLethal's test, not a burn spell or drain on the stack
+// aimed at the bot, as before #7087's second half
+// (Config.LifeSaveReadsStack false), seated as
+// `heuristic-nostacklifesave`.
+const VariantNoStackLifeSave = "nostacklifesave"
+
+// NoStackLifeSaveContestant is an arena name only.
+const NoStackLifeSaveContestant = string(tiers.Heuristic) + "-" + VariantNoStackLifeSave
 
 // VariantAttackerPick is today's heuristic answering an attacker at the
 // bot with a removal card whose best pick is held, however far below
@@ -1888,6 +1985,16 @@ const VariantFlatClassLevels = "flatclasslevels"
 // FlatClassLevelsContestant is an arena name only.
 const FlatClassLevelsContestant = string(tiers.Heuristic) + "-" + VariantFlatClassLevels
 
+// VariantNoClassEffects is today's heuristic leaving a Class level's
+// one-shot trigger and team counters out of its level-up price and
+// taking a priced level-up last as a mana sink, as before #7080's second
+// slice (Config.PriceClassLevelEffects and ClassLevelsNotSinks false),
+// seated as `heuristic-noclasseffects`.
+const VariantNoClassEffects = "noclasseffects"
+
+// NoClassEffectsContestant is an arena name only.
+const NoClassEffectsContestant = string(tiers.Heuristic) + "-" + VariantNoClassEffects
+
 // VariantNoEnterRemoval is today's heuristic pricing a creature without
 // its enters trigger's removal, as before #7040
 // (Config.PriceEnterRemoval false), seated as `heuristic-noenterremoval`.
@@ -1980,6 +2087,32 @@ const VariantUndeclaredCounters = "undeclaredcounters"
 
 // UndeclaredCountersContestant is an arena name only.
 const UndeclaredCountersContestant = string(tiers.Heuristic) + "-" + VariantUndeclaredCounters
+
+// VariantLandPickCreatures is today's heuristic letting a creature land's
+// creature value win a Beneficial land pick (Omo's everything counter on
+// Forest Dryad), as before #7098's land slice
+// (Config.BeneficialLandsSkipCreatures false), seated as
+// `heuristic-landpickcreatures`.
+const VariantLandPickCreatures = "landpickcreatures"
+
+// LandPickCreaturesContestant is an arena name only.
+const LandPickCreaturesContestant = string(tiers.Heuristic) + "-" + VariantLandPickCreatures
+
+// VariantRestun is today's heuristic pricing a stun at an opposing
+// creature already tapped and stunned as removal, as before #7099
+// (Config.StunSkipsStunned false), seated as `heuristic-restun`.
+const VariantRestun = "restun"
+
+// RestunContestant is an arena name only.
+const RestunContestant = string(tiers.Heuristic) + "-" + VariantRestun
+
+// VariantNoCopyRetargets is today's heuristic pricing a copy's new target
+// as a plain pick, as before #7099 (Config.PriceCopyRetargets false),
+// seated as `heuristic-nocopyretargets`.
+const VariantNoCopyRetargets = "nocopyretargets"
+
+// NoCopyRetargetsContestant is an arena name only.
+const NoCopyRetargetsContestant = string(tiers.Heuristic) + "-" + VariantNoCopyRetargets
 
 // VariantFlatCounters is today's heuristic pricing a counter without
 // what it saves, as before #6717 (Config.PriceCounterSaves false),
@@ -2600,6 +2733,9 @@ const PinnedContestant = pinned.Name
 // `heuristic-noreanimateblocker` (#7071) and `heuristic-auraasbody` (#7072) are too.
 // `heuristic-castonownfetch` (#7015) is one too.
 // `heuristic-undeclaredcounters` (#7098) is one too.
+// `heuristic-landpickcreatures` (#7098) is one too.
+// `heuristic-restun` (#7099) is one too.
+// `heuristic-nocopyretargets` (#7099) is one too.
 // `heuristic-flatcounters` (#6717) is one too.
 // `heuristic-nopairblocks` and `heuristic-noblockpunish` (#6701) are too.
 // `heuristic-noblockcosts` (#6797) and `heuristic-noblockcredits` (#6796) are too.
@@ -2706,6 +2842,24 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoCounterRelevance}, nil
 	case NoAttackerSweepsContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoAttackerSweeps}, nil
+	case NoExileIndestructibleContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoExileIndestructible}, nil
+	case NoStackShrinksContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoStackShrinks}, nil
+	case NoFlickersContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoFlickers}, nil
+	case NoRemovalPicksContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoRemovalPicks}, nil
+	case LoyaltyAfterCastContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantLoyaltyAfterCast}, nil
+	case NoForeignPicksContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoForeignPicks}, nil
+	case NoActivatedSweepDrainsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoActivatedSweepDrains}, nil
+	case NoSweepAftermathContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoSweepAftermath}, nil
+	case NoCopySweepsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoCopySweeps}, nil
 	case NoWastedTargetsContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoWastedTargets}, nil
 	case NoStackRemovalContestant:
@@ -2980,6 +3134,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoRampFirst}, nil
 	case LandBeforePayoffContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantLandBeforePayoff}, nil
+	case OldBottomsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantOldBottoms}, nil
 	case KeepOneShotsContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantKeepOneShots}, nil
 	case NoHoldUpContestant:
@@ -3004,6 +3160,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoAttackerSave}, nil
 	case NoLifeSaveContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoLifeSave}, nil
+	case NoStackLifeSaveContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoStackLifeSave}, nil
 	case AttackerPickContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantAttackerPick}, nil
 	case NoLoyaltyEOTContestant:
@@ -3094,6 +3252,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoActivatedPumps}, nil
 	case FlatClassLevelsContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFlatClassLevels}, nil
+	case NoClassEffectsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoClassEffects}, nil
 	case FreeDamageContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFreeDamage}, nil
 	case NoGrowthContestant:
@@ -3126,6 +3286,12 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantCastOnOwnFetch}, nil
 	case UndeclaredCountersContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantUndeclaredCounters}, nil
+	case LandPickCreaturesContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantLandPickCreatures}, nil
+	case RestunContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantRestun}, nil
+	case NoCopyRetargetsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoCopyRetargets}, nil
 	case FlatCountersContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFlatCounters}, nil
 	case NoPairBlocksContestant:
@@ -3481,6 +3647,24 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNoFreeFaceUp, VariantFlatRedirects, VariantNoPlayFree:
 		return true
+	case VariantNoExileIndestructible:
+		return true
+	case VariantNoStackShrinks:
+		return true
+	case VariantNoFlickers:
+		return true
+	case VariantNoRemovalPicks:
+		return true
+	case VariantNoForeignPicks:
+		return true
+	case VariantLoyaltyAfterCast:
+		return true
+	case VariantNoActivatedSweepDrains:
+		return true
+	case VariantNoSweepAftermath:
+		return true
+	case VariantNoCopySweeps:
+		return true
 	case VariantNoWastedTargets, VariantNoStackRemoval, VariantTutorWeight1, VariantNoThreatDamage:
 		return true
 	case VariantNoOwnRemoval, VariantNoTokenRemoval, VariantNoBeneficialPicks, VariantNoDestroyIndestructible, VariantNoBeneficialRows, VariantNoRummageDraws, VariantNoFreeChoiceValue, VariantNoTargetOutcomes, VariantNoShrinkPicks, VariantNoTapPicks, VariantHoldThroughCleanup, VariantNoKillMargin:
@@ -3595,7 +3779,7 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNoEngines10:
 		return true
-	case VariantHoldLand, VariantXBeforeLand, VariantNoRampFirst, VariantLandBeforePayoff:
+	case VariantHoldLand, VariantXBeforeLand, VariantNoRampFirst, VariantLandBeforePayoff, VariantOldBottoms:
 		return true
 	case VariantCastBeforeFetch, VariantLateIdleRock:
 		return true
@@ -3669,6 +3853,8 @@ func knownVariant(v string) bool {
 		return true
 	case VariantFlatClassLevels:
 		return true
+	case VariantNoClassEffects:
+		return true
 	case VariantFreeDamage:
 		return true
 	case VariantNoGrowth, VariantNoOpposingYield, VariantNoDrawEngines:
@@ -3692,6 +3878,12 @@ func knownVariant(v string) bool {
 	case VariantCastOnOwnFetch:
 		return true
 	case VariantUndeclaredCounters:
+		return true
+	case VariantLandPickCreatures:
+		return true
+	case VariantRestun:
+		return true
+	case VariantNoCopyRetargets:
 		return true
 	case VariantFlatCounters:
 		return true
@@ -3735,7 +3927,7 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNinjutsuBar, VariantNoEOTEdge, VariantSinkSpendsHeld, VariantAttackerPick:
 		return true
-	case VariantFreeRowSinks, VariantInstantSpendsHeld, VariantNoAttackerSave, VariantNoLifeSave:
+	case VariantFreeRowSinks, VariantInstantSpendsHeld, VariantNoAttackerSave, VariantNoLifeSave, VariantNoStackLifeSave:
 		return true
 	case VariantNoSweepPlan:
 		return true
@@ -4378,6 +4570,46 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.PriceAttackerSweeps = false
 		opt.Heuristic = &h
+	case VariantNoExileIndestructible:
+		h := heuristic.DefaultConfig()
+		h.ExileIgnoresIndestructible = false
+		opt.Heuristic = &h
+	case VariantNoStackShrinks:
+		h := heuristic.DefaultConfig()
+		h.StackShrinkPicks = false
+		opt.Heuristic = &h
+	case VariantNoFlickers:
+		h := heuristic.DefaultConfig()
+		h.PriceFlickers = false
+		opt.Heuristic = &h
+	case VariantNoRemovalPicks:
+		h := heuristic.DefaultConfig()
+		h.ExileIgnoresIndestructible = false
+		h.StackShrinkPicks = false
+		h.PriceFlickers = false
+		opt.Heuristic = &h
+	case VariantNoForeignPicks:
+		h := heuristic.DefaultConfig()
+		h.PriceForeignPermanentPicks = false
+		opt.Heuristic = &h
+	case VariantLoyaltyAfterCast:
+		h := heuristic.DefaultConfig()
+		h.LoyaltyBeforeCast = false
+		opt.Heuristic = &h
+	case VariantNoActivatedSweepDrains:
+		h := heuristic.DefaultConfig()
+		h.PriceActivatedSweepDrains = false
+		opt.Heuristic = &h
+	case VariantNoSweepAftermath:
+		h := heuristic.DefaultConfig()
+		h.PriceSweepAftermath = false
+		opt.Heuristic = &h
+	case VariantNoCopySweeps:
+		h := heuristic.DefaultConfig()
+		h.PriceForeignPermanentPicks = false
+		h.PriceActivatedSweepDrains = false
+		h.PriceSweepAftermath = false
+		opt.Heuristic = &h
 	case VariantNoWastedTargets:
 		h := heuristic.DefaultConfig()
 		h.PriceWastedTargets = false
@@ -4929,6 +5161,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.LandfallPayoffFirst = false
 		opt.Heuristic = &h
+	case VariantOldBottoms:
+		h := heuristic.DefaultConfig()
+		h.OpeningBottom = false
+		opt.Heuristic = &h
 	case VariantKeepOneShots:
 		h := heuristic.DefaultConfig()
 		h.CrackOneShots = false
@@ -5108,6 +5344,11 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.PriceClassLevels = false
 		opt.Heuristic = &h
+	case VariantNoClassEffects:
+		h := heuristic.DefaultConfig()
+		h.PriceClassLevelEffects = false
+		h.ClassLevelsNotSinks = false
+		opt.Heuristic = &h
 	case VariantFreeDamage:
 		h := heuristic.DefaultConfig()
 		h.PriceSymmetricDamage = false
@@ -5171,6 +5412,18 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantUndeclaredCounters:
 		h := heuristic.DefaultConfig()
 		h.PriceUndeclaredCounterPicks = false
+		opt.Heuristic = &h
+	case VariantLandPickCreatures:
+		h := heuristic.DefaultConfig()
+		h.BeneficialLandsSkipCreatures = false
+		opt.Heuristic = &h
+	case VariantRestun:
+		h := heuristic.DefaultConfig()
+		h.StunSkipsStunned = false
+		opt.Heuristic = &h
+	case VariantNoCopyRetargets:
+		h := heuristic.DefaultConfig()
+		h.PriceCopyRetargets = false
 		opt.Heuristic = &h
 	case VariantFlatCounters:
 		h := heuristic.DefaultConfig()
@@ -5379,6 +5632,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoLifeSave:
 		h := heuristic.DefaultConfig()
 		h.DrawSavesFromLethal = false
+		opt.Heuristic = &h
+	case VariantNoStackLifeSave:
+		h := heuristic.DefaultConfig()
+		h.LifeSaveReadsStack = false
 		opt.Heuristic = &h
 	case VariantAttackerPick:
 		h := heuristic.DefaultConfig()

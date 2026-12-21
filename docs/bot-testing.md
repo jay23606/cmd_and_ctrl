@@ -5575,6 +5575,79 @@ also inside the noise. It is kept for the decision it fixes, with no
 regression: the suite is 734 of 897 against develop `8044301db`'s 732,
 the two windows pass, and no other position changes.
 
+## Opening audit: mulligans, the bottom and turns 1–3 (#3615, S75)
+
+`feat/bot-r11-ramp1-1` (develop plus the owner's ramp-first rule), 224
+four-seat games, all four seats `heuristic`: 56 mixed tables of four
+decks drawn from the curated, wide and precon pools, four rotated games
+each, seeds 123000–123223, `--lockstep --block-grace 0`, turn budget 60,
+decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, 2026-12-21 UTC. Every game had a winner and none
+stalled.
+
+**Judged blind.** Three judges saw each position without the bot's
+move; each disagreement was then reviewed a second time with it.
+
+| area | windows | agree | judge calls the bot's move a clear mistake |
+|---|---:|---:|---:|
+| keep or mulligan (all 44 non-trivial mulligans, 150 hard keeps, 25 random keeps) | 219 | 178 (81%) | 9 |
+| the London bottom | 54 | 36 (21 the judge's pick, 15 one it accepts) | 6 |
+| own turns 1–3, the whole main phase (120 decision-rich turns) | 120 | 56 same plan | see below |
+
+The nine clear mulligan disagreements are all two-land sevens kept
+because one cheap card is castable (Soul Snare, Amulet of Vigor, Nested
+Shambler): the free-mulligan family of #6702, whose ship rule measured as
+noise twice, so it is not retried. In the bottom pick the bot put its
+ramp under the deck: five of its six clear mistakes are a Simic Signet
+(twice), Commander's Sphere, Mind Stone and Three Visits. Of the turns,
+the second review cleared most differences (the judge miscounted
+Admiral Brass and Disa at four mana; Aminatou and Hakbal were not legal
+casts); one land choice stands (seed 123099: Prairie Stream tapped over
+an untapped Breeding Pool that casts Kynaios and Tiro on curve), and the
+rest are ramp-first windows the owner's rule already covers.
+
+**Win rate by the hand kept** (896 seat-games; "expected" sums each
+deck's leave-one-out win rate, so a deck's strength is taken out):
+
+| kept | seat-games | wins | expected | win % (95% CI) |
+|---|---:|---:|---:|---|
+| 2 lands that make mana, no ramp | 161 | 33 | 39.9 | 20.5 (15.0–27.4) |
+| 2 lands, ramp | 141 | 38 | 35.8 | 27.0 (20.3–34.8) |
+| 3 lands | 334 | 83 | 86.0 | 24.9 (20.5–29.8) |
+| 4 lands | 194 | 53 | 45.3 | 27.3 (21.5–34.0) |
+| 5 lands | 63 | 17 | 16.4 | 27.0 (17.6–39.0) |
+| no castable spell of mana value 2 or less | 141 | 27 | 31.7 | 19.1 (13.5–26.4) |
+| every spell's colours made by the kept lands | 504 | 143 | 136.9 | 28.4 (24.6–32.5) |
+| some spell's colours not made | 390 | 81 | 86.6 | 20.8 (17.0–25.1) |
+| no mulligan | 652 | 176 | 165.0 | 27.0 (23.7–30.5) |
+| one mulligan (the free one) | 190 | 35 | 45.9 | 18.4 (13.6–24.5) |
+| two or more | 54 | 13 | 13.1 | 24.1 (14.6–36.9) |
+
+Once the deck is taken out the colour split mostly goes (81 wins against
+86.6 expected): three-colour precons strand more spells and lose more.
+Two lands with no ramp and the free mulligan both run about seven and
+eleven wins under expectation, inside the noise of one run.
+
+### The bottom by the hand it keeps
+
+`Config.OpeningBottom` ([bot.md](bot.md#which-cards-a-keep-puts-on-the-bottom-3615)).
+Replayed on the 40 bottom windows logged in full: the bot's pick is the
+judge's or one the judge accepts in 31 (27 off) and a clear mistake in 1
+(5 off). Five of them are strength-suite positions (`london-bottom`):
+the suite is 933 of 1045 (judged 578 of 690), 928 off, and no other
+position changes. Seed 31's arena pin is re-pinned by hand: the same
+moves, a new logged reason.
+
+| run | seeds | games | current / other | share (95% CI) | Elo | deal pairs won both ways (current / other / split) |
+|---|---|---:|---|---|---|---|
+| on against `heuristic-oldbottoms`, curated | 123000–123035 | 216 | 108 / 108 | 50.0% (43.4–56.6) | +0 (−46 to +46) | 0 / 0 / 108 |
+| on against the pin, curated | 123000–123023 | 144 | 85 / 59 | 59.0% (50.9–66.7) | +63 (+6 to +121) | 20 / 7 / 45 |
+| off against the pin, same deals | 123000–123023 | 144 | 85 / 59 | 59.0% (50.9–66.7) | +63 (+6 to +121) | 20 / 7 / 45 |
+
+The curated decks rarely take a second mulligan, so the two policies
+played the same games; the change is kept for the clear mistake it
+removes, with no regression.
+
 ## Wipes and the stack, judged (#3615 round 7, S75)
 
 The round-7 judged set looks at two areas only: casting a mass wipe, and
@@ -8996,6 +9069,78 @@ removes a clearly wrong decision: `judged-5326aac5-1279-s1` (Inkcaster)
 and `judged-ce3bcbc2-2149-s2` (Dusty Parlor) now pass. There is no
 regression in the suite.
 
+### Omo, the partner tutor and a second stun (#7098, #7099)
+
+What #7098's first slice left, and the stun window of #7099. Omo, Queen
+of Vesuva's two everything-counter clauses and the shared partner-with
+"target player" (Ukkima, Cazur and every other "Partner with" card) are
+now declared `Beneficial` in the catalog. The three judged positions'
+frozen views carry the declaration (additive), as
+`judged-dc5224ba-1038-s3` carries Teferi's. Both policies read a
+declaration, so it has no switch. Two switches go with it:
+
+- `Config.BeneficialLandsSkipCreatures` (`beneficial_pick.go`): a
+  Beneficial pick whose own clause picks a land and no creature ranks a
+  land that is also a creature (Forest Dryad) below the bot's other
+  lands, since the counter goes when the creature dies. Without it Omo's
+  counter went on Forest Dryad in `judged-b4b51b43-505-s1`. Off, the
+  arena's `heuristic-landpickcreatures`.
+- `Config.StunSkipsStunned` (`stun_picks.go`): a tap-and-stun trigger of
+  the bot's own prices an opposing creature already tapped with a stun
+  counter at nothing. Under its own stun lock (Fear of Sleep Paralysis's
+  static row), a stun is priced as removal with no commander discount, so
+  the lock goes on Yuriko, not a summoning-sick Morbid Opportunist. Off,
+  the arena's `heuristic-restun`.
+
+`judged-b4b51b43-505-s1` (Omo), `judged-6262457a-1499-s3` (Ukkima),
+`judged-ecaf6e2e-1531-s3` (Cazur) and `judged-694b0452-2110-s0` (the
+stun) pass and leave `known-misses.txt`. `TestABeneficialLandPickSkipsACreatureLand`,
+`TestAStunUnderTheLockSkipsTheStunnedAndLocksTheCommander`,
+`TestAStunSkipsACreatureAlreadyStunned` and `TestPicks1ClausesAreBeneficial`
+reproduce the old picks.
+
+| measurement | tables | seeds | games | result |
+|---|---|---|---:|---|
+| head to head against `heuristic-restun` | precon DSC (Fear of Sleep Paralysis) | 110000–110023 | 48 | 25 / 48, 52.1% (38.3–65.5), Elo +14; pairs 1 / 0 / 23 split |
+| head to head against `heuristic-landpickcreatures` | precon M3C (Omo) | 110100–110123 | 48 | 24 / 48, 50.0% (36.4–63.6), Elo +0; every deal split |
+| against the pin, with the change | precon | 110300–110303 | 48 | 30 / 18, 62.5% (48.4–74.8), Elo +89; pairs 8 / 2 / 14 split |
+| against the pin, `feat/bot-r11-judged17-1` without the change | precon | 110300–110303 | 48 | 30 / 18, the same winner in all 48 games (7 end on another turn) |
+
+The games cannot tell it from noise: the picks are rare. It is kept
+because it removes clearly wrong decisions. On develop `ae5257a38` the
+suite goes from 991 to 995 of 1132 (judged 632 to 636 of 773), with no
+new miss.
+
+### A copy's new target (#7099)
+
+`Config.PriceCopyRetargets` (`copy_retarget.go`) prices the bot's new
+target for a copy of a spell by what the copied spell declares it does,
+when it removes, exiles or deals damage: its own permanent at what losing
+it costs, an opposing creature or planeswalker the copy damages at its
+removal price only where the stack's damage plus the copy's kills it, and
+an opponent at the copy's damage. Off, the arena's
+`heuristic-nocopyretargets`, the pick is priced as a plain target.
+
+`judged-3bcf5371-1016-s2` (a Tempt with Mayhem copy of Reality Shift on
+its own Atraxa) and `judged-9aa44a66-1373-s0` (a Grapeshot copy at a 3/4
+Liberator it cannot kill rather than a 2-loyalty Kiora) pass and leave
+`known-misses.txt`. `judged-92088670-2244-s1` stays: the first of two
+Grapeshot copies kills nothing by itself, and the prompt does not say how
+many copies are still to come, so it goes at a player. Its line now says
+so. `TestACopyOfRemovalNeverTakesItsOwnPermanent` and
+`TestAPingCopyGoesWhereTheTotalKills` reproduce the old picks.
+
+| measurement | tables | seeds | games | result |
+|---|---|---|---:|---|
+| head to head against `heuristic-nocopyretargets` | precon OTC (Grapeshot), precon M3C, wide B (atraxa-superfriends) | 110200–110215 | 96 | 48 / 48, 50.0% (40.2–59.8), Elo +0; every deal split |
+| against the pin, with the change | precon | 110300–110303 | 48 | 30 / 18, 62.5% (48.4–74.8), Elo +89; the same winner in all 48 games as without it |
+| against the pin, with the change | wide B | 110400–110407 | 16 | 10 / 16, 62.5% (38.6–81.5), Elo +89; every game the same as without it |
+
+Copies are rare in these games, so they cannot tell the change from
+noise. It is kept because it removes clearly wrong picks. On develop
+`ae5257a38` with #7098's change above, the suite goes from 995 to 997 of
+1132 (judged 636 to 638 of 773), with no new miss.
+
 ## A loyalty ability before a hold: two judged16 positions (#7060, S75)
 
 `Config.FreeBeforeHold` (`free_before_hold.go`, described in
@@ -9311,6 +9456,33 @@ and turn, 1 changed winner (50006).
 Decks from the `work/s82-cards` dump with its 35 `reversible_card`
 printings flattened, lockstep, rotation, Wilson 95% intervals, no stalls,
 2026-12-21 UTC. The mixed tables M1–M8 are #3615 round 12's, as explicit
+## Exile at an indestructible permanent, and Eldrazi Confluence's picks (#7088, #7086, S75)
+
+`Config.ExileIgnoresIndestructible` keeps `PriceWastedTargets`' whole
+removal price on a pick of an indestructible opposing permanent by a cast
+that declares `RemovesByExile` (Anguished Unmaking at Purphoros, 52012 A
+T8). `Config.StackShrinkPicks` (`stacked_shrinks.go`) adds up Eldrazi
+Confluence's +3/-3s on one creature, and `Config.PriceFlickers`
+(`flicker_picks.go`) prices its flicker as removal only on a token (54505
+A T5). `exile_indestructible_test.go` and `confluence_picks_test.go` cover
+them, each failing with its switch off. `heuristic-noremovalpicks` turns
+all three off.
+
+On roll-up 18 the exile price made Despark at Purphoros outrank
+Elspeth's free +1 in #7060's `free-before-hold-09be7838-1024-s1`, so
+`Config.LoyaltyBeforeCast` (`loyalty_before_cast.go`) makes a free plus
+loyalty ability before an instant or a sorcery that declares no sweep
+(`loyalty_before_cast_test.go`; `heuristic-loyaltyaftercast` turns it
+off). Measured first on every cast, it was 30 / 64 head to head with one
+deal to three won twice, so it was narrowed to instants and sorceries:
+a +1 may want a permanent out first (a counter on the new creature, a
+token doubler).
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, Wilson 95% intervals, no stalls,
+2026-12-21 UTC. The first two head to heads ran on develop `7e6c6e377`
+plus the three prices, the rest on `ae5257a38` (roll-up 18) plus the
+whole branch. The mixed tables are #3615 round 12's M1–M8 as explicit
 `--tables` lineups.
 
 | measurement | seeds | games | result | deals won both seatings |
@@ -9618,3 +9790,77 @@ Riot Control into an empty stack and misses it.
 fails with `HoldUpChargesRows` off. Suite: 927 of 1041 against 926 of 1040
 without the position, no new miss. It adds a position and changes no
 behaviour, so its games are the ones above.
+
+**Burn and drains on the stack (#7087, `Config.LifeSaveReadsStack`).**
+`DrawSavesFromLethal`'s test also counts the damage and life loss that
+opponents' stack items declare at the bot (`stack_life_save.go`).
+`TestRevelationCastAgainstBurnOnTheStack` (4 life under a Lava Axe:
+Revelation for 3 is cast in response) fails with the switch off;
+`TestRevelationHeldWhenTheBurnDoesNotDecide` keeps it held at 10 life and
+at 1. Develop `7e6c6e377` plus `feat/bot-r11-holds6-2` plus this change,
+2026-12-21 UTC, mixed M1–M8, otherwise as above:
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-nostacklifesave` | 121000–121003 | 64 | 32 / 32, 50.0% (38.1–61.9), Elo +0 | 0 / 0, 32 split |
+| `boteval strength` against the pin | 121100–121103 | 64 | 40 / 24, 62.5% (50.3–73.3), Elo +89 | 11 current, 3 pinned, 18 split |
+| `heuristic-nostacklifesave` against the pin, same deals | 121100–121103 | 64 | 39 / 25, 60.9% (48.7–71.9), Elo +77 | 11 / 4, 17 split |
+| strength suite | | 1040 positions | 926, the same as without it, no new miss | |
+
+63 of 64 games against the pin have the same winner (62 the same turn).
+The one flip, M7 seed 121103 second seating, went to the change: lockstep
+games differ only by the switch, and esper-control, which holds the
+Revelation, won it on turn 20 where the pin had won on 16.
+| head to head against `heuristic-noremovalpicks`, precon | 101000–101007 | 96 | 47 / 96, 49.0% (39.2–58.8), Elo −7 | 0 current, 1 baseline, 47 split |
+| head to head against `heuristic-noremovalpicks`, mixed M1–M8 | 104000–104007 | 128 | 62 / 128, 48.4% (40.0–57.0), Elo −11 | 0 current, 2 baseline, 62 split |
+| head to head against `heuristic-loyaltyaftercast`, mixed M1–M8 | 107000–107003 | 64 | 31 / 64, 48.4% (36.6–60.4), Elo −11 | 0 current, 1 baseline, 31 split |
+| `boteval strength` against the pin, mixed M1–M8 | 106000–106003 | 64 | 34 / 64, 53.1% (41.1–64.8), Elo +22 | 8 current, 6 pinned, 18 split |
+| the same, develop `ae5257a38` | 106000–106003 | 64 | 33 / 64, 51.6% (39.6–63.4), Elo +11 | 7 current, 6 pinned, 19 split |
+| strength suite | | 1132 positions | 991, the same positions as develop, no new miss (pin 475) | |
+
+Against the pin 6 of 64 games played differently and one changed winner,
+to today's (M7 seed 106001, first seating). In the head to heads, both
+mixed deals the baseline won twice are on M1. The first, 104000, diverges
+at T5: esper-control casts Feed the Swarm at Sheoldred and plans Despark
+at Purphoros, God of the Forge, where without the change it cast Sol
+Ring; exiling the indestructible engine is the decision #7088 asks for,
+and the game it loses later is the divergence. The games cannot tell;
+the change is kept for the decisions it fixes.
+
+## A copy of an opponent's creature, and a sweep's aftermath (#7085, #7090, S75)
+
+`Config.PriceForeignPermanentPicks` (`foreign_picks.go`) keeps an
+`own_permanents` pick of a permanent the bot does not control from the
+give-up price, and prices Benthic Anomaly's "choose one of those
+creatures to copy" by the copy (54501 B T5).
+`Config.PriceActivatedSweepDrains` charges an activated sweep the death
+drains it sets off, and `Config.PriceSweepAftermath`
+(`sweep_aftermath.go`) gives a sweep's price back its victims' death
+tokens and charges the edicts their deaths set off, both times Teysa's
+extra triggers (55205 B T16). `foreign_picks_test.go` and
+`sweep_aftermath_test.go` cover them, each failing with its switch off.
+`heuristic-nocopysweeps` turns all three off.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, Wilson 95% intervals, no stalls,
+2026-12-21 UTC. The head to heads ran on develop `7e6c6e377` plus the
+three prices. The pin runs ran on `ae5257a38` (roll-up 18) plus this
+branch, which is stacked on #7088's and #7086's
+(`feat/bot-r11-sweeps1-1`). The mixed tables are #3615 round 12's M1–M8
+as explicit `--tables` lineups.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-nocopysweeps`, precon | 103000–103007 | 96 | 48 / 96, 50.0% (40.2–59.8), Elo +0 | 0 / 0, 48 split |
+| head to head against `heuristic-nocopysweeps`, mixed M1–M8 | 105000–105007 | 128 | 64 / 128, 50.0% (41.5–58.5), Elo +0 | 0 / 0, 64 split |
+| `boteval strength` against the pin, mixed M1–M8, both branches | 106000–106003 | 64 | 33 / 64, 51.6% (39.6–63.4), Elo +11 | 8 current, 7 pinned, 17 split |
+| the same, develop `ae5257a38` | 106000–106003 | 64 | 33 / 64, 51.6% (39.6–63.4), Elo +11 | 7 current, 6 pinned, 19 split |
+| strength suite | | 1132 positions | 991, the same positions as develop, no new miss (pin 475) | |
+
+Against the pin 8 of 64 games played differently. Two changed winner,
+both on M7: seed 106001's first seating went to today's (the other
+branch's change, as measured there), and seed 106003's second seating
+went to the pin's, on turn 19 where develop won on turn 25 (this
+branch's, as on the earlier base). The windows are rare: no deal of
+either head to head was won twice by one side. The games cannot tell;
+the change is kept for the decisions it fixes.

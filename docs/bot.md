@@ -703,6 +703,13 @@ when its life gain at the offered X keeps the bot alive through that
 damage: current0 had died at 1 life holding Revelation for 3 against a 3/3
 (52014 A). `BaselineConfig()` turns both off; `heuristic-noattackersave`
 and `heuristic-nolifesave` seat today's heuristic without one.
+With `LifeSaveReadsStack` (#7087, `stack_life_save.go`) the loss that
+life gain must outlive also counts what opponents' items on the stack
+declare at the bot: a targeted entry's damage or life loss at its X, and
+a spell's damage or life loss to each opponent. Revelation cast in
+response resolves first, so at 4 life under a Lava Axe it is cast, not
+held for the end step. `heuristic-nostacklifesave` seats today's
+heuristic without it.
 
 **A cast waits for the bot's own stack items** (#6696,
 `CastWaitsForOwnStack`, `cast_own_stack.go`). With only the bot's own items
@@ -2174,6 +2181,15 @@ Treasure) is left out, since what it spends may be the held mana.
 `BaselineConfig()` turns it off; `heuristic-nofreebeforehold` seats
 today's heuristic without it.
 
+`Config.LoyaltyBeforeCast` (`loyalty_before_cast.go`, #7088) does the same
+before a cast. Once #7088 priced Despark's exile at an indestructible
+Purphoros as removal, the cast outranked Elspeth's +1 in
+`free-before-hold-09be7838-1024-s1`. When the decision is an instant or
+a sorcery that declares no sweep, the best plus loyalty ability with no mana cost above
+`PassThreshold` goes first, and the next window offers the cast again. A
+minus ability is left to the ranking, and so are a sweep, which would kill
+a +1's tokens, and a permanent spell, which a +1 may want out first. `heuristic-loyaltyaftercast` turns it off.
+
 ### A creature's enters removal (#7040, S75)
 
 `Config.PriceEnterRemoval` (`enter_removal.go`). Ravenous Chupacabra's and
@@ -2202,6 +2218,22 @@ one a turn. It never drops below `ActivateBase`. Gourmand's Talent's
 level 2 declares its Raccoon; the other Classes keep the flat price
 until their gated triggers declare a purpose. `BaselineConfig()` turns
 it off; `heuristic-flatclasslevels` seats today's heuristic without it.
+
+`Config.PriceClassLevelEffects` (the second slice) adds what that yield
+leaves out. A "When this Class becomes level N" trigger fires once, as
+the level-up resolves (`fires: becomes_level`), and is worth that one
+firing, a search counted as a card: Wizard Class's level 2 (two draws),
+Warlock Class's level 2, Artificer Class's level 2 and Cool but Rude's
+level 3 declare it. A repeating row's `team_counters` (Gourmand's
+Talent's level 3, a +1/+1 counter on each creature on each turn's first
+life gain) are priced as `teamCountersPutValue` prices them, once per
+expected firing. `Config.ClassLevelsNotSinks`: a level-up whose
+`level_adds` declare what it buys is not a repeatable mana sink, since
+each level is gained once, so `SinkManaLast` no longer holds it behind
+every cast (as `OneShotCountersNotSinks` does for monstrosity). In game
+120200 Wizard Class's level 2, priced 2.40 for its draws, waited behind
+a 1.90 Ghirapur Orrery and a 0.50 Station activation. Both switches are
+off in `heuristic-noclasseffects`.
 
 ### A symmetric damage engine is a race (#6793, S75)
 
@@ -2445,6 +2477,31 @@ dork or land search its lands can cast on the free mulligan; see
 [bot-testing.md](bot-testing.md#openings-and-mulligans-round-11-6702)
 for why it stays off.
 
+### Which cards a keep puts on the bottom (#3615)
+
+After the free mulligan a keep puts a card on the bottom for each
+further mulligan (CR 103.5, ADR 0168). The pick is a choose_cards over
+the bot's own hand, and it went through the discard's per-card price
+(`valueKeptInHand`). That price has no opening in it: with nothing on
+the battlefield every land keeps `DiscardLandFloor`, and a mana rock
+keeps `ManaSource` (1.00), below any creature or spell. So the bot put
+its ramp on the bottom (Thought Vessel under Myr Battlesphere, a Simic
+Signet, Commander's Sphere, Mind Stone, Three Visits), and a hand with
+too many lands kept all of them.
+
+`Config.OpeningBottom` (`opening_bottom.go`, on; off in
+`BaselineConfig` and the arena's `heuristic-oldbottoms`) prices each
+answer by the hand it keeps as a whole, while the mulligans are open:
+the kept lands that make mana by themselves keep `DiscardLandFloor` up
+to four in a six-card hand (three in a five, two below), the next one
+half of it and the rest a surplus land's price; each colour the kept
+spells need and the kept lands or ramp make is worth 0.5; the cheapest
+rock, dork, Signet or land search the kept lands cast by the turn after
+they run out keeps at least `DiscardLandFloor` (a second one half of
+it); and every other spell keeps its discard price, discounted again for
+the land drops the bottomed lands no longer give it. The measurement is
+in [bot-testing.md](bot-testing.md#opening-audit-mulligans-the-bottom-and-turns-13-3615-s75).
+
 ### Which land a search takes (#2677)
 
 A library search scores each answer by `cardValue`, and every land is
@@ -2504,6 +2561,18 @@ tapped basic, not itself and not an untapped land. A pick whose count
 is the chooser's ("sacrifice any number of lands", or Tragic
 Arrogance's own leg, where what is named is kept) has no sign the rule
 can read, and keeps the enumerator's order.
+
+The engine queues every such leg without an `Of` as `own_permanents`,
+whoever controls the candidates, so Benthic Anomaly's "choose one of
+those creatures to copy" over the opponents' creatures was priced as
+giving one up, and the bot copied the weakest (Anger over Omo, Queen of
+Vesuva, precon 54501 B T5, #7085). With
+`Config.PriceForeignPermanentPicks` (`foreign_picks.go`) a pick naming a
+permanent the bot does not control never gets the give-up price; a
+prompt that copies what it names is worth what the copy would be (the
+named permanent untapped, unharmed and nobody's commander), so the best
+is copied; any other such pick keeps the enumerator's order.
+`heuristic-noforeignpicks` turns it off.
 
 ### An extra land drop (#2678)
 
@@ -3312,6 +3381,23 @@ damage pick is priced by whether it kills (`damageKills` already reads
 indestructible). `heuristic-nowastedtargets` turns it off in the arena;
 `BaselineConfig` leaves it off.
 
+Three readings narrow it (#7088, #7086, S75). With
+`Config.ExileIgnoresIndestructible` a cast whose purpose (card, modes or
+kicker) declares `RemovesByExile` keeps the whole price at an
+indestructible permanent: Anguished Unmaking at Purphoros removes it,
+where Withering Torment does not. Eldrazi Confluence's +3/-3 mode
+declares a harm until end of turn (a harm may add power when it also
+takes toughness), and with `Config.StackShrinkPicks`
+(`stacked_shrinks.go`) the toughness several picks of one move take from
+one opposing creature adds up: the creature is priced once, as removed
+when the sum kills it (three -3s on a 7/8), and a spread that kills
+nothing is worth nothing. Its flicker mode declares `Flickers`, and with
+`Config.PriceFlickers` (`flicker_picks.go`) an opposing pick is removal
+only on a token, which can't come back (CR 111.7); any other comes back
+at once (CR 400.7) and is worth nothing. `heuristic-noexileindestructible`,
+`heuristic-nostackshrinks` and `heuristic-noflickers` turn them off, and
+`heuristic-noremovalpicks` all three.
+
 With `Config.PriceStackRemoval` (`stack_doom.go`), the removal already
 on the stack that `PriceStackDoom` reads includes an instant or a
 sorcery that declares `remove` and declares nothing else for its pick:
@@ -3387,6 +3473,40 @@ Purphoros, God of the Forge, over a Sol Ring. A cast keeps
 `PriceWastedTargets`' quarter, since its view does not say what the spell
 does. `heuristic-nodestroyindestructible` turns it off; `BaselineConfig`
 leaves it off.
+
+Omo, Queen of Vesuva's two everything-counter clauses and the shared
+partner-with tutor's "target player" (Ukkima, Cazur and every other
+"Partner with" card) are declared `Beneficial` (#7098), so the bot puts
+the counters on its own land and creature and tutors its own partner.
+With `Config.BeneficialLandsSkipCreatures` (`beneficial_pick.go`), a
+Beneficial pick whose clause picks a land and no creature ranks a land
+that is also a creature (Forest Dryad) below the bot's other lands: the
+counter is lost with the creature. `heuristic-landpickcreatures` turns
+it off; `BaselineConfig` leaves it off.
+
+With `Config.StunSkipsStunned` (`stun_picks.go`, #7099), a trigger of
+the bot's own whose label only taps or stuns its pick (Fear of Sleep
+Paralysis's eerie trigger) prices an opposing creature already tapped
+with a stun counter at nothing: it will not untap anyway (CR 122.1d).
+Under a stun lock of the bot's own (Fear's "Stun counters can't be
+removed from permanents your opponents control", read from its static
+row), a stun keeps its pick tapped for good, so an opposing creature is
+priced at its removal price with no commander discount: a locked
+commander stays on the battlefield instead of going home.
+`heuristic-restun` turns it off; `BaselineConfig` leaves it off.
+
+With `Config.PriceCopyRetargets` (`copy_retarget.go`, #7099), the bot's
+pick of a new target for a copy of a spell ("Choose new … for the copy
+(or re-pick the same)": storm, Tempt with Mayhem, Twincast) is priced by
+what the copied spell declares it does. When it removes, exiles or deals
+damage, the bot's own permanent is priced at what losing it costs; an
+opposing creature or planeswalker the copy damages is worth its removal
+price only where the damage already on the stack plus the copy's kills
+it; and an opponent is priced at the copy's damage (`giftsValue`), not
+the flat price of a burn spell of unknown size. A Tempt with Mayhem copy
+of Reality Shift had re-picked the bot's own Atraxa, and a Grapeshot copy
+had gone at a 3/4 it could not kill over a 2-loyalty Kiora.
+`heuristic-nocopyretargets` turns it off; `BaselineConfig` leaves it off.
 
 With `Config.PriceBeneficialRows` (#6715), the same price covers the
 bot's own activations: a pick of an activated row's `Beneficial` clause
@@ -5364,6 +5484,22 @@ an impulse draw) is priced by what it does: before this, Bombardment's
 free Blasphemous Act read as an undeclared spell and killed the bot at 1
 life into Kokusho (`judged-6308e646-2362-s1`). `BaselineConfig()` turns it off. `heuristic-nosweepdrains` seats
 today's heuristic without it.
+
+Two more parts (#7090). With `Config.PriceActivatedSweepDrains` an
+activated sweep, a planeswalker's minus, pays the same charge and the
+same refusal, where before only a cast one did. With
+`Config.PriceSweepAftermath` (`sweep_aftermath.go`) the sweep's price
+gives each dying creature's own `self_dies` creature tokens back to its
+controller's board (Wurmcoil Engine's two 3/3s), and each death_payoff
+edict of a dying creature's controller (Dictate of Erebos, Grave Pact)
+makes every other live seat sacrifice its cheapest creatures the sweep
+leaves, both times one plus that controller's `death_extra_triggers`.
+Before it, the bot used Elspeth, Sun's Champion's −3 at 21 life into
+Teysa Karlov, Wurmcoil, Kokusho and Dictate (mixed 55205 B T16): it took
+10 from Kokusho, its three Soldiers went to Dictate and four Wurms
+killed it that round. `heuristic-noactivatedsweepdrains`,
+`heuristic-nosweepaftermath` and, for both and #7085's price,
+`heuristic-nocopysweeps` turn them off.
 
 ### A kill that sets off the opponents' death drains (#6917, S75)
 

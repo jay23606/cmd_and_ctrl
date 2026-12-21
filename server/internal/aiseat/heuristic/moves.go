@@ -571,6 +571,16 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			}
 			if p.purposePriced(ps) {
 				v, reason, purposed = p.purposeValue(st, ps, cp.XValue, nil, false), "activate (declared purpose)", true
+				// #7090 (sweep_drains.go): an activated sweep, a
+				// planeswalker's minus, pays the death drains it sets
+				// off, as a cast one does.
+				if p.cfg.PriceActivatedSweepDrains && p.cfg.PriceSweeps && len(ps.sweeps) > 0 {
+					dv, refuse := p.sweepDrainCost(st, ps.sweeps, cp.XValue)
+					if refuse {
+						return suicideValue, "activate declined: the death drains it sets off would kill the bot"
+					}
+					v -= dv
+				}
 				// A row that taps a creature pays for it below, by when the
 				// tap happens (tapCreatureCost): a loot before combat
 				// costs the attack it replaces.
@@ -1043,7 +1053,7 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	}, castEntry, card, card)
 	// #3615: an indestructible permanent, or one picked twice, is not
 	// removed by the pick (wasted_targets.go).
-	waste, idleProxy := p.wastedTargetsValue(st, card, targets, castEntry)
+	waste, idleProxy := p.wastedTargetsValue(st, card, cp, targets, castEntry)
 	targetV -= waste
 	// #6568: one-for-one removal at a token (token_removal.go).
 	targetV -= p.tokenRemovalWaste(st, card, cp, targets, castEntry)

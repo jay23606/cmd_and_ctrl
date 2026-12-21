@@ -364,6 +364,12 @@ type Config struct {
 	// (attacker_save.go, #7087). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-nolifesave`.
 	DrawSavesFromLethal bool
+	// LifeSaveReadsStack adds the damage and life loss opponents' items
+	// on the stack declare at the bot (a burn spell, a targeted drain) to
+	// the loss DrawSavesFromLethal's life gain must outlive
+	// (stack_life_save.go, #7087). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-nostacklifesave`.
+	LifeSaveReadsStack bool
 	// CastWaitsForOwnStack holds a cast while the stack holds only the
 	// bot's own items (cast_own_stack.go, #6696): priority comes back
 	// once they resolve, with what they add. On in DefaultConfig; off in
@@ -1267,6 +1273,22 @@ type Config struct {
 	// (class_level.go, #7080). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-flatclasslevels`.
 	PriceClassLevels bool
+	// PriceClassLevelEffects adds to a level-up's price what
+	// PriceClassLevels' yield leaves out: a "becomes level N" trigger's
+	// one firing (Fires becomes_level) and a repeating row's +1/+1
+	// counters on each of the bot's creatures (class_level.go, #7080).
+	// On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noclasseffects`.
+	PriceClassLevelEffects bool
+	// ClassLevelsNotSinks keeps a Class's level-up row whose level_adds
+	// declare what it buys from being taken last as SinkManaLast takes
+	// a mana sink (class_level.go, classLevelOneShot): each level is
+	// gained once, so it competes with the turn's casts on its price,
+	// as OneShotCountersNotSinks lets monstrosity. It still waits for
+	// the main phase and the stack as a sink does (#7080). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noclasseffects`.
+	ClassLevelsNotSinks bool
 	// AttackPings counts the damage the bot's "whenever a creature you
 	// control attacks" rows deal (Purpose.Fires creature_attacks with
 	// DamageDefender: Hellrider's 1 for each attacker) in every check
@@ -1576,6 +1598,12 @@ type Config struct {
 	// mana and the walker is not skipped for the turn. Off (the baseline
 	// and the arena's `heuristic-nofreebeforehold`) the pass stands.
 	FreeBeforeHold bool
+	// LoyaltyBeforeCast activates the best free plus loyalty ability
+	// before an instant or a sorcery that declares no sweep in the bot's
+	// own sorcery-speed window (loyalty_before_cast.go, #7088): Elspeth's
+	// +1 before Despark. On in DefaultConfig; off in BaselineConfig and
+	// the arena's `heuristic-loyaltyaftercast`.
+	LoyaltyBeforeCast bool
 	// PriceEnterRemoval prices a creature whose enters trigger removes a
 	// creature an opponent controls (Ravenous Chupacabra, Lamentation)
 	// with that removal, on a cast and on an encore or unearth
@@ -1719,6 +1747,48 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-nowastedtargets`.
 	PriceWastedTargets bool
+	// ExileIgnoresIndestructible keeps PriceWastedTargets' whole removal
+	// price on a pick of an indestructible opposing permanent by a cast
+	// whose purpose declares RemovesByExile (wasted_targets.go, #7088):
+	// Anguished Unmaking at Purphoros removes it, Withering Torment does
+	// not. On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noexileindestructible`.
+	ExileIgnoresIndestructible bool
+	// StackShrinkPicks sums the toughness that several picks of one move
+	// take from the same opposing creature until end of turn, and prices
+	// the creature once, as removed when the sum kills it
+	// (stacked_shrinks.go, #7086): Eldrazi Confluence's +3/-3 three times
+	// on one creature. On in DefaultConfig; off in BaselineConfig and the
+	// arena's `heuristic-nostackshrinks`.
+	StackShrinkPicks bool
+	// PriceFlickers prices an opposing pick a clause exiles and returns to
+	// the battlefield (TargetPurpose.Flickers, Eldrazi Confluence) as
+	// removal only on a token, and at nothing otherwise (flicker_picks.go,
+	// #7086). On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noflickers`.
+	PriceFlickers bool
+	// PriceForeignPermanentPicks keeps an own_permanents pick of a
+	// permanent the bot does not control from PriceOwnPermanentPicks'
+	// give-up price, and prices a prompt that copies what it names by what
+	// the named permanents are worth (foreign_picks.go, #7085): Benthic
+	// Anomaly copies Omo, not Anger. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-noforeignpicks`.
+	PriceForeignPermanentPicks bool
+	// PriceActivatedSweepDrains charges an activated sweep (a
+	// planeswalker's minus: Elspeth, Sun's Champion's −3) the death drains
+	// it sets off, and refuses one whose drains kill the bot, as
+	// PriceSweepDrains charges a cast one (sweep_drains.go, #7090). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noactivatedsweepdrains`.
+	PriceActivatedSweepDrains bool
+	// PriceSweepAftermath gives a sweep's price back the creature tokens
+	// its victims' own death rows make, and charges every seat the
+	// creatures it sacrifices to the edicts their deaths set off (Dictate
+	// of Erebos), each times the dying creatures' controller's
+	// death_extra_triggers (sweep_aftermath.go, #7090). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nosweepaftermath`.
+	PriceSweepAftermath bool
 	// PriceOwnRemoval prices a pick of the bot's own permanent by a spell
 	// that declares it removes ("remove" in its answers) and nothing that
 	// helps (protect, survive, pump) at what losing the permanent costs,
@@ -1799,6 +1869,29 @@ type Config struct {
 	// removal and goes on an opponent's biggest creature, as before. On
 	// in DefaultConfig; off in BaselineConfig.
 	PriceUndeclaredCounterPicks bool
+	// BeneficialLandsSkipCreatures ranks the bot's own land that is also
+	// a creature (Forest Dryad, Dryad Arbor) below its other lands on a
+	// Beneficial pick whose clause picks a land and no creature (Omo,
+	// Queen of Vesuva's everything counter, #7098): the counter is lost
+	// when the creature dies. Off, the arena's `heuristic-landpickcreatures`,
+	// a creature land's creature value breaks the tie in its favour, as
+	// before. On in DefaultConfig; off in BaselineConfig.
+	BeneficialLandsSkipCreatures bool
+	// StunSkipsStunned prices a trigger of the bot's own that taps or
+	// stuns its pick (Fear of Sleep Paralysis) at nothing on an opposing
+	// creature already tapped with a stun counter (stun_picks.go,
+	// #7099). Off, the arena's `heuristic-restun`, the pick is priced as
+	// removal of the creature, as before. On in DefaultConfig; off in
+	// BaselineConfig.
+	StunSkipsStunned bool
+	// PriceCopyRetargets prices the bot's new target for a copy of a
+	// spell that harms its pick (copy_retarget.go, #7099): its own
+	// permanent at what losing it costs, and an opposing creature or
+	// planeswalker the copy damages only where the stack's damage plus
+	// the copy's kills it. Off, the arena's `heuristic-nocopyretargets`,
+	// the pick is priced as a plain target, as before. On in
+	// DefaultConfig; off in BaselineConfig.
+	PriceCopyRetargets bool
 	// PriceUnpaidWard prices a trigger's pick of an opponent's permanent
 	// whose ward the bot cannot pay now (mana, life or a card) as no pick
 	// (ward_targets.go, #6896): ward counters the ability (CR 702.21a).
@@ -2315,6 +2408,14 @@ type Config struct {
 	// land triggers it (landfall_first.go, #6765). On in DefaultConfig;
 	// off in BaselineConfig and the arena's `heuristic-landbeforepayoff`.
 	LandfallPayoffFirst bool
+	// OpeningBottom prices the London mulligan's bottom pick (CR 103.5)
+	// by the hand it keeps as a whole: the lands it wants, the colours
+	// its spells need, and its ramp kept as a land drop
+	// (opening_bottom.go). Off, each card keeps the discard's price, and
+	// the bot put its mana rocks and land searches on the bottom. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-oldbottoms`.
+	OpeningBottom bool
 	// CrackOneShots charges nothing for a permanent whose only use is a
 	// row that sacrifices it (Wayfarer's Bauble, a Clue) when that row
 	// is made in a leftover window, where its mana would otherwise go
@@ -3369,7 +3470,9 @@ func DefaultConfig() Config {
 		// #7058: and its activated team pumps its open mana pays for.
 		ActivatedPumpsInKill: true,
 		// #7080: a Class's level is priced by what it adds.
-		PriceClassLevels: true,
+		PriceClassLevels:       true,
+		PriceClassLevelEffects: true,
+		ClassLevelsNotSinks:    true,
 		// #6724: Hellrider's pings count in the bot's own swing.
 		AttackPings: true,
 		// #6610: and Tectonic Giant's 3 to each opponent as it attacks.
@@ -3446,6 +3549,8 @@ func DefaultConfig() Config {
 		PriceResolutionLife: true,
 		// #7060: a loyalty ability is not skipped for a hold.
 		FreeBeforeHold: true,
+		// #7088: a free plus ability before a cast.
+		LoyaltyBeforeCast: true,
 		// #7040: and a creature's enters removal is priced.
 		PriceEnterRemoval: true,
 		// #6793: a symmetric damage engine is a race the bot must win.
@@ -3480,6 +3585,18 @@ func DefaultConfig() Config {
 		NinjutsuPassBar: true,
 		// #3615: no removal at what it cannot remove.
 		PriceWastedTargets: true,
+		// #7088: exile answers an indestructible permanent.
+		ExileIgnoresIndestructible: true,
+		// #7086: shrinks on one creature add up.
+		StackShrinkPicks: true,
+		// #7086: a flicker removes only a token.
+		PriceFlickers: true,
+		// #7085: what the bot does not control is not its to give up.
+		PriceForeignPermanentPicks: true,
+		// #7090: an activated sweep pays its death drains.
+		PriceActivatedSweepDrains: true,
+		// #7090: a sweep's deaths make tokens and edicts.
+		PriceSweepAftermath: true,
 		// #6566: no removal at its own permanent.
 		PriceOwnRemoval: true,
 		// #6848: the bot's own seat is no later pick's first choice.
@@ -3498,6 +3615,12 @@ func DefaultConfig() Config {
 		PriceOwnPickGain: true,
 		// #7098: an undeclared +1/+1 counter pick goes to its own.
 		PriceUndeclaredCounterPicks: true,
+		// #7098: a land pick goes to a land that is not also a creature.
+		BeneficialLandsSkipCreatures: true,
+		// #7099: no second stun on a creature already stunned.
+		StunSkipsStunned: true,
+		// #7099: a copy's new target by what the copy does.
+		PriceCopyRetargets: true,
 		// #6896: no trigger at a ward it cannot pay.
 		PriceUnpaidWard: true,
 		// #6897: a planeswalker near its ultimate, and no focus bonus
@@ -3678,6 +3801,8 @@ func DefaultConfig() Config {
 		CreditAttackerRemoval: true,
 		// #7087: a held draw's life gain is cast against lethal combat.
 		DrawSavesFromLethal: true,
+		// #7087: and against a burn spell or drain on the stack.
+		LifeSaveReadsStack: true,
 		// #6696: a cast waits for the bot's own stack items.
 		CastWaitsForOwnStack: true,
 		// #7015: and for its own land search, a fetch land cracked first.
@@ -3720,6 +3845,8 @@ func DefaultConfig() Config {
 		RampFirstEarly: true,
 		// #6765: a landfall payoff before the land drop.
 		LandfallPayoffFirst: true,
+		// The London mulligan's bottom keeps the opening's ramp.
+		OpeningBottom: true,
 		// #6666: a one-shot permanent's cast keeps its card.
 		PriceOneShotCasts: true,
 		// #3615: a dead extra land is discarded before a spell.
@@ -4207,6 +4334,8 @@ func BaselineConfig() Config {
 	c.OwnAttackPumps = false
 	c.ActivatedPumpsInKill = false
 	c.PriceClassLevels = false
+	c.PriceClassLevelEffects = false
+	c.ClassLevelsNotSinks = false
 	c.AttackPings = false
 	c.SelfAttackDamage = false
 	c.CounterAnthems = false
@@ -4249,6 +4378,7 @@ func BaselineConfig() Config {
 	c.PriceLifeBuys = false
 	c.PriceResolutionLife = false
 	c.FreeBeforeHold = false
+	c.LoyaltyBeforeCast = false
 	c.PriceEnterRemoval = false
 	c.PriceSymmetricDamage = false
 	c.PriceEngineGrowth = false
@@ -4268,6 +4398,12 @@ func BaselineConfig() Config {
 	c.HoldNinjas = false
 	c.NinjutsuPassBar = false
 	c.PriceWastedTargets = false
+	c.ExileIgnoresIndestructible = false
+	c.StackShrinkPicks = false
+	c.PriceFlickers = false
+	c.PriceForeignPermanentPicks = false
+	c.PriceActivatedSweepDrains = false
+	c.PriceSweepAftermath = false
 	c.PriceOwnRemoval = false
 	c.OwnSeatLast = false
 	c.BareModesRemove = false
@@ -4277,6 +4413,9 @@ func BaselineConfig() Config {
 	c.DrainOthersOnly = false
 	c.PriceOwnPickGain = false
 	c.PriceUndeclaredCounterPicks = false
+	c.BeneficialLandsSkipCreatures = false
+	c.StunSkipsStunned = false
+	c.PriceCopyRetargets = false
 	c.PriceUnpaidWard = false
 	c.AttackUltimates = false
 	c.UntaxedFocus = false
@@ -4367,6 +4506,7 @@ func BaselineConfig() Config {
 	c.InstantKeepsHeldMana = false
 	c.CreditAttackerRemoval = false
 	c.DrawSavesFromLethal = false
+	c.LifeSaveReadsStack = false
 	c.CastWaitsForOwnStack = false
 	c.CastWaitsForOwnLandSearch = false
 	c.ActivationsWaitForMain = false
@@ -4385,6 +4525,7 @@ func BaselineConfig() Config {
 	c.LandBeforeX = false
 	c.RampFirstEarly = false
 	c.LandfallPayoffFirst = false
+	c.OpeningBottom = false
 	c.CrackOneShots = false
 	c.PriceOneShotCasts = false
 	c.ThreatWeightedAttacks = false
@@ -4974,6 +5115,10 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 		// #7060 (free_before_hold.go): a loyalty ability spends none of
 		// the held mana, so it is made before the hold's pass.
 		d, plan = d2, nil
+	} else if d2, ok := p.loyaltyBeforeCast(st, in.Moves, d); ok {
+		// #7088 (loyalty_before_cast.go): a free plus ability before a
+		// cast, which the next window offers again.
+		d, plan = d2, nil
 	}
 	p.notePlan(st, in.Moves, plan)
 	p.noteHolds(st, in.Moves, plan)
@@ -5085,7 +5230,7 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 			}
 			continue
 		}
-		if (!isSink || p.oneShotCounters(st, moves[i])) && (best < 0 || v > bestVal) {
+		if (!isSink || p.oneShotCounters(st, moves[i]) || p.classLevelOneShot(st, moves[i])) && (best < 0 || v > bestVal) {
 			best, bestVal, bestReason = i, v, reason
 		}
 		if isSink && p.beforeMain(st) {
@@ -5175,7 +5320,7 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 		}
 		// #3615: monstrosity and adapt wait as sinks do, but are not
 		// taken last (mana_sink.go, oneShotCounters).
-		if isSink && !p.oneShotCounters(st, moves[i]) {
+		if isSink && !p.oneShotCounters(st, moves[i]) && !p.classLevelOneShot(st, moves[i]) {
 			if anySink < 0 || v > anySinkVal {
 				anySink, anySinkVal, anySinkReason = i, v, reason
 			}
