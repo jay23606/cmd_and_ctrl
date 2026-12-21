@@ -193,7 +193,7 @@ type PurposeView struct {
 	// "opponent_draw", "combat_damage_to_player", "creature_enters",
 	// "life_gain", "self_attacks" (#6608), "you_attack" (#6659),
 	// "self_dies" (#6712), "creature_attacks" (#6724), "saddled_attacks"
-	// (#6851) or "player_attacks" (#6922), once per event. The row's other amounts are what one
+	// (#6851), "player_attacks" (#6922) or "your_combat" (#6809), once per event. The row's other amounts are what one
 	// firing does. Not an amount: Priced ignores it.
 	Fires string `json:"fires,omitempty"`
 	// AttackersAtLeast: a "player_attacks" row fires when any player
@@ -313,6 +313,10 @@ type PurposeView struct {
 	// creature its controller controls to base power and toughness X/X
 	// until end of turn, X the activation's X (#6693): Mirror Entity.
 	TeamBaseX bool `json:"team_base_x,omitempty"`
+	// TeamBaseXHand: that X is the cards in its controller's hand as
+	// it resolves, not an announced X (#6665): Jolrael, Mwonvuli
+	// Recluse.
+	TeamBaseXHand bool `json:"team_base_x_hand,omitempty"`
 	// TeamPump is what an activated row of the controller's own gives
 	// each creature its controller controls until end of turn, with no
 	// target (#4320): Purphoros, God of the Forge's {2}{R} row
@@ -447,7 +451,7 @@ func (p *PurposeView) Priced() bool {
 	// And the opponents' discards (opponent_discard.go, #6665).
 	q.EachOpponentDiscards = 0
 	// So is a team's X/X (team_base_x.go).
-	q.TeamBaseX = false
+	q.TeamBaseX, q.TeamBaseXHand = false, false
 	// Whose creatures a death payoff sees widens DeathPayoff.
 	q.DeathPayoffAnyCreature, q.DeathPayoffOthersOnly = false, false
 	// A creature token's size qualifies CreatureTokens (#6851).
@@ -833,6 +837,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		ReturnsSource:               p.ReturnsSource,
 		EachOpponentDiscards:        p.EachOpponentDiscards,
 		TeamBaseX:                   p.TeamBaseX,
+		TeamBaseXHand:               p.TeamBaseXHand,
 		Scry:                        p.Scry,
 		Learn:                       p.Learn,
 		Discover:                    p.Discover,

@@ -993,6 +993,10 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	castEntry := func(t targetRef) *protocol.TargetPurposeView {
 		return entryAtTapped(entryAtX(castEntryFor(card, cp, t), cp.XValue, p.cfg.PriceXPumps), len(cp.TeamworkIDs))
 	}
+	// #7027: a counter at a spell that can't be countered (uncounterable.go).
+	if p.uncounterableDeclined(st, targets, castEntry) {
+		return tapsNoneDeclined, "cast declined: its target can't be countered"
+	}
 	targetV, targetsPriced := p.pricedTargetsHarm(st, targets, func(t targetRef) bool {
 		// #6566: removal at its own permanent (own_removal.go).
 		return castHarmful(card, cp, t) || p.castRemovesOwn(st, card, cp, t)
@@ -1649,6 +1653,10 @@ func (st *state) cardTargetValue(cfg Config, id string) float64 {
 		if c.Controller == st.me {
 			return -cfg.CounterValue * 2
 		}
+		if cfg.PriceUncounterable && st.stackItemCantBeCountered(id) {
+			// uncounterable.go: the counter does nothing.
+			return 0
+		}
 		if cfg.PriceCounterRelevance && st.counterIrrelevant(id) {
 			// counter_relevance.go: already countered, or aimed only
 			// at another opponent.
@@ -1846,6 +1854,29 @@ func (p *Policy) valueOfUnlock(st *state, sp specialActionParams) (float64, stri
 	return p.cfg.SpellPerMana * float64(manaValue(c.Faces[face].ManaCost, 0)), "unlock " + c.Faces[face].Name
 }
 
+// turnedFaceUpValue is what the card under the bot's face-down permanent
+// c does as it is turned up, when it declares a TurnedFaceUp purpose, and
+// the note for the pump it gives this turn's attack ("" when none).
+func (p *Policy) turnedFaceUpValue(st *state, c *protocol.CardView) (float64, string) {
+	if c == nil || c.Purpose == nil || c.Purpose.TurnedFaceUp == nil {
+		return 0, ""
+	}
+	var v float64
+	var ps purposeSet
+	ps.add(c.Purpose.TurnedFaceUp)
+	if p.purposePriced(ps) {
+		v += p.purposeValue(st, ps, 0, c, false)
+	}
+	v += p.unpricedRiderValue(st, ps, c)
+	// #3776: and the pump it gives the creature for this turn's attack
+	// (face_up_pump.go).
+	pv, note := p.faceUpPumpValue(st, c, c.Purpose.TurnedFaceUp.Pump)
+	if note != "" {
+		v += pv
+	}
+	return v, note
+}
+
 // valueOfTurnFaceUp prices the CR 708.6 turn-face-up special action
 // (ADR 0189 decision 4). It keeps the flat special-action value and
 // adds a small bonus for the megamorph route (CR 702.37b), the one
@@ -1876,19 +1907,10 @@ func (p *Policy) valueOfTurnFaceUp(st *state, m legal.Move, sp specialActionPara
 	// view sends the controller that purpose and nothing else of the
 	// card, since a face-down object has no text (CR 708.2a). Priced
 	// like any declared purpose, so a turn lost is charged Weights.Turn.
-	if c := st.bf[sp.CardID]; c != nil && c.Purpose != nil && c.Purpose.TurnedFaceUp != nil {
-		var ps purposeSet
-		ps.add(c.Purpose.TurnedFaceUp)
-		if p.purposePriced(ps) {
-			v += p.purposeValue(st, ps, 0, c, false)
-		}
-		v += p.unpricedRiderValue(st, ps, c)
-		// #3776: and the pump it gives the creature for this turn's attack
-		// (face_up_pump.go).
-		if pv, note := p.faceUpPumpValue(st, c, c.Purpose.TurnedFaceUp.Pump); note != "" {
-			v += pv
-			pumpNote = note
-		}
+	if c := st.bf[sp.CardID]; c != nil {
+		pv, note := p.turnedFaceUpValue(st, c)
+		v += pv
+		pumpNote = note
 	}
 	// S82: a morph cost paid with a card from hand or permanents returned
 	// to hand costs what those are worth, as a cast's costs do.

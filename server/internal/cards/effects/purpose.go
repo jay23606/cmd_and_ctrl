@@ -71,14 +71,16 @@ import (
 //     of the controller's own or a self_dies trigger, beside a printed
 //     Tokens, or without the token's size (#6917);
 //   - TeamCounters below zero or anywhere but an activated row of the
-//     controller's own or a DeathPayoff trigger (#6665, #6899), and
+//     controller's own, a DeathPayoff trigger or a your_combat trigger
+//     (#6665, #6899, #6809), and
 //     TeamSubtype without TeamCounters (#6899);
 //   - LandsFromGraveyard anywhere but an activated row of the
 //     controller's own (#6809);
 //   - EachOpponentDiscards below zero or anywhere but an activated row
 //     of the controller's own (#6665);
 //   - TeamBaseX anywhere but an activated row of the controller's own,
-//     or beside a TeamPump (#6693);
+//     or beside a TeamPump (#6693), and TeamBaseXHand without it
+//     (#6665);
 //   - LoseLifeEachOpponent anywhere but a triggered row that says what
 //     one death (DeathPayoff) or one firing (Fires) does (#6610);
 //   - TeamPump anywhere but an activated row of the controller's own,
@@ -246,8 +248,8 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.DoublesTeamCounters && slot != PurposeOnActivated && !(slot == PurposeOnTriggered && p.Fires == game.FiresSelfAttacks) {
 		fail("sets DoublesTeamCounters off an activated row of its controller's own or a self_attacks trigger — it doubles the counters on the activator's creatures (#6595, #6921)")
 	}
-	if p.TeamCounters < 0 || (p.TeamCounters != 0 && slot != PurposeOnActivated && !(slot == PurposeOnTriggered && p.DeathPayoff)) {
-		fail("sets TeamCounters off an activated row of its controller's own or a death_payoff trigger, or below zero — it is the counters a row puts on its controller's creatures (#6665, #6899)")
+	if p.TeamCounters < 0 || (p.TeamCounters != 0 && slot != PurposeOnActivated && !(slot == PurposeOnTriggered && (p.DeathPayoff || p.Fires == game.FiresYourCombat))) {
+		fail("sets TeamCounters off an activated row of its controller's own, a death_payoff trigger or a your_combat trigger, or below zero — it is the counters a row puts on its controller's creatures (#6665, #6899, #6809)")
 	}
 	if p.TeamSubtype != "" && p.TeamCounters == 0 {
 		fail("sets TeamSubtype without TeamCounters — it narrows the creatures a team counter reaches (#6899)")
@@ -269,6 +271,9 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	}
 	if p.TeamBaseX && slot != PurposeOnActivated {
 		fail("sets TeamBaseX off an activated row of its controller's own — it sets the activator's creatures to X/X (#6693)")
+	}
+	if p.TeamBaseXHand && !p.TeamBaseX {
+		fail("sets TeamBaseXHand without TeamBaseX — it says what a team X/X row's X counts (#6665)")
 	}
 	if p.TeamBaseX && p.TeamPump != nil {
 		fail("sets TeamBaseX beside a TeamPump — X/X replaces base power and toughness, a TeamPump adds to them (#6693)")

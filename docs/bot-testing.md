@@ -3166,6 +3166,39 @@ from a loss into a win.
 
 The one left in a lost game is the Vandalblast window.
 
+
+## The swing that kills goes before development (#6724, S75)
+
+Two turn-order rules around a kill (bot.md
+[The swing that kills goes before development](bot.md#the-swing-that-kills-goes-before-development-6724-s75)).
+`Config.DevelopAfterKill` keeps a cast that adds nothing to the kill for
+the second main phase when the swing already kills a seat (A 5022 sw:
+Dryad, Oracle and Circuitous Route after Craterhoof). `Config.LandBeforeKill`
+plays the turn's untapped land drop before a kill line's cast. Strength
+suite: `judged-1e740b5f-1581-s0`, `judged-3472ab9b-1034-s0` and
+`judged-d76071dc-1665-s3` leave `known-misses.txt`, and no position is
+lost. `finisher-lethal-090ce76b-1530-s2` now also accepts the Forest
+before Craterhoof, which only adds mana. A first draft that deferred any
+non-kill cast missed `judged-7e6d0215-1326-s1` (The Ur-Dragon from the
+command zone, whose rows the view does not show),
+`judged-f7c3a541-1604-s1` (Malakir Bloodwitch's undeclared drain) and the
+gated `do-not-sacrifice-the-commander`; the rule now leaves those alone.
+`TestKillTurnOrder` fails with either switch off.
+
+Measured on develop `2908e671d`, 2026-12-21 UTC, the mixed tables M1–M8
+of #6850, seeds 63000–63007, decks from the `work/s82-cards` dump with
+its 35 `reversible_card` printings flattened, lockstep, rotation, Wilson
+95% intervals, no stalls:
+
+| run | games | result | deal pairs won both ways |
+|---|---:|---|---|
+| head to head against `heuristic-nokillorder` | 128 | 65 / 63, 50.8% (42.2–59.3), Elo +5 | 1 / 0, 63 split |
+| against the pin, this change | 128 | 86 / 42, 67.2% (58.7–74.7), Elo +124 | 26 / 4 |
+| against the pin, develop | 128 | 86 / 42, 67.2% (58.7–74.7), Elo +124 | 26 / 4 |
+| strength suite | 1036 positions | 904 (develop 901), the pin 455 | |
+
+Against the pin every game has develop's winner; 5 end on another turn.
+
 ## The bot's own attack pumps in its swing (#6724, S75)
 
 `judged-88b1c169-1161-s3` (round 11, blind): the bot passed its attack
@@ -8356,3 +8389,168 @@ none of the changed cards; replayed alone twice with `--parallel 1`, that
 deal gives the same winners and turns for both builds, so it is
 run-to-run variation under `--parallel 2`. The change is kept for the
 judged decisions it fixes, with no regression in the games or the suite.
+
+## Lifelink drains before a block (#6791, S75)
+
+`Config.BlockLifeGainDrains` (`block_drains.go`; `heuristic-noblockdrains`
+turns it off). Before a block calls a combat survivable, each opposing
+triggered row that declares `fires: life_gain` and
+`lose_life_each_opponent` N takes N from the bot for each life-gain event
+its controller's attackers make: one per attacking lifelink creature with
+power, two with double strike, blocked or not. Marauding Blight-Priest's
+row now declares that purpose. At #6791's Dn-9027 the Blight-Priest turned
+the Vampires' lifelink into a drain the block solver never counted.
+`TestABlockCountsTheAttackersLifelinkDrains`: at 16 life against three 2/2
+lifelink tokens, the Bears block with the Blight-Priest on the attacking
+side, and they do not block without it or with the switch off.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-noblockdrains`, wide table A (with mardu-vampires) | 70000–70015 | 32 | 16 / 16, 50.0% (33.6–66.4), Elo +0 | 0 / 0, 16 split |
+| head to head, mardu-vampires with mono-white-weenie, mono-green-stompy and boros-voltron | 71000–71011 | 24 | 12 / 12, 50.0% (31.4–68.6), Elo +0 | 0 / 0, 12 split |
+| `boteval strength` against the pin, curated, this change | 1000–1007 | 48 | 34 / 14, 70.8% (56.8–81.8), Elo +154 | 10 / 0, 14 split |
+| the same deals, develop `2908e671d` against the pin | 1000–1007 | 48 | 34 / 14, every game the same winner and turn | |
+| strength suite | | 1036 positions | 901, as develop (no new miss) | |
+
+The rule needs lifelink attackers and a drain row on the same side, which
+these deals rarely deal, so it is neutral in games. It is kept for the
+combat it no longer calls survivable.
+
+## A held draw's room, and Aetherize held against a lethal attack (#6770, S75)
+
+Two switches, both on in `DefaultConfig` and off in `BaselineConfig`.
+
+`Config.EndStepDrawRoom` (`draw_value.go`). `PriceDrawRoom` prices a card
+drawn past the hand the bot can hold through its next cleanup at a
+quarter of a card. In the bot's own main phase that cleanup was this
+turn's, so a draw instant held for the end step before the bot's turn
+(#6593) was priced as if its cards were discarded tonight. They are not:
+drawn in that end step, they are in hand through the bot's whole next
+turn. While a held draw is priced (`HoldUpMana`'s draw hold and
+`drawLadder`), the cards played before the next cleanup are now one per
+three mana sources (the land drop and that turn's spells, less the card
+its draw step adds), never fewer than the two of any opponent's turn.
+`HoldUpMana`'s draw hold now also weighs the smaller X values
+`drawLadder` prices (`drawRungs`): without them a richer hold priced only
+at the largest X outbid every development beside it. Pinned by
+`TestEndStepDrawIsPricedThroughTheNextTurn` (on ten lands and a hand of
+two, Pull from Tomorrow is held for 8 instead of a 3/3 and Pull for 5)
+and `TestEndStepDrawRoomStillDevelopsBesideAFullHand`. The arena seats the
+switch off as `heuristic-noeotdrawroom`.
+
+`Config.HoldAttackBounce` (`attack_bounce_hold.go`). `holdCards` knew
+draws, held removal, shields and counterspells, not an attackers-only
+sweep: Aetherize declares no `survive`, `protect` or `prevent`, and
+answers nothing in the bot's own main phase, so the turn plan spent its
+mana (C 11000: Thought Vessel at the leftover bar, then 25 damage from an
+Elemental swarm). It is now a hold card while an opponent can attack for
+the bot's life (the reach the shield's hold reads), at the shield's
+lethal chance and save. Against a board that cannot kill the bot it is
+none. Pinned by `TestAetherizeIsHeldAgainstALethalAttack`. The arena
+seats the switch off as `heuristic-noattackbouncehold`.
+
+The branch was first queued as `feat/bot-r11-holds3-1` and returned: it
+conflicted with #7012's `Config.EndStepDrawEdge` in `holdup.go`. Carried
+onto develop `2908e671d` as `feat/bot-r11-instant5-1`, the two prices are
+combined as one reason: a held draw's value is the larger of its
+end-step room price and the edge over its plain price (`endStepEdge`),
+not their sum. Summed, `judged-0dcc07de-1350-s3` turned into a new miss
+(Pull from Tomorrow X=5 held for 7 of 8 mana, +3.90, over Read the Bones
+then Divination, +3.00, with Mana Drain in hand); with the larger of the
+two it passes again.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, turn budget 60, Wilson 95%
+intervals, no stalls, develop `2908e671d` plus this change, 2026-12-21
+UTC. The mixed tables are #3615 round 12's M1–M8 as explicit `--tables`
+lineups. Head to head runs seat two chairs of each.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-noeotdrawroom`: curated table A, M1, M4, M7, M8 (the draw-instant decks) | 81000–81005 | 60 | 30 / 30, 50.0% (37.7–62.3), Elo +0 | 0 current, 0 baseline, 30 split |
+| head to head against `heuristic-noattackbouncehold`: curated tables C and A, M4, M8 (the Aetherize decks) | 82000–82005 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0 | 0 current, 0 baseline, 24 split |
+| `boteval strength` against the pin, mixed M1–M8, this change | 80000–80003 | 64 | 40 / 24, 62.5% (50.3–73.3), Elo +89 | 14 current, 6 pinned, 12 split |
+| the same deals, develop `2908e671d` | 80000–80003 | 64 | 40 / 24, 62.5% (50.3–73.3), Elo +89 | 14 current, 6 pinned, 12 split |
+| strength suite | | 1036 positions | 901, as develop (no new miss); the pin 455 | |
+
+Against the pin every game has develop's winner; two M7 games ended on
+another turn. Both windows are rare and the games cannot tell; the
+switches are kept for the clearly wrong decisions they remove
+(`TestEndStepDrawIsPricedThroughTheNextTurn`,
+`TestAetherizeIsHeldAgainstALethalAttack`), with no regression in games
+or the suite.
+
+## A mana sink leaves a held card's mana (#6770, S75)
+
+`Config.SinkKeepsHeldMana` (`sink_hold.go`, described in
+[bot.md](bot.md)). Found by #3615's precon sweep (develop `ed1fd14ef`,
+seed 50406, dsc-endless-punishment): Suspended Sentence was offered in 8
+windows over 2 seat-games and never cast. Main phase 2 held it (`hold up:
+4 mana for Suspended Sentence`), then Theater of Horrors' `{3}{R}: 1
+damage to target opponent` took the same mana in the next opponent's
+beginning of combat (`mana sink last`), and again in upkeep. The sink now
+waits when the mana left after paying it no longer casts a held card
+(held removal, a held end-step draw, a held flash creature) that the same
+mana pays now; the end step before the bot's turn is exempt. Pinned by
+`TestSinkKeepsHeldRemovalMana` (Lion Sash's exile on an opponent's
+beginning of combat, Infernal Grasp held for Torbran on a Swamp and a
+Plains: the bot passes; with the switch off it exiles) and
+`TestSinkSpendsManaTheHoldDoesNotNeed` (a second Swamp: the sink is
+taken). `heuristic-sinkspendsheld` turns it off.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, turn budget 60, Wilson 95%
+intervals, no stalls, develop `2908e671d` plus this change, 2026-12-21
+UTC. The mixed tables are #3615 round 12's M1–M8 as explicit `--tables`
+lineups (M4 holds dsc-endless-punishment).
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-sinkspendsheld`, mixed M1–M8 | 83000–83002 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0 | 0 current, 0 baseline, 24 split |
+| `boteval strength` against the pin, mixed M1–M8, this change | 80000–80003 | 64 | 41 / 23, 64.1% (51.8–74.7), Elo +100 | 14 current, 5 pinned, 13 split |
+| the same deals, develop `2908e671d` | 80000–80003 | 64 | 40 / 24, 62.5% (50.3–73.3), Elo +89 | 14 current, 6 pinned, 12 split |
+| strength suite | | 1036 positions | 901, as develop (no new miss); the pin 455 | |
+
+Against the pin one game changed winner, to today's seat (M5, seed
+80000, swapped), and one ended a turn later. The head to head is a
+mirror. The change is kept for the clearly wrong spend it removes, with
+no regression in games or the suite.
+
+## Knapsacks bounded by their items, not by a power (#7047, S75)
+
+A 100-game early-turn study (develop `2908e671d`, curated table C, seed
+91205) died with `fatal error: out of memory` in its first game:
+Bristly Bill's "double the +1/+1 counters" had run until the loop
+breaker stopped it (CR 732), so a creature's power was near 2^30, and
+`losses` (combat.go) sized its knapsack table by the attacker's power, an
+8.6 GB allocation. The bot seat runs inside the game server, so a live
+table could crash every game on it. `gangKills` (gang.go, sized by the
+attacker's power) and `castableManaWithin` (resolution_mana.go, sized by
+the mana budget) had the same shape.
+
+`knapsack_bound.go` caps each table at the sum of its items' costs (a
+larger capacity buys nothing: every item already fits, so the answer is
+the same), and past 4096 solves the knapsack by trying every subset of
+its at most 16 items, with the table's tie rule (the later items left
+out). `castableManaWithin` returns the whole hand's mana value when the
+budget covers it. `knapsack_bound_test.go` calls each with a power or
+budget of 2^30 and holds the allocation under 1 MB, and checks over 2,000
+random small knapsacks that the subset search and the table pick the same
+set. The seed now plays past the point where it crashed, with the
+process under 2.8 GB. That game is still slow on a board that size (the
+stack sample was in the view build), which this change does not touch.
+
+The answers are unchanged on every ordinary board. Measured 2026-12-21
+UTC, the dump from `work/s82-cards` with its 35 `reversible_card`
+printings flattened, lockstep, rotation, turn budget 60:
+
+| run | tables | seeds | games | result |
+|---|---|---|---:|---|
+| against the pin, this change | mixed M1–M8 | 80000–80003 | 64 | 40 / 24, 62.5% (50.3–73.3), Elo +89; pairs 14 / 6 / 12 |
+| against the pin, develop, same deals | mixed M1–M8 | 80000–80003 | 64 | 40 / 24, the same winner and turn in every game |
+| strength suite | | 1036 positions | | 901, as develop; the pin 455 |
+
+The pinned heuristic (`aiseat/pinned/heuristic`) is frozen and keeps
+the unbounded `losses`, so a strength run against the pin can still die
+on such a board.
+
