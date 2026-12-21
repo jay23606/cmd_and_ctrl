@@ -1940,7 +1940,12 @@ the graveyard, after the mill, is short of the count by no more than
 the surveil's N, which the pre-sort reads from the controller's
 graveyard in the view; otherwise the mill goes first, as a surveil
 before it only arranges the cards it takes, and after it picks the next
-draw. The expert check behind these is
+draw. A manifest, a manifest dread or a cloak resolves before an
+untargeted "you may turn a face-down creature you control face up"
+(Curator Beastie before Ugin's Mastery): the new face-down creature is
+one more for the "may" to choose. A targeted one chose as it went on the
+stack, and a manifest's reminder text is no turn face up (#7067). The
+expert check behind these is
 in bot-testing.md, [Trigger prompts a player
 sees](bot-testing.md#trigger-prompts-a-player-sees-6720-s75).
 
@@ -2069,6 +2074,38 @@ at `LifeCostValue` and refused below `LifeFloor`:
   Hybridization under Purphoros at 4 (56709 A, turn 20).
 
 `BaselineConfig()` turns it off; `heuristic-freeresolutionlife` seats
+today's heuristic without it.
+
+### A loyalty ability before a hold (#7060, S75)
+
+`Config.FreeBeforeHold` (`free_before_hold.go`). Four rewrites keep mana
+up in the bot's own main phase by passing: `holdUp`, the plan's held
+remainder, the held flash creature or removal, and the held end-step
+draw. None asked whether another move spends none of the held mana, so a
+planeswalker's loyalty ability, which charges no mana and is sorcery
+speed (CR 606.3), was thrown away for the turn: in #3615's judged16 round
+Elspeth, Sun's Champion's +1 went unused on ten turns beside a held
+Archivist of Oghma or Sphinx's Revelation, 23 abilities in 21 windows in
+all. When the decision is one of those passes, the best loyalty ability
+that charges no mana and is priced above `PassThreshold` is activated
+first, and the next window decides the hold again. An activation with no
+mana cost that sacrifices or taps a permanent (Commander's Sphere, a
+Treasure) is left out, since what it spends may be the held mana.
+`BaselineConfig()` turns it off; `heuristic-nofreebeforehold` seats
+today's heuristic without it.
+
+### A creature's enters removal (#7040, S75)
+
+`Config.PriceEnterRemoval` (`enter_removal.go`). Ravenous Chupacabra's and
+Lamentation's "When this creature enters, destroy target creature an
+opponent controls" is a triggered row, so a cast, and since #7009 an
+encore or unearth, was priced without the removal. The card declares
+`enters_removes_creature` (1), and so does Lamentation's encore row,
+since a graveyard card carries no purpose of its own on the wire. Each
+removal is priced as a removal spell's pick on that creature
+(`targetsValue`), the best opposing creatures first, one each: a cast or
+an unearth removes one, an encore one per opponent (one per token copy).
+`BaselineConfig()` turns it off; `heuristic-noenterremoval` seats
 today's heuristic without it.
 
 ### A symmetric damage engine is a race (#6793, S75)
@@ -2809,6 +2846,19 @@ library, and the row of Vraska, Betrayal's Sting's −2, which turns the
 creature into a Treasure (M3 30305 had Sun Titan under it).
 `heuristic-noexiledsacrifice` turns it off; `BaselineConfig` leaves it
 off.
+
+A steal takes the creature without it dying too. An Aura spell that
+takes control of what it enchants (Mind Control, Control Magic,
+Treachery: any spec with an enchant target and
+`ControlAttachedBySource` among its statics, `effects.StealsEnchanted`)
+declares `RemovesByExile` at registration, and so does Agent of
+Treachery's steal trigger. A steal that ends at end of turn (Act of
+Treason) declares nothing: the creature comes back. With
+`Config.SacrificeExiledTriggers` (on) a triggered item on the stack is
+read by its source's row (`stackItemTrigger`), so Oblivion Ring's exile
+and Agent of Treachery's steal count as a spell's exile does; before, a
+trigger was read as any removal. `heuristic-noexiledtriggers` turns that
+part off.
 
 ### Removal the stack already makes (#3615, S75)
 
@@ -4137,10 +4187,25 @@ single move, or the plan's first) casts a card at a pick priced more than
 `HeldPickMargin` (1.0) below the card's best held pick, it casts the card
 at that pick instead. The card is spent now either way. Holding it for the
 better pick instead was measured first and lost games: a held answer often
-never fires (#6770). A pick in combat against the bot is left alone:
+never fires (#6770). A pick in combat against the bot was left alone:
 removing an attacker now saves this combat's damage, which its price does
 not count. `BaselineConfig()` turns it off; `heuristic-nobestpick` seats
-today's heuristic without it. The measurement is in
+today's heuristic without it.
+
+That left the same split on the opponents' turns, where the hold releases
+an attacker: #3615's judged16 round found 63 windows in 52 games, nearly
+all in an opponent's declare-attackers step (Deadly Rollick at a 1/1 Plant
+at +2.68 with Avenger of Zendikar at home at +51.50; Swords to Plowshares
+at a 2/4 at +4.52 over a 12/12 Ghalta at +18.19). With
+`Config.BestPickInCombat` (on, `held_pick.go`'s `attackerSaved`), a pick
+attacking the bot is weighed too: its price plus what its combat damage
+costs the bot (the life curve at everything attacking the bot, or its
+commander-damage track when that costs more). The card moves to its best
+held pick only when that pick is worth more than `HeldPickMargin` above
+that sum and at least `InCombatPickRatio` (2) times it. A lethal attack, a
+blocker and an attacker at one of the bot's permanents are answered as
+before. `heuristic-attackerpick` turns it off. Position:
+`held-pick-7902cea1-883-s0`. The measurement is in
 [bot-testing.md](bot-testing.md#lost-games-on-the-standard-tables-3615-round-11-s75).
 
 ### Removal priced by the threat to the bot (#6719, #6660, S75)
@@ -4822,6 +4887,23 @@ against 101.) `judged-d76071dc-1665-s3` passes too, on its accepted land
 drop. `BaselineConfig()` turns both off; `heuristic-nokillorder` seats
 today's heuristic without either.
 
+### Dead to the crack-back anyway: the swing is the only out (#6724, #6791, S75)
+
+With one opponent left, the attack price weighs what each attacker is
+worth at home (`keepValue`) and what a block costs it, and both assume
+the bot lives to use what it keeps. `Config.DeadAnywayAttacks` (on,
+`dead_anyway.go`) drops that assumption when it is false: when the
+crack-back with every creature the bot can still keep home kills it
+(`crackBackThreat`'s killers: the opponent swings everything, each
+blocker stops one attacker), and the swing's unblocked power reaches the
+opponent's life, every attacker with power goes at that opponent, the
+biggest first. A misblock is then the bot's only way to win. A seat that
+can't lose life or take damage is left alone, as is an attack that pays
+a tax. `judged-127a9d40-2445-s0` (Kynaios and Tiro at 7 against Atraxa, a
+7/7 land and a 3/2) and `judged-74ce2d84-1903-s1` (Hakbal at 11 against
+14 flying power) pass with it. `BaselineConfig()` turns it off;
+`heuristic-nodeadanyway` seats today's heuristic without it.
+
 ### Menace past a single blocker (#6610, S75)
 
 The combat block model (`matchBlocks`, behind every "does the swing
@@ -4872,7 +4954,8 @@ After that the trigger has resolved and the view's numbers carry it.
 today's heuristic without it. Goreclaw is the one card declaring such a
 row today. Other attack triggers (Hellrider's damage, Edgar Markov's
 counters on Vampires, Tectonic Giant's 3 to each opponent) declare
-nothing yet.
+nothing yet. (Since then Hellrider's pings and Tectonic Giant's damage
+are counted; see the two sections below.)
 
 ### Hellrider's pings in the bot's own swing (#6724, S75)
 
@@ -4890,6 +4973,26 @@ it counts only while the attack is still to come. `firingRowYield` and
 `Priced` read nothing from the row, so Hellrider's cast is priced as
 before. `BaselineConfig()` turns it off; `heuristic-noattackpings`
 seats today's heuristic without it.
+
+### Tectonic Giant's attack damage in the bot's own swing (#6610, S75)
+
+Tectonic Giant's "whenever this creature attacks … choose one" trigger
+has a bullet that deals 3 damage to each opponent. The kill search never
+counted it, so in `judged-1689e581-1531-s3` the bot cast Boros Reckoner
+where Taunt from the Rampart, then the Giant's 3 and 9 power, killed a
+seat on 11. The trigger now declares `{fires: self_attacks,
+damage_each_opponent: 3}` and its damage bullet declares the 3 (the
+exile bullet declares nothing, so the mode pick takes the damage). With
+`Config.SelfAttackDamage` (on, `attack_pings.go`) `lethalCombatWith`
+adds, for each attacker the bot declares, its own `self_attacks` rows'
+`damage_each_opponent`, amplified as that attacker's damage. A token put
+onto the battlefield attacking fires nothing, and the damage counts
+only while the attack is still to come. The judged position's frozen
+view was re-applied additively with the Giant's row and Taunt's
+`opponents_cant_block`, as a live view has them; it passes, and
+`TestTauntThenTectonicGiant` fails with the switch off.
+`BaselineConfig()` turns it off; `heuristic-noselfattackdamage` seats
+today's heuristic without it.
 
 ### Pings toward a kill (#6610, S75)
 

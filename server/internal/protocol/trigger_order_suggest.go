@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"math"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -72,6 +73,10 @@ import (
 //     {E}{E}") or reads how much its controller has ("the amount of {E}
 //     you have"), #6942: Satya, Aetherflux Genius before Razorfield
 //     Ripper, Filigree Racer and Aetherstorm Roc.
+//   - a manifest, a manifest dread or a cloak before what turns a
+//     face-down creature its controller controls face up as it
+//     resolves (#7067: Curator Beastie's manifest dread before Ugin's
+//     Mastery): the new face-down creature is one more it may choose.
 //
 // None of it changes what a trigger does, only which resolves first, and
 // a suggestion is display: the answer is validated as any other order.
@@ -137,11 +142,13 @@ type TriggerTraits struct {
 	// library".
 	MovesDyingCard bool
 	// MakesEnergy is a trigger that gives its controller energy ("you
-	// get {E}{E}"), and ReadsEnergy one that pays it or grows with the
-	// amount they have (#6942). Razorfield Ripper is both: its +X/+X
-	// counts the {E} it has just given.
-	MakesEnergy bool
-	ReadsEnergy bool
+	// get {E}{E}"), SpendsEnergy one that pays it ("you may pay {E}{E}",
+	// Blaster Hulk's "pay eight {E}"), and CountsEnergy one whose result
+	// grows with the amount they have (#6942, #7068). Razorfield Ripper
+	// makes and counts: its +X/+X counts the {E} it has just given.
+	MakesEnergy  bool
+	SpendsEnergy bool
+	CountsEnergy bool
 	// ReadsPowerAtLeast is a pump of "each creature you control with
 	// power N or greater" (#7044, Goreclaw, Terror of Qal Sisma): a
 	// counter or a pump first can bring another creature into it. It is
@@ -176,6 +183,13 @@ type TriggerTraits struct {
 	MillsSelf        int
 	GraveyardAtLeast int
 	Graveyard        int
+	// MakesFaceDown is a trigger that puts a face-down permanent onto
+	// the battlefield (manifest, manifest dread, cloak), and
+	// TurnsFaceUp one that turns a face-down permanent its controller
+	// controls face up, chosen as it resolves rather than targeted
+	// (Ugin's Mastery), #7067.
+	MakesFaceDown bool
+	TurnsFaceUp   bool
 }
 
 // TriggerTraitsOf reads a pending trigger from its declared row purpose
@@ -326,6 +340,10 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	}
 	if has("cards in your graveyard") || has("cards in all graveyards") || has("cards in graveyards") ||
 		has("card types among cards in") || has("for each", "card in your graveyard") ||
+		// Mortal Combat's "if twenty or more creature cards are in
+		// your graveyard" (#6964), checked again as it resolves (CR
+		// 603.4): a feeder first can only help it.
+		has("cards are in your graveyard") ||
 		// #7043: Winter, Cynical Opportunist picks "any number of cards
 		// from your graveyard with four or more card types among them"
 		// as it resolves; a mill first only widens its choice.
@@ -339,7 +357,7 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	if has("put it on the bottom of its owner's library") || has("shuffle it into its owner's library") {
 		t.MovesDyingCard = true
 	}
-	t.MakesEnergy, t.ReadsEnergy = energyUse(text)
+	t.MakesEnergy, t.SpendsEnergy, t.CountsEnergy = energyUse(text)
 	t.Source = item.SourceCardID
 	t.BoostsSelf, t.ReadsOwnPower = ownPowerSites(item, pu)
 	if has("you control with power") && (has("gets +") || has("get +")) {
@@ -356,6 +374,20 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 		t.MillsSelf = numberAfter(text, "mill ")
 	}
 	t.GraveyardAtLeast = numberBefore(text, " or more cards in your graveyard")
+	// #7067: "you may turn a face-down creature you control face up"
+	// picks as it resolves; a targeted "turn target face-down creature
+	// face up" picks as it is put on the stack (CR 603.3d), before any
+	// face-down maker of the batch resolves.
+	if has("manifest") || has("cloak") || has("face down", "battlefield") {
+		t.MakesFaceDown = true
+	}
+	// A manifest's reminder, "(… Turn it face up any time for its mana
+	// cost …)", is not a turn face up.
+	if up := withoutReminder(text); strings.Contains(up, "face up") && !strings.Contains(up, "target") &&
+		(strings.Contains(up, "turn a ") || strings.Contains(up, "turn it ") ||
+			strings.Contains(up, "turn up to ") || strings.Contains(up, "turn any number")) {
+		t.TurnsFaceUp = true
+	}
 	return t
 }
 
@@ -464,6 +496,23 @@ func numberWord(w string) int {
 	return 0
 }
 
+// withoutReminder is text without its parenthesized reminder text.
+func withoutReminder(text string) string {
+	var b strings.Builder
+	depth := 0
+	for _, r := range text {
+		switch {
+		case r == '(':
+			depth++
+		case r == ')' && depth > 0:
+			depth--
+		case depth == 0:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // numberAfter is the count written right after key, "surveil 2", "mill
 // three cards", or 0.
 func numberAfter(text, key string) int {
@@ -499,22 +548,27 @@ func surveilReachesThreshold(surveil, check TriggerTraits) bool {
 	return after < check.GraveyardAtLeast && after+surveil.Surveils >= check.GraveyardAtLeast
 }
 
-// energyUse reads whether a trigger gives its controller energy and
-// whether it pays energy or reads how much they have (#6942). A delayed
-// trigger the ability sets up is not read: Satya's "at the beginning of
-// the next end step, sacrifice that token unless you pay an amount of
-// {E}" pays later, not as Satya's trigger resolves.
-func energyUse(text string) (makes, reads bool) {
+// energyUse reads whether a trigger gives its controller energy, pays
+// energy, or reads how much they have (#6942, #7068). A delayed trigger
+// the ability sets up is not read: Satya's "at the beginning of the next
+// end step, sacrifice that token unless you pay an amount of {E}" pays
+// later, not as Satya's trigger resolves.
+func energyUse(text string) (makes, spends, counts bool) {
 	if i := strings.Index(text, "at the beginning of the next"); i >= 0 {
 		text = text[:i]
 	}
 	makes = strings.Contains(text, "you get {e}")
-	reads = strings.Contains(text, "pay {e}") || strings.Contains(text, "pay an amount of {e}") ||
-		strings.Contains(text, "amount of {e} you have") ||
+	spends = energyPayment.MatchString(text)
+	counts = strings.Contains(text, "amount of {e} you have") ||
 		// Razorfield Ripper's label, "you get {E}, then it gets +X/+X".
 		strings.Contains(text, "{e}, then it gets +x/+x")
-	return makes, reads
+	return makes, spends, counts
 }
+
+// energyPayment matches a payment of energy: "pay {e}{e}", "pay an
+// amount of {e}", "pay one or more {e}", and a number before the symbol,
+// as Blaster Hulk's "pay eight {e}" (#7068).
+var energyPayment = regexp.MustCompile(`\bpay(?:s|ing)? (?:(?:any|an) amount of |one or more |(?:x|n|\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifty) )?\{e\}`)
 
 // boardCount reports whether a trigger reads how many creatures,
 // artifacts or tokens are on the battlefield, so one that makes them
@@ -729,8 +783,25 @@ var triggerOrderRules = []triggerOrderRule{
 	}},
 	{"energy before what spends or counts it", func(a, b TriggerTraits, _ int) float64 {
 		// #6942: Razorfield Ripper both gets and counts energy; a plain
-		// maker goes before it, not the reverse.
-		return b2f(a.MakesEnergy && !a.ReadsEnergy && b.ReadsEnergy)
+		// maker goes before it, not the reverse. Blaster Hulk gets
+		// {E}{E} and may pay eight (#7068): it is not a plain maker, so
+		// it is not put before the Ripper, whose +X/+X its payment
+		// would shrink; that order is the player's call.
+		return b2f(a.MakesEnergy && !a.SpendsEnergy && !a.CountsEnergy && (b.SpendsEnergy || b.CountsEnergy))
+	}},
+	{"a count of energy before what spends it", func(a, b TriggerTraits, _ int) float64 {
+		// #7068: Razorfield Ripper before Filigree Racer. The Ripper
+		// spends none, so its X counts the whole pool, and the {E} it
+		// gets is there when the Racer pays. A spender that also makes
+		// (Blaster Hulk) would add to the count, so it keeps its place.
+		return b2f(a.CountsEnergy && !a.SpendsEnergy && b.SpendsEnergy && !b.MakesEnergy && !b.CountsEnergy)
+	}},
+	{"a face-down creature before what turns one face up", func(a, b TriggerTraits, _ int) float64 {
+		// #7067: Curator Beastie's manifest dread before Ugin's
+		// Mastery's "you may turn a face-down creature you control
+		// face up": a face-down maker only adds to what the "may"
+		// chooses from.
+		return b2f(a.MakesFaceDown && !a.TurnsFaceUp && b.TurnsFaceUp)
 	}},
 }
 
@@ -782,9 +853,14 @@ func SuggestTriggerOrder(traits []TriggerTraits, life int) (order []int, sorted 
 	if n <= maxExhaustiveTriggerOrder {
 		cur := append([]int(nil), order...)
 		bestPerm := append([]int(nil), order...)
+		bestInv := 0
 		permute(cur, 0, func(p []int) {
-			if s := price(p); s > best+1e-9 {
-				best = s
+			// Among orders of the same price, the one nearest the base
+			// order (fewest pairs swapped) wins, so triggers no rule
+			// orders between them keep their places (#7068).
+			s := price(p)
+			if s > best+1e-9 || (s > best-1e-9 && inversions(p) < bestInv) {
+				best, bestInv = s, inversions(p)
 				copy(bestPerm, p)
 			}
 		})
@@ -812,6 +888,19 @@ func SuggestTriggerOrder(traits []TriggerTraits, life int) (order []int, sorted 
 		}
 	}
 	return order, false
+}
+
+// inversions counts the pairs p puts out of their base order.
+func inversions(p []int) int {
+	n := 0
+	for i := range p {
+		for j := i + 1; j < len(p); j++ {
+			if p[i] > p[j] {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // permute calls f with every permutation of p[k:], the identity first.
