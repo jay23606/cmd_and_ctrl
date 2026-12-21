@@ -120,6 +120,20 @@ type Purpose struct {
 	// the Swarm. The life is not a cost (CR 118.1), so a reader takes it
 	// from the target the move names.
 	LosesLifeTargetManaValue bool
+	// DamagesController is set on a spell that deals this much damage
+	// to its controller, or makes them lose this much life, on
+	// resolution (#7056): Ashes to Ashes 5, Notion Rain 2, Sarkhan's
+	// Rage 2 (when its controller has no Dragon). Like
+	// LosesLifeTargetManaValue it is not a cost (CR 118.1), so a reader
+	// charges it to the cast.
+	DamagesController int
+	// EntersRemovesCreature is set on a creature card whose enters
+	// trigger destroys or exiles a target creature an opponent controls,
+	// and on a graveyard row that returns it (encore, unearth): how many
+	// creatures one entering removes (#7040, Ravenous Chupacabra 1). The
+	// trigger is not the cast's own effect, so a reader prices it by the
+	// best opposing creatures it would remove.
+	EntersRemovesCreature int
 	// UpkeepDamageEachPlayerGrows is set on a permanent that, at the
 	// beginning of its controller's upkeep, puts this many counters on
 	// itself and then deals damage equal to its counters to each player,
@@ -1037,6 +1051,14 @@ type TargetPurpose struct {
 	// prices the pick by what the copy does, not as a counter of it
 	// (#6758, #6667). Declared only on a clause that picks from the stack.
 	Copies bool
+	// Animates is set when the clause makes the picked permanent a
+	// creature until end of turn with Pump's power and toughness as its
+	// own and Pump's keywords (#6665): Llanowar Loamspeaker's "target
+	// land you control becomes a 3/3 Elemental creature with haste".
+	// Pump then carries the new creature's size, not an addition to one.
+	// Declared only beside UntilEndOfTurn "benefit" and a Pump with a
+	// size, on a clause that picks a permanent.
+	Animates bool
 }
 
 // TargetEffect is TargetPurpose.UntilEndOfTurn and TargetPurpose.Lasting:
@@ -1097,7 +1119,7 @@ func (r TargetReturn) IsZero() bool { return r == TargetReturn{} }
 func (t TargetPurpose) IsZero() bool {
 	return !t.HasPlayerAmount() && t.Damage == 0 && !t.DamageIsX && t.DamagePerTapped == 0 && t.Returns.IsZero() && !t.Reanimates &&
 		!t.Exiles && t.ExileGrows == "" && t.UntilEndOfTurn == "" && t.Pump == nil &&
-		!t.PumpPowerIsX && !t.PumpToughnessIsX && t.Lasting == "" && !t.Bites && !t.PhasesOut && !t.Copies
+		!t.PumpPowerIsX && !t.PumpToughnessIsX && t.Lasting == "" && !t.Bites && !t.PhasesOut && !t.Copies && !t.Animates
 }
 
 // HasPlayerAmount reports whether the entry names an amount only a
@@ -1591,6 +1613,8 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		ControllerLosesLife:         p.ControllerLosesLife + o.ControllerLosesLife,
 		UntapsLands:                 p.UntapsLands || o.UntapsLands,
 		LosesLifeTargetManaValue:    p.LosesLifeTargetManaValue || o.LosesLifeTargetManaValue,
+		DamagesController:           p.DamagesController + o.DamagesController,
+		EntersRemovesCreature:       p.EntersRemovesCreature + o.EntersRemovesCreature,
 		UpkeepDamageEachPlayerGrows: p.UpkeepDamageEachPlayerGrows + o.UpkeepDamageEachPlayerGrows,
 		PowerCountsCreatures:        p.PowerCountsCreatures || o.PowerCountsCreatures,
 		RemovesByExile:              p.RemovesByExile || o.RemovesByExile,

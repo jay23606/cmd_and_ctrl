@@ -356,6 +356,11 @@ func (p *Policy) decideAttack(st *state, moves []legal.Move) (aiseat.Decision, b
 	// who swings, at whom, and that everyone else stays home — because
 	// its crack-back check counted on exactly that reserve (race.go).
 	if len(push) == 0 && len(secured) == 0 {
+		// #6724, #6791: dead to the crack-back whatever stays home, so
+		// the swing is the only out (dead_anyway.go).
+		if d, ok := p.deadAnywayAttack(st, moves); ok {
+			return d, true
+		}
 		// #6897: a planeswalker near its ultimate before any plan
 		// that prices only seats (attack_ultimate.go).
 		var walkerHome []*protocol.CardView
@@ -1115,7 +1120,13 @@ func (p *Policy) decideBlock(st *state, moves []legal.Move) (aiseat.Decision, bo
 	}
 	// #6791 (Config.BlockLifeGainDrains): the life the attackers'
 	// lifelink drains take, whatever is blocked.
-	life -= p.combatLifeGainDrains(st)
+	sureDrain, pickedDrain := p.combatLifeGainDrains(st)
+	life -= sureDrain
+	// Config.BlockTargetDrains: a "target opponent loses that much" row
+	// whose controller can kill the bot with it picks the bot.
+	if pickedDrain > 0 && life-through-pickedDrain <= 0 {
+		life -= pickedDrain
+	}
 	desperate := life-through <= p.cfg.BlockChumpLife
 	// #6791 (Config.BlockNextAttack): spare tokens chump when what this
 	// combat leaves is inside the attackers' next swing.
