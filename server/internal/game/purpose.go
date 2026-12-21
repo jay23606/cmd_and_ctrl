@@ -274,8 +274,11 @@ type Purpose struct {
 	// Spider's "destroy target nonland permanent", Chitterspitter's acorn
 	// counter, Promise of Aclazotz's populate. The heuristic prices each
 	// answer to that prompt as the payoff less the permanent given up.
-	// Nil is "not a sacrifice payoff". Refused on every other slot. A
-	// pointer so Purpose stays comparable.
+	// It is also set on an ACTIVATED row whose effect asks "you may
+	// sacrifice a creature" the same way (#7081: Grist, the Hunger Tide's
+	// −2), and the heuristic then prices the activation too, at the best
+	// creature to give up. Nil is "not a sacrifice payoff". Refused on
+	// every other slot. A pointer so Purpose stays comparable.
 	SacrificePayoff *SacrificePayoff
 	// OnOpponentDiscard is set on a TRIGGERED row of a card that pays
 	// out when an opponent's spell or ability makes its controller
@@ -450,6 +453,11 @@ type Purpose struct {
 	// printed number, so it is a flag the reader multiplies by the cast's
 	// X. Refused off the card.
 	LoseLifeEachOpponentX bool
+	// GainLifeX is set on a spell whose controller gains X life, X the
+	// announced X (#7087): Sphinx's Revelation, Overrule. A flag the
+	// reader multiplies by the cast's X, as LoseLifeEachOpponentX is.
+	// Refused off the card.
+	GainLifeX bool
 	// DevotionDrain is set on a permanent whose enters
 	// effect makes each opponent lose X life, X its controller's
 	// devotion (CR 700.5) to these colour letters, counted with the
@@ -875,12 +883,17 @@ const (
 	// gives the opponent who sacrificed; the bot charges an opponent's
 	// into each sacrifice its own moves make.
 	FiresOpponentSacrifice TriggerFrequency = "opponent_sacrifice"
+	// FiresOpponentCast: once for each spell an opponent of its
+	// controller casts (#6719; Rhystic Study's "whenever an opponent
+	// casts a spell"). The row's amounts are what one firing gives its
+	// controller when the caster does not pay.
+	FiresOpponentCast TriggerFrequency = "opponent_cast"
 )
 
 // Known reports whether f is one of the declared frequencies.
 func (f TriggerFrequency) Known() bool {
 	switch f {
-	case FiresYourUpkeep, FiresOpponentDraw, FiresCombatDamageToPlayer, FiresCreatureEnters, FiresLifeGain, FiresSelfAttacks, FiresYouAttack, FiresSelfDies, FiresCreatureAttacks, FiresPlayerAttacks, FiresSaddledAttacks, FiresYourCombat, FiresOpponentSacrifice:
+	case FiresYourUpkeep, FiresOpponentDraw, FiresCombatDamageToPlayer, FiresCreatureEnters, FiresLifeGain, FiresSelfAttacks, FiresYouAttack, FiresSelfDies, FiresCreatureAttacks, FiresPlayerAttacks, FiresSaddledAttacks, FiresYourCombat, FiresOpponentSacrifice, FiresOpponentCast:
 		return true
 	}
 	return false
@@ -1254,6 +1267,9 @@ type SacrificePayoff struct {
 	// DestroysNonland: destroy target nonland permanent (Skyfisher
 	// Spider).
 	DestroysNonland bool
+	// DestroysCreatureOrPlaneswalker: destroy target creature or
+	// planeswalker (#7081: Grist, the Hunger Tide's −2).
+	DestroysCreatureOrPlaneswalker bool
 	// Tokens is the tokens it creates for its controller (Ziatora's
 	// three Treasures).
 	Tokens int

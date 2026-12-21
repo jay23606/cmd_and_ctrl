@@ -666,6 +666,44 @@ same mana pays now. The end step before the bot's turn is exempt, as
 everything untaps next. `BaselineConfig()` turns it off;
 `heuristic-sinkspendsheld` seats today's heuristic without it.
 
+**Held-up mana is charged for a row's cost, and kept from instant-speed
+spends** (#7083 `HoldUpChargesRows`, #7084 `InstantKeepsHeldMana`,
+`held_spend.go`). holdUp's check that the window's line leaves a held
+shield's mana open read an activation whose move carries no stamped cost
+(a Class level, Lion Sash's {W}) as free, so a "mana sink last" tapped the
+lands held for Riot Control and Teferi's Protection, and both seats died
+holding the shield (54001 A, 55202 B). The line now charges such an
+activation its row's mana, and outside the bot's own main phase the sink
+guard above also keeps a held shield's or counterspell's mana when the
+sink is worth less than the hold. With `InstantKeepsHeldMana`, at instant
+speed a cast or activation that would leave held instant removal
+uncastable waits unless it is worth more than half the removal (Abrade
+at a Bident with Terminate's only red source, 54406 A), and an opponent's
+"pay {N}?" tax on its own turn is declined on the same terms against the
+removal the bot's last window held (Smothering Tithe with Infernal Grasp
+held, 55302 A). `BaselineConfig()` turns both off;
+`heuristic-freerowsinks` and `heuristic-instantspendsheld` seat today's
+heuristic without one.
+
+**Removal and life gain are credited with the lethal combat they stop**
+(#7089 `CreditAttackerRemoval`, #7087 `DrawSavesFromLethal`,
+`attacker_save.go`). Removal at an attacker was priced by the attacker's
+body alone, so at 4 life with an unblocked 5/5 Demon token coming the bot
+passed with Rapid Hybridization in hand and died (55705 B). Once blocks
+are known (an opponent's declare blockers step, or its declare attackers
+step when the bot has no untapped creature), a pick that destroys,
+exiles, bounces or phases out an attacker, or deals it lethal damage, is
+credited `shieldLethalSave`, the prevention spell's credit
+(`combatDamageSave`), when the combat damage coming at the bot kills it
+(by life or one commander's damage) and without that attacker no longer
+does. The catalog now declares a spell's X life gain
+(`Purpose.GainLifeX`, `gain_life_x`: Sphinx's Revelation, Overrule), and a
+draw instant held for the end step is released and given the same credit
+when its life gain at the offered X keeps the bot alive through that
+damage: current0 had died at 1 life holding Revelation for 3 against a 3/3
+(52014 A). `BaselineConfig()` turns both off; `heuristic-noattackersave`
+and `heuristic-nolifesave` seat today's heuristic without one.
+
 **A cast waits for the bot's own stack items** (#6696,
 `CastWaitsForOwnStack`, `cast_own_stack.go`). With only the bot's own items
 on the stack there is nothing to answer, and priority comes back once they
@@ -1889,6 +1927,11 @@ only while the bot's sources and the other lands in its hand stay below
 `RampWantCap` without it. A surplus land is priced by what it brings the
 hand closer to castable, as above seven sources. `BaselineConfig()` turns
 it off; `heuristic-landfloorall` seats today's heuristic without it.
+`Config.RockCoversLand` (on, `surplus_land.go`) counts a mana rock in hand
+whose mana value the bot's sources already pay as one more source toward
+that cap: at six lands, Frantic Search's discard kept a Mountain over
+Talisman of Creativity and Thermo-Alchemist (`judged-2bbd079a-1393-s0`).
+`heuristic-rocksnoland` turns it off.
 
 ### The order of its own triggers (#6676, S75)
 
@@ -2219,6 +2262,22 @@ in combat on an attack are read into the attack the bot expects, a
 `self_dies` row is what killing the source gives away, and `life_gain` is
 not counted here. Exquisite Blood declares nothing yet, so it is still
 priced as a bare enchantment. `heuristic-noopposingyield` turns it off;
+`BaselineConfig()` leaves it off.
+
+`Config.PriceDrawEngines` (`draw_engines.go`, #6719) counts the card-draw
+engines those rows left out. The catalog declares Rhystic Study
+`{fires: opponent_cast, draws: 1}` (ADR 0241's amendment of 2026-12-21: one
+firing for each spell an opponent of its controller casts), Guardian
+Project `{fires: creature_enters, draws: 1}` and Elemental Bond
+`{fires: creature_enters, draws: 1, draws_at_power: 3}`. An `opponent_cast`
+row yields one firing for each opponent of its controller on each of
+`engineTurns` turns, times `opponentCastUnpaidShare` (0.5), the share of
+casts whose caster does not pay; for the bot's own cast and as an
+opponent's removal target. An opponent's `draws_at_power` row counts its
+draw on `drawsAtPowerShare` (0.5) of its firings, since the bot cannot see
+the creatures in that hand. Loran of the Third Path's destroy now takes an
+opponent's Rhystic Study (2.64) over a 1/1 Thopter token (2.12,
+`judged-e7bdc0fd-1834-s0`). `heuristic-nodrawengines` turns it off;
 `BaselineConfig()` leaves it off.
 
 ### Protection is evasion (#6723, S75)
@@ -3531,6 +3590,17 @@ own, or one aimed only at opponents gives nothing to move. Before, a free
 Swat was cast at an opponent's Damnation (+29.26).
 `heuristic-flatredirects` turns it off; `BaselineConfig` leaves it off.
 
+With `Config.PricePlayFreePicks` (`free_play_pick.go`, #6764), a
+choose_cards pick that declares `choose_destination: "play_free_exile"`
+(`game.ChoosePlayFreeFromExile`: Evercoat Ursine's "you may play one of
+the exiled cards without paying its mana cost") is priced as the play: a
+land by `putGain` when the bot has a land drop left (the engine skips it
+otherwise), any other card by what it resolves into for no mana
+(`resolvedValueFor`), as a free cast from hand is. Choosing nothing is 0.
+Every answer took choose_cards' flat price before, so the Ursine chose
+nothing 7 of 7 times in round 12's games. `heuristic-noplayfree` turns it
+off; `BaselineConfig` leaves it off.
+
 With `Config.PricePickedRemoval` (`picked_removal.go`, #6921), a cast whose
 card declares `picked_removal` (Council's Judgment: each player votes for a
 nonland permanent its caster doesn't control, and nothing is targeted) is
@@ -3950,6 +4020,21 @@ creature" is priced by `edictValue`, each live opponent's least valuable
 creature. Onyx's victim is the greatest power, so that is a floor too.
 Off (`BaselineConfig` and the arena's `heuristic-flatprecons3`, all three
 switches) the rows keep `ActivateBase` and both counter rows are sinks.
+
+**An activated row's optional sacrifice (#7081, `row_sacrifice_payoff.go`).**
+Grist, the Hunger Tide's "−2: You may sacrifice a creature. When you do,
+destroy target creature or planeswalker." declares
+`SacrificePayoff{DestroysCreatureOrPlaneswalker}`, the field #6984's
+triggered rows use (`sacrifice_payoff.go`). With `PriceRowSacrificePayoffs`
+on, an activated row of the bot's own that declares one is priced at the
+best creature to give up for it, the payoff less that creature's
+sacrifice cost, never below nothing (the sacrifice is a "may"), and the
+"you may sacrifice" prompt it asks as it resolves is answered the same
+way as a triggered row's. Before, the −2 kept `ActivateBase` less two
+loyalty (−0.30, 0 of 251 windows in the precons4 sweep), and the prompt
+scored "unrecognised choice", so "choose nothing" won. Off
+(`BaselineConfig` and the arena's `heuristic-norowsacpayoffs`) both are as
+before.
 
 **A Ninja waits in hand for ninjutsu (#6879, `ninja_hold.go`).** With
 `HoldNinjas` on, the bot does not cast a Ninja in its first main phase
@@ -4692,7 +4777,11 @@ over Read the Bones and Mana Drain (`judged-0dcc07de-1350-s3`).
 `Config.HoldAttackBounce` makes an attackers-only sweep (Aetherize) a hold
 card while an opponent can attack for the bot's life, at the shield's
 lethal chance. `heuristic-noeotdrawroom` and `heuristic-noattackbouncehold`
-turn them off.
+turn them off. `Config.CounterGuardsKill` (`kill_guard.go`) holds a
+counterspell at `KillGuardValue` (8.0), at the chance an opponent facing
+its death casts an answer (0.7 per live opponent with cards), while the
+bot's next swing already kills the one opponent left: Swan Song kept up
+over Courser of Kruphix. `heuristic-nokillguard` turns it off.
 
 ### Flash creatures wait for the opponents' turns (#6680, S75)
 
@@ -4742,6 +4831,21 @@ plays the land drop priced highest first, when it clears the pass
 threshold; the hold is decided again with the land's mana.
 `BaselineConfig()` turns it off; `heuristic-holdland` seats today's
 heuristic without it.
+
+**A landfall payoff is cast before the land drop** (#6765,
+`LandfallPayoffFirst`, `landfall_first.go`). The land drop is priced far
+above most casts, so the bot played the land and cast the payoff after,
+and that land paid the payoff nothing. In the bot's own main phase with
+the stack empty, a decision that plays a land is replaced by the cast of a
+permanent with a declared landfall row (none priced below nothing) that
+is on offer above the pass threshold, when the mana left after it, with
+the land's mana if it enters untapped and the board's landfall mana,
+still pays for the biggest other card in hand or the command zone. The
+judged17 window that found it (`judged-fcb9299d-1260-s3`, Valakut
+Exploration before Blood Crypt) stays a known miss: Exploration first
+leaves six mana and Lord Windgrace costs seven with its tax.
+`BaselineConfig()` turns it off; `heuristic-landbeforepayoff` seats
+today's heuristic without it.
 
 **A fetch is cracked before the casts** (#6903, `FetchBeforeCasts`,
 `fetch_first.go`). The turn plan counts the mana the untapped sources

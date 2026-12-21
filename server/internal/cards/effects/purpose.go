@@ -89,7 +89,8 @@ import (
 //     fires as its source attacks (Goreclaw, #6608),
 //     one that gives nothing, or one that takes power or toughness away
 //     (#4320); TeamPumpPerCreature or TeamPumpMinPower without a TeamPump;
-//   - LoseLifeEachOpponentX anywhere but the card (#6594),
+//   - LoseLifeEachOpponentX anywhere but the card (#6594), GainLifeX
+//     anywhere but the card (#7087),
 //     DevotionDrain anywhere but the card, beside it, or
 //     naming a letter outside WUBRG (#6724), a DamageBonus anywhere
 //     but the card, adding nothing or naming a letter outside WUBRG
@@ -343,6 +344,9 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.LoseLifeEachOpponentX && slot != PurposeOnCard {
 		fail("sets LoseLifeEachOpponentX off the card — it is the announced X of a spell (#6594)")
 	}
+	if p.GainLifeX && slot != PurposeOnCard {
+		fail("sets GainLifeX off the card — it is the announced X of a spell (#7087)")
+	}
 	if d := p.DevotionDrain; d != "" {
 		if slot != PurposeOnCard {
 			fail("sets DevotionDrain off the card — it is a permanent's enters drain (#6724)")
@@ -457,8 +461,8 @@ func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
 	if (p.EnteringCounters != 0 || p.DrawsAtPower != 0) && p.Fires != game.FiresCreatureEnters {
 		fail("sets EnteringCounters or DrawsAtPower on a row that does not fire on a creature entering (#6595)")
 	}
-	if p.DrawsAtPower != 0 && (p.Draws == 0 || p.EnteringCounters == 0) {
-		fail("sets DrawsAtPower without both Draws and EnteringCounters — it splits the row between the two (#6595)")
+	if p.DrawsAtPower != 0 && p.Draws == 0 {
+		fail("sets DrawsAtPower without Draws — it is the power a creature needs for the row's draw (#6595, #6719)")
 	}
 	if p.LoseLifeThatMuch && p.Fires != game.FiresLifeGain {
 		fail("sets LoseLifeThatMuch on a row that does not fire on its controller gaining life (#6595)")
@@ -644,15 +648,16 @@ func checkDiscardPayoff(d *game.DiscardPayoff, fail func(string)) {
 }
 
 // checkSacrificePayoff is checkPurpose's half for a declared
-// SacrificePayoff (#6984): on a triggered row only, no negative amount,
+// SacrificePayoff (#6984): on a triggered or activated row only (#7081),
+// no negative amount,
 // an anthem subtype with its counters and only then, and it pays
 // something.
 func checkSacrificePayoff(s *game.SacrificePayoff, slot PurposeSlot, fail func(string)) {
 	if s == nil {
 		return
 	}
-	if slot != PurposeOnTriggered {
-		fail("sets SacrificePayoff off a triggered row — it is what a resolving trigger's optional sacrifice buys (#6984)")
+	if slot != PurposeOnTriggered && slot != PurposeOnActivated {
+		fail("sets SacrificePayoff off a triggered or activated row — it is what a resolving ability's optional sacrifice buys (#6984, #7081)")
 	}
 	if s.Tokens < 0 || s.Populate < 0 || s.Draws < 0 || s.SubtypeAnthemCounters < 0 {
 		fail("has a negative amount")

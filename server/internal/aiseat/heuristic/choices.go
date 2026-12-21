@@ -644,6 +644,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if ch != nil && ch.ChooseDestination == chooseUntap && p.cfg.PriceUntapPicks {
 			return st.untapPickValue(cp.CardIDs, lookup), "untap our own lands"
 		}
+		// #6764: a pick played for free (Evercoat Ursine,
+		// free_play_pick.go).
+		if v, ok := p.valuePlayFree(st, ch, cp.CardIDs); ok {
+			return v, "play it for free"
+		}
 		// #2680: a prompt that says the named card goes onto the
 		// battlefield is not a discard (puts.go).
 		if v, ok := p.valuePutOntoBattlefield(st, ch, cp.CardIDs); ok {
@@ -969,6 +974,14 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 				return 1, why
 			}
 			if decline, why, ok := p.taxBeforeMain(st, ch); ok {
+				yes := cp.Apply != nil && *cp.Apply
+				if yes == decline {
+					return 0.25, why
+				}
+				return 1, why
+			}
+			// #7084: a tax that spends a held card's mana (held_spend.go).
+			if decline, why, ok := p.taxAgainstHeld(st, ch); ok {
 				yes := cp.Apply != nil && *cp.Apply
 				if yes == decline {
 					return 0.25, why

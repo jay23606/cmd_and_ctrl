@@ -173,8 +173,9 @@ type PurposeView struct {
 	// whenever its controller discards a card it matches (ADR 0126's
 	// amendment of 2026-10-06).
 	DiscardPayoff *DiscardPayoffView `json:"discard_payoff,omitempty"`
-	// SacrificePayoff is present on a triggered row that asks "you may
-	// sacrifice" as it resolves and pays out when one goes (#6984).
+	// SacrificePayoff is present on a triggered or activated row that
+	// asks "you may sacrifice" as it resolves and pays out when one goes
+	// (#6984, #7081).
 	SacrificePayoff *SacrificePayoffView `json:"sacrifice_payoff,omitempty"`
 	// OnOpponentDiscard is present on a triggered row of a card that
 	// pays out when an opponent's spell or ability makes its controller
@@ -362,6 +363,9 @@ type PurposeView struct {
 	// LoseLifeEachOpponentX: on a spell, each opponent loses X life, X
 	// the cast's announced X (#6594): Exsanguinate.
 	LoseLifeEachOpponentX bool `json:"lose_life_each_opponent_x,omitempty"`
+	// GainLifeX: on a spell, its controller gains X life, X the cast's
+	// announced X (#7087): Sphinx's Revelation.
+	GainLifeX bool `json:"gain_life_x,omitempty"`
 	// DevotionDrain: as it enters, each opponent loses X life, X its
 	// controller's devotion to these colour letters with it on the
 	// battlefield (#6724): Gray Merchant of Asphodel "B".
@@ -672,13 +676,16 @@ type DiscardPayoffView struct {
 }
 
 // SacrificePayoffView is game.SacrificePayoff on the wire: what one
-// optional sacrifice of a triggered row buys (#6984).
+// optional sacrifice of a triggered or activated row buys (#6984, #7081).
 type SacrificePayoffView struct {
 	// DamageAtPower: damage equal to the sacrificed creature's power to
 	// any target.
 	DamageAtPower bool `json:"damage_at_power,omitempty"`
 	// DestroysNonland: destroy target nonland permanent.
 	DestroysNonland bool `json:"destroys_nonland,omitempty"`
+	// DestroysCreatureOrPlaneswalker: destroy target creature or
+	// planeswalker (#7081).
+	DestroysCreatureOrPlaneswalker bool `json:"destroys_creature_or_planeswalker,omitempty"`
 	// Tokens is the tokens it creates for its controller.
 	Tokens int `json:"tokens,omitempty"`
 	// Populate is how many times it populates.
@@ -868,6 +875,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		DamageDefender:              p.DamageDefender,
 		HalvesLife:                  p.HalvesLife,
 		LoseLifeEachOpponentX:       p.LoseLifeEachOpponentX,
+		GainLifeX:                   p.GainLifeX,
 		DevotionDrain:               p.DevotionDrain,
 		OpponentsCantBlock:          p.OpponentsCantBlock,
 		CounterRefundsMana:          p.CounterRefundsMana,
@@ -1007,13 +1015,14 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 	}
 	if sp := p.SacrificePayoff; sp != nil {
 		v.SacrificePayoff = &SacrificePayoffView{
-			DamageAtPower:         sp.DamageAtPower,
-			DestroysNonland:       sp.DestroysNonland,
-			Tokens:                sp.Tokens,
-			Populate:              sp.Populate,
-			Draws:                 sp.Draws,
-			SubtypeAnthemCounters: sp.SubtypeAnthemCounters,
-			AnthemSubtype:         sp.AnthemSubtype,
+			DamageAtPower:                  sp.DamageAtPower,
+			DestroysNonland:                sp.DestroysNonland,
+			DestroysCreatureOrPlaneswalker: sp.DestroysCreatureOrPlaneswalker,
+			Tokens:                         sp.Tokens,
+			Populate:                       sp.Populate,
+			Draws:                          sp.Draws,
+			SubtypeAnthemCounters:          sp.SubtypeAnthemCounters,
+			AnthemSubtype:                  sp.AnthemSubtype,
 		}
 	}
 	if w := p.Answers.Wire(); len(w) > 0 {

@@ -9347,3 +9347,274 @@ priced 0.10 in the bot's main phase, so the end-step cast is what is left
 games): 34 / 14, 70.8% (56.8–81.8), Elo +154, the same as develop. The
 mixed tables M1–M8 hold neither card. Strength suite 915 / 1038, as
 develop.
+
+## Held-up mana: a row's cost, a shield's sink, instant-speed spends (#7083, #7084, S75)
+
+`Config.HoldUpChargesRows` (#7083) charges an activation with no stamped
+cost its row's mana in holdUp's line, and keeps a held shield's or
+counterspell's mana from a cheaper sink outside the bot's own main phase.
+`Config.InstantKeepsHeldMana` (#7084) makes an instant-speed cast or
+activation, and an opponent's tax on its own turn, wait or decline when it
+would leave held instant removal uncastable and is worth less than half
+of it. `held_spend_test.go` pins 54001 A's sink (`heuristic-freerowsinks`),
+54406 A's Abrade and 55302 A's Smothering Tithe
+(`heuristic-instantspendsheld`).
+
+## Lethal combat: removal at an attacker and a held life gain (#7089, #7087, S75)
+
+`Config.CreditAttackerRemoval` (#7089) credits a pick that takes an
+attacker out of combat with `shieldLethalSave` when, blocks known, the
+combat damage coming at the bot kills it and without that attacker does
+not. `Config.DrawSavesFromLethal` (#7087) releases a draw instant held for
+the end step, and credits it the same, when its declared X life gain
+(`Purpose.GainLifeX`, new: Sphinx's Revelation, Overrule) keeps the bot
+alive through that damage. `attacker_save_test.go` pins 55705 B's Rapid
+Hybridization (`heuristic-noattackersave`) and 52014 A's Revelation
+(`heuristic-nolifesave`).
+
+Develop `7e6c6e377` plus this change, 2026-12-21 UTC, the mixed tables
+M1–M8 of #3615 round 12 as explicit `--tables` lineups, decks from the
+`work/s82-cards` dump with its 35 `reversible_card` printings flattened,
+lockstep, rotation, turn budget 60, Wilson 95% intervals, no stalls:
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-instantspendsheld` | 100000–100007 | 128 | 64 / 64, 50.0% (41.5–58.5), Elo +0 | 0 / 0, 64 split |
+| head to head against `heuristic-freerowsinks` | 100100–100103 | 64 | 32 / 32, 50.0% (38.1–61.9), Elo +0 | 1 / 1, 30 split |
+| `boteval strength` against the pin | 100200–100203 | 64 | 36 / 28, 56.2% (44.1–67.7), Elo +44 | 9 current, 5 pinned, 18 split |
+| develop against the pin, same deals | 100200–100203 | 64 | 37 / 27, 57.8% (45.6–69.1), Elo +55 | 10 / 5, 17 split |
+| strength suite | | 1040 positions | 926, the same as develop, no new miss | |
+
+Against the pin 63 of 64 games have develop's winner (62 the same turn);
+M1 seed 100202, first seating, went to the pin. A held draw or flash
+creature is left out of `InstantKeepsHeldMana`: priced at its whole cast,
+it made two end-step wipes wait (`counted-sweep-1d55e848-1303-s3`,
+`counted-sweep-5b90cd0c-1019-s1`). The windows are rare and the games
+cannot tell; the switches are kept for the clearly wrong spends they
+remove.
+| head to head against `heuristic-noattackersave` | 100100–100103 | 64 | 32 / 32, 50.0% (38.1–61.9), Elo +0 | 0 / 0, 32 split |
+| head to head against `heuristic-nolifesave` | 100100–100103 | 64 | 31 / 33, 48.4% (36.6–60.4), Elo −11 | 0 / 1, 31 split |
+| `boteval strength` against the pin | 100200–100203 | 64 | 37 / 27, 57.8% (45.6–69.1), Elo +55 | 10 current, 5 pinned, 17 split |
+| develop against the pin, same deals | 100200–100203 | 64 | 37 / 27, the same; every game the same winner and turn | 10 / 5, 17 split |
+| strength suite | | 1040 positions | 926, the same as develop, no new miss | |
+
+The one deal `heuristic-nolifesave` won both ways (M7 seed 100103), played
+alone with the switch on and with it off, gives the same winners on the
+same turns. The windows are rare and the games cannot tell; the switches
+are kept for the deaths they remove.
+## A counterspell guards a kill already set up (#6770, S75)
+
+`judged-9685ef5d-1999-s2` (round 9) was the last window on #6696's
+near-deck-out board, and it is #6770's "taps out with a counterspell in
+hand". The bot is at 100 life against one opponent on 7 with Consecrated
+Sphinx; its creatures alone swing for 8 past the Sphinx next turn. With
+the land drop and the searches refused (`LandfallKeepsLibrary`,
+`SearchKeepsLibrary`), it cast Courser of Kruphix (+3.85) and tapped the
+Swan Song mana. HoldUpMana held Swan Song at `holdCounterShare` ×
+`CounterValue` less a card, at one opponent's 0.3 chance of a spell:
+about 0.4. `Config.CounterGuardsKill` (`kill_guard.go`): while
+`nextSwing` already kills the one opponent left on a `killTracks` track
+(life, poison or commander damage), a counterspell in hand is held at
+`KillGuardValue` (8.0), at a 0.7 chance per live opponent with cards that
+it casts an answer. The position now passes ("hold up: 1 mana for Swan
+Song (+5.60) over cast permanent (+3.85)") and leaves `known-misses.txt`.
+With two or more opponents left the swing is shared, so the guard does
+not hold. `kill_guard_test.go` pins it; off in `heuristic-nokillguard`.
+
+Develop `fcce33b6a` plus this change, 2026-12-21 UTC, decks from the
+`work/s82-cards` dump with its 35 `reversible_card` printings flattened,
+lockstep, rotation, turn budget 60, Wilson 95% intervals, no stalls.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-nokillguard`, curated A–C | 112000–112023 | 144 | 72 / 72, 50.0% (41.9–58.1), Elo +0 | 0 / 0, 72 split |
+| `boteval strength` against the pin, curated A–C | 112200–112207 | 48 | 30 / 18, 62.5% (48.4–74.8), Elo +89 | 8 current, 2 pinned, 14 split |
+| the same deals, `heuristic-nokillguard` against the pin | 112200–112207 | 48 | 30 / 18, the same; every game the same winner, two on another turn | 8 / 2, 14 split |
+| strength suite | | 1040 positions | 927, develop 926, no new miss; the pin 463 | |
+
+The window is an endgame with one opponent left, rare inside these games.
+The change is kept for the clearly wrong tap-out it removes, with no
+regression in games or the suite.
+## Draw engines as removal targets (#6719, S75)
+
+`judged-e7bdc0fd-1834-s0` (judged17): Loran of the Third Path's destroy
+took a 1/1 Thopter token (+2.12) over an opponent's Rhystic Study (+1.68),
+because no draw engine said how often it draws. Rhystic Study now declares
+`{fires: opponent_cast, draws: 1}` (ADR 0241's amendment of 2026-12-21),
+Guardian Project `{fires: creature_enters, draws: 1}` and Elemental Bond
+`{fires: creature_enters, draws: 1, draws_at_power: 3}`, and
+`Config.PriceDrawEngines` (`draw_engines.go`) prices the `opponent_cast`
+row and an opponent's `draws_at_power` draw. The Study is now 2.64 and is
+taken; the position leaves `known-misses.txt`. The frozen views of the
+strength suite that hold the three cards carry the declared fields,
+additively, as a live view does. `judged-b602e94c-920-s3` still misses:
+Guardian Project (3.04) and Elemental Bond (2.16) rise, but a Saga at lore
+1, The Mending of Dominaria, is still priced as a whole permanent (3.44).
+`TestRemovalTakesAnOpponentsRhysticStudy`,
+`TestRhysticStudyIsPricedByOpponentsCasts` and
+`TestAnOpponentsElementalBondCountsItsDraws` pin the rule. Off in
+`heuristic-nodrawengines`.
+
+Branch `feat/bot-r11-targets6-1` on roll-up 18 (`rollup/s75-18`, which
+carries the judged17 positions) plus `feat/bot-r11-targets5-2`
+(`opposing_yield.go`), 2026-12-21 UTC, decks from the `work/s82-cards` dump
+with its 35 `reversible_card` printings flattened, lockstep, rotation, turn
+budget 60, Wilson 95% intervals, no stalls. The mixed tables are #3615
+round 12's M1–M8 as explicit `--tables` lineups; every draw engine above is
+in one of their decks (esper-control, izzet-spellslinger and
+azorius-counters hold Rhystic Study, otc-desert-bloom, dsc-death-toll,
+m3c-graveyard-overdrive and selesnya-tokens Guardian Project, gruul-counters
+Elemental Bond).
+
+| measurement | seeds | games | result | deal pairs: current / other / split |
+|---|---|---:|---|---|
+| head to head against `heuristic-nodrawengines`, mixed M1–M8 | 111000–111005 | 96 | 48 / 48, 50.0% (40.2–59.8), Elo +0 | 1 / 1 / 46 |
+| `boteval strength` against the pin, mixed M1–M8 | 111100–111103 | 64 | 36 / 28, 56.2% (44.1–67.7), Elo +44 | 12 / 8 / 12 |
+| the same deals, `heuristic-nodrawengines` against the pin | 111100–111103 | 64 | 35 / 29, 54.7% (42.6–66.3), Elo +33; 63 of 64 games the same winner, 59 the same turn | 11 / 8 / 13 |
+| strength suite | | 1132 positions | 992, the pin 475 (991 before; only `judged-e7bdc0fd-1834-s0` changes), no new miss | |
+
+The one game that changed winner (M4 111100, first seating) went to the
+change. The switch-off arm still reads the three new declarations through
+`PriceEngineYield` and `PriceOpposingYield`, so it is develop's pricing of
+Rhystic Study and of a draws_at_power row, not the base commit's.
+## A castable rock makes the land surplus (#6768, S75)
+
+`judged-2bbd079a-1393-s0` (judged17, izzet-spellslinger, round 8):
+Frantic Search's discard of two from Talisman of Creativity,
+Thermo-Alchemist and a Mountain, with six lands out and the land drop
+used. The Mountain kept `DiscardLandFloor` (2.50), because six sources
+and no other land in hand stay below `RampWantCap`, and both spells went.
+The Talisman, castable with the lands Frantic Search untaps, is the
+seventh source. `Config.RockCoversLand` (`surplus_land.go`,
+`castableRock`) counts a mana rock in hand whose mana value the bot's
+sources pay as one more source in `landsCoverCap`, so the Mountain is a
+surplus land and goes first. The position passes and leaves
+`known-misses.txt`. `rock_covers_land_test.go` pins it, and checks that
+the land keeps its floor below the cap. Off in `heuristic-rocksnoland`.
+
+Measured on `feat/bot-r11-judged17-1` (`432ae3711`, on develop
+`7e6c6e377`) plus this change, then rebased onto develop `ae5257a38`
+(roll-up 18, which carries judged17-1), 2026-12-21 UTC, decks from the `work/s82-cards` dump with its 35
+`reversible_card` printings flattened, lockstep, rotation, turn budget 60,
+Wilson 95% intervals, no stalls.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-rocksnoland`, curated A–C | 112100–112123 | 144 | 73 / 71, 50.7% (42.6–58.7), Elo +5 | 1 current, 0 baseline, 71 split |
+| `boteval strength` against the pin, curated A–C | 112200–112207 | 48 | 30 / 18, 62.5% (48.4–74.8), Elo +89 | 8 current, 2 pinned, 14 split |
+| the same deals, `heuristic-rocksnoland` against the pin | 112200–112207 | 48 | 30 / 18, the same; every game the same winner, one on another turn | 8 / 2, 14 split |
+| strength suite | | 1128 positions | 988, the base branch 987, no new miss; the pin 474. After the rebase onto `ae5257a38`: 992 of 1132, develop 991 | |
+
+Noise in games; the change is kept for the judged discard it fixes.
+## Evercoat Ursine's free play (#6764, S75)
+
+#3615's round-12 study found Evercoat Ursine's "you may play one of the
+exiled cards without paying its mana cost" answered "choose nothing" 7 of
+7 times (seed 27703): the choose_cards prompt did not say what the pick
+does, so every answer took the flat price and the empty answer, offered
+first, won. The prompt now declares `choose_destination:
+"play_free_exile"` (`game.ChoosePlayFreeFromExile`), and
+`Config.PricePlayFreePicks` (`free_play_pick.go`) prices the pick as the
+play: a land by `putGain` with a land drop left, any other card by what it
+resolves into for no mana. `TestEvercoatUrsinePlaysTheBetterCard` and
+`TestEvercoatUrsinePlaysALandOnlyWithADropLeft` pin the rule, and the
+Ursine's engine test pins the declaration. Off in `heuristic-noplayfree`.
+
+Develop `fcce33b6a` (roll-up 17) plus this change, 2026-12-21 UTC, decks
+from the `work/s82-cards` dump with its 35 `reversible_card` printings
+flattened, lockstep, rotation, turn budget 60, Wilson 95% intervals, no
+stalls. Three of the four Bloomburrow precons hold the Ursine.
+
+| measurement | seeds | games | result | deal pairs: current / other / split |
+|---|---|---:|---|---|
+| head to head against `heuristic-noplayfree`, precon BLC table | 111200–111215 | 32 | 18 / 14, 56.2% (39.3–71.8), Elo +44 | 2 / 0 / 14 |
+| `boteval strength --tables precon` against the pin | 111300–111303 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0 | 5 / 5 / 14 |
+| the same deals, `heuristic-noplayfree` against the pin | 111300–111303 | 48 | 24 / 24; all 48 games the same winner on the same turn | 5 / 5 / 14 |
+| strength suite | | 1040 positions | 926, the pin 463, the same as develop; no position holds the prompt | |
+## Grist's −2: an activated row's optional sacrifice (#7081, S75)
+
+`Config.PriceRowSacrificePayoffs` (`row_sacrifice_payoff.go`);
+`heuristic-norowsacpayoffs` turns it off. Found by #3615's precons4 sweep:
+Grist, the Hunger Tide's "−2: You may sacrifice a creature. When you do,
+destroy target creature or planeswalker." declared nothing, priced −0.30
+and was taken in 0 of 251 windows on dsc-death-toll and
+atraxa-superfriends. The row now declares
+`SacrificePayoff{DestroysCreatureOrPlaneswalker}`, and the switch prices
+the activation at the best creature to give up for it and answers the
+"you may sacrifice" prompt it asks as it resolves. The first arena run
+showed why both halves are needed: with the activation priced alone, the
+−2 was taken and its prompt then scored "unrecognised choice", so "choose
+nothing" won and the loyalty was spent for nothing.
+
+Jace, the Mind Sculptor's 0 also declares the one card it nets
+(`Draws: 1`); that is a catalog declaration both policies read.
+
+Decks from the `work/s82-cards` dump with its `reversible_card` printings
+flattened, lockstep, rotation, `--block-grace 0`, turn budget 60, Wilson
+95% intervals, no stalls, develop `fcce33b6a` plus this change. The
+head-to-head tables are the dsc precon table, mixed M5
+(`dsc-death-toll, mardu-vampires, dimir-ninjas, azorius-counters`) and two
+tables with atraxa-superfriends (`otc-grand-larceny, mono-white-weenie,
+orzhov-aristocrats, atraxa-superfriends` and `m3c-graveyard-overdrive,
+gruul-counters, mono-black-aristocrats, atraxa-superfriends`), each deal
+played twice with the policies' seats swapped.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-norowsacpayoffs`, the four tables | 113000–113011, 113100–113111, 113200–113211, 113300–113311 | 96 | 48 / 48, 50.0% (40.2–59.8) | 0 / 0, 48 split |
+| Grist's −2 in those games | | | taken 15 times in 8 games, each time sacrificing an Insect token or a Zulaport Cutthroat and destroying the reflexive pick (the switch off: never) | |
+| `boteval strength` against the pin, the six precon tables, this change | 113500–113503 | 48 | 32 / 16, 66.7% (52.5–78.3), Elo +120 | 8 / 0, 16 mirror |
+| the same deals, the switch off | 113500–113503 | 48 | 33 / 15, 68.8% (54.7–80.1), Elo +137; 47 of 48 games the same winner and turn | 9 / 0, 15 mirror |
+| strength suite | | 1040 positions | 926 both ways, no new miss | |
+
+The one game that differs (the m3c table, seed 113503 swapped) holds
+neither Grist nor Jace; replayed alone it is the same game both ways, and
+neither loaded run's, so it is timing under load. The games cannot tell
+the change from noise; it is kept for the clearly wrong price and the
+declined prompt it removes (`TestGristSacrificesAnInsectToDestroy`,
+`TestGristPromptSacrificesTheInsect`).
+## A landfall payoff before the land drop (#6765, S75)
+
+`Config.LandfallPayoffFirst` (`landfall_first.go`);
+`heuristic-landbeforepayoff` turns it off. Found by #3615's judged17
+study: `judged-fcb9299d-1260-s3` played Blood Crypt (+8.03) before
+Valakut Exploration (+1.50), so the land paid the payoff nothing that
+turn. A land-drop decision is now replaced by the cast of a permanent
+with a declared landfall row on offer above the bar, when the mana left
+after it, with the land's and the board's landfall mana, still pays for
+the biggest other card the turn could cast. The window itself stays a
+known miss: Exploration first leaves six mana, and Lord Windgrace costs
+seven with its tax, so the expert's line gives up the commander this
+turn.
+
+Decks from the `work/s82-cards` dump with its `reversible_card` printings
+flattened, lockstep, rotation, `--block-grace 0`, turn budget 60, Wilson
+95% intervals, no stalls, develop `ae5257a38` plus this change. The
+head-to-head tables are wide `jund-landfall, atraxa-superfriends,
+group-hug, dimir-ninjas`, curated A, and the m3c and lcc precon tables,
+each deal played twice with the policies' seats swapped.
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-landbeforepayoff`, the four tables | 114000–114011, 114100–114111, 114200–114211, 114300–114311 | 96 | 46 / 50, 47.9% (38.2–57.8) | 0 / 2, 46 split |
+| the rule in those games | | | fired 12 times in 8 games (Avenger of Zendikar 4, Valakut Exploration 2, Tatyova, Lotus Cobra, Tireless Tracker, Tireless Provisioner, Sporemound, Omnath, Locus of Rage); the land was played later the same turn every time | |
+| `boteval strength` against the pin, curated and wide tables, this change | 114500–114503 | 40 | 26 / 14, 65.0% (49.5–77.9), Elo +108 | 9 / 3, 8 mirror |
+| the same deals, the switch off | 114500–114503 | 40 | 24 / 16, 60.0% (44.6–73.7), Elo +70; 38 of 40 games the same winner and turn, the other two (simic-ramp, 114500 and 114501 swapped) won by this change | 7 / 3, 10 mirror |
+| strength suite | | 1132 positions | 991 both ways, no new miss | |
+
+The games cannot tell the change from noise; it is kept for the clearly
+wrong order it removes (`TestLandfallPayoffIsCastBeforeTheLand`,
+`TestLandfallEnchantmentIsCastBeforeTheLand`).
+
+**54001 A's own window (#7083).** `held-shield-294eda54-2063-s3` (`mana`
+area, second tag `mana-sink`) is the turn-13 window itself, captured by
+replaying precon blc seed 54001, first seating, on develop `4d39eb5f7`
+(where data21 measured it; the game ends on turn 13 with the pin's win,
+as measured). Riot Control is held up on exactly Sea of Clouds and two
+Islands, and Wizard Class's `{2}{U}` level, a row with no stamped cost,
+would tap them. It accepts the pass and rejects the level; the pin casts
+Riot Control into an empty stack and misses it.
+`TestWizardClassKeepsRiotControlsMana` (`suite/issue7083_held_shield_test.go`)
+fails with `HoldUpChargesRows` off. Suite: 927 of 1041 against 926 of 1040
+without the position, no new miss. It adds a position and changes no
+behaviour, so its games are the ones above.
