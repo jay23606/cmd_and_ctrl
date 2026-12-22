@@ -115,12 +115,21 @@ type Purpose struct {
 	// Untap all lands you control". What it buys is the mana those lands
 	// make again this turn, so a reader prices it by what that mana casts.
 	UntapsLands bool
+	// SelfMills is set on an activated row whose effect mills its
+	// controller's own library (#7175): Skola Grovedancer's "{2}{G}: Mill a
+	// card." 1. Not a payoff, but cards the library loses, which a nearly
+	// empty library cannot spare. A mill paid as a cost is MoveCost.Mill.
+	SelfMills int
 	// ShieldsController is set on a flash permanent that keeps combat
 	// damage from killing its controller the turn it enters (#7116):
 	// Selfless Squire's "prevent all damage that would be dealt to you
 	// this turn", Haze Frog's Fog. `prevent` alone does not say so: most
 	// flash creatures that declare it prevent damage to something else, or
-	// only a few points of it.
+	// only a few points of it. #7169: also on a spell that does the same
+	// and declares something beside its defensive answers, so a reader
+	// still knows it for a fog: Take the Bait (`combat_grant`), Druid's
+	// Deliverance (`makes_blocker`), Comeuppance (`remove`), Peel Out (a
+	// token).
 	ShieldsController bool
 	// StripsProtection is set on an activated row that takes hexproof,
 	// indestructible or shroud from the permanents its controller's
@@ -381,6 +390,11 @@ type Purpose struct {
 	// on the creature whose entering fired it (#6595): Tribute to the
 	// World Tree 2. Refused unless Fires is creature_enters.
 	EnteringCounters int
+	// EnteringDamage is the damage a creature_enters row's source deals
+	// to the creature whose entering fired it (#7183): Marauding Raptor
+	// 2. A creature token of that toughness or less dies on entry.
+	// Refused unless Fires is creature_enters.
+	EnteringDamage int
 	// DrawsAtPower splits a creature_enters row into two branches by the
 	// entering creature's power (#6595): its Draws are drawn for a
 	// creature with at least this power, and its EnteringCounters are
@@ -1808,6 +1822,7 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		EachPlayerDrawsX:            p.EachPlayerDrawsX || o.EachPlayerDrawsX,
 		ControllerLosesLife:         p.ControllerLosesLife + o.ControllerLosesLife,
 		UntapsLands:                 p.UntapsLands || o.UntapsLands,
+		SelfMills:                   p.SelfMills + o.SelfMills,
 		ShieldsController:           p.ShieldsController || o.ShieldsController,
 		StripsProtection:            p.StripsProtection || o.StripsProtection,
 		LosesLifeTargetManaValue:    p.LosesLifeTargetManaValue || o.LosesLifeTargetManaValue,
@@ -1863,10 +1878,12 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 	// #6595: a split card has no triggered rows and no statics; the
 	// first half's declaration, else the second's.
 	out.Fires, out.EnteringCounters, out.DrawsAtPower, out.LoseLifeThatMuch, out.DrawerLosesLife = p.Fires, p.EnteringCounters, p.DrawsAtPower, p.LoseLifeThatMuch, p.DrawerLosesLife
+	out.EnteringDamage = p.EnteringDamage
 	out.SacrificerPoison, out.SacrificedNoncreatureToken = p.SacrificerPoison, p.SacrificedNoncreatureToken
 	out.CastSpells = p.CastSpells
 	if out.Fires == "" {
 		out.Fires, out.EnteringCounters, out.DrawsAtPower, out.LoseLifeThatMuch, out.DrawerLosesLife = o.Fires, o.EnteringCounters, o.DrawsAtPower, o.LoseLifeThatMuch, o.DrawerLosesLife
+		out.EnteringDamage = o.EnteringDamage
 		out.SacrificerPoison, out.SacrificedNoncreatureToken = o.SacrificerPoison, o.SacrificedNoncreatureToken
 		out.CastSpells = o.CastSpells
 	}

@@ -672,6 +672,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if v, ok := p.valuePutOntoBattlefield(st, ch, cp.CardIDs); ok {
 			return v, "put it onto the battlefield"
 		}
+		// #3615 judged21: an own exiled card put onto the battlefield
+		// (Winter, Cynical Opportunist, exile_put.go).
+		if v, ok := p.valueExilePut(st, ch, cp.CardIDs); ok {
+			return v, "put the best exiled card onto the battlefield"
+		}
 		// ADR 0191: a pick over the bot's own sideboard brings the
 		// named cards in from outside the game.
 		if v, ok := st.valueTakenFromOutside(p.cfg, ch, cp.CardIDs); ok {
@@ -689,8 +694,18 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 			}
 			return v, "name the worst, keep the rest"
 		}
+		// #7147: a hideaway hides the card it later plays for free
+		// (hideaway_pick.go).
+		if v, ok := p.valueHideawayPick(st, ch, cp.CardIDs); ok {
+			return v, "hide the best free play"
+		}
 		if v, ok := st.valueTakenFromLibrary(p.cfg, ch, cp.CardIDs); ok {
 			return v, "take the best from the library"
+		}
+		// #3615 judged21: Winter's exile pick, by the permanent it then
+		// puts (exile_put.go).
+		if v, ok := p.valueExileForPut(st, ch, cp.CardIDs); ok {
+			return v, "exile the least that holds the best permanent"
 		}
 		if v, ok := st.valueTakenFromGraveyard(p.cfg, ch, cp.CardIDs); ok {
 			return v, "take the best from the graveyard"
@@ -839,6 +854,10 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if v, why, ok := p.mayDrawAnswer(st, ch, cp.Apply != nil && *cp.Apply); ok {
 			return v, why
 		}
+		// #7175: Cemetery Tampering's "mill three cards?" (self_mill.go).
+		if v, why, ok := p.mayMillAnswer(st, ch, cp.Apply != nil && *cp.Apply); ok {
+			return v, why
+		}
 		if cp.Apply != nil && *cp.Apply {
 			if ch != nil && ch.DeclineEndsLoop {
 				// #2040: accepting would continue a loop the table is
@@ -848,6 +867,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 				return 0.25, "confirm: decline, to end the loop"
 			}
 			if m.Cost != nil {
+				// survive1 (ward_survive.go): a ward's life paid below the
+				// floor when the removal it guards keeps the bot alive.
+				if v, why, ok := p.wardSurviveValue(st, ch, m.Cost.Life); ok {
+					return v, why
+				}
 				// Same pricing the priority window uses (#547), reached
 				// through a prompt instead of an activated ability:
 				// Sylvan Library's "pay 4 life to keep it" is the same

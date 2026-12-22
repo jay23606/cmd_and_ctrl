@@ -54,6 +54,10 @@ const suicideValue = eliminatedStrength
 // inside each branch of the switch would be four copies of the same
 // arithmetic and a fifth one forgotten.
 func (p *Policy) valueOf(st *state, m legal.Move) (float64, string) {
+	if p.cfg.VoidSelfTargetSacrifice && st.sacrificesOwnTarget(m) {
+		// self_target_sacrifice.go: the cost removes the only pick.
+		return -st.permanentValue(st.bf[decode[activateParams](m.Params).SourceCardID]), "its only target is the source its cost sacrifices"
+	}
 	if p.repeatsOwnStackItem(st, m) {
 		// #6750 (own_stack.go): the same activation is already on the
 		// stack.
@@ -66,6 +70,10 @@ func (p *Policy) valueOf(st *state, m legal.Move) (float64, string) {
 	v += p.lifeGainSaveValue(st, m)
 	// #7116 (commander_shield.go): so is a flash shield.
 	v += p.flashShieldValue(st, m)
+	// #7175 (self_mill.go): a row that mills the bot's own library short.
+	if p.selfMillShort(st, st.activationSelfMills(m)) {
+		return millCostDeclined, "its mill would leave the library too short (#7175)"
+	}
 	if m.Cost == nil {
 		return v, reason
 	}
@@ -454,6 +462,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		if !across && src != nil && st.idleSelfUntap(src, cp) {
 			return idleEquipMove, "untap for no net mana"
 		}
+		// #7183: X can only be 0, and the row gives up its source
+		// (empty_activations.go).
+		if p.cfg.RefuseEmptyActivations && !across && zeroXGivesUpSource(src, rowAt(src, cp.AbilityIndex)) {
+			return emptyActivation, "activate: X is 0, so it only gives up its source"
+		}
 		// #7134: a row that untaps target lands is worth the mana it nets
 		// (untap_lands.go), not its picks as removal.
 		if !across {
@@ -577,6 +590,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 
 			answerOnly := p.cfg.PriceAnswers && p.cfg.PriceAnswerOnlyRows && row != nil &&
 				len(cp.Targets) == 0 && defensiveAnswerOnly(row.Purpose)
+			// #7172 (fog_removal.go): a Fog creature against a lethal
+			// attack, blocks known or removal taking it first.
+			if p.fogBeforeRemoval(st, src, row) {
+				return shieldLethalSave, "fog: sacrificed to prevent a lethal attack's combat damage"
+			}
 			if answerOnly && len(st.view.StackItems) == 0 {
 				return valueInResponse, "defensive answer: nothing on the stack to answer"
 			}

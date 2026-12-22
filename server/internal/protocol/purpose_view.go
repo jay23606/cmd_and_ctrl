@@ -82,8 +82,13 @@ type PurposeView struct {
 	// UntapsLands: an activated row that untaps every land its
 	// controller controls (#6713, Beledros Witherbloom).
 	UntapsLands bool `json:"untaps_lands,omitempty"`
+	// SelfMills: an activated row whose effect mills its controller's own
+	// library that many cards (#7175, Skola Grovedancer).
+	SelfMills int `json:"self_mills,omitempty"`
 	// ShieldsController: a flash permanent that keeps combat damage from
-	// killing its controller the turn it enters (#7116, Selfless Squire).
+	// killing its controller the turn it enters (#7116, Selfless Squire),
+	// or a spell that does and declares more than a fog (#7169, Take the
+	// Bait).
 	ShieldsController bool `json:"shields_controller,omitempty"`
 	// StripsProtection: an activated row that takes hexproof,
 	// indestructible or shroud from the opponents' permanents until end
@@ -235,6 +240,9 @@ type PurposeView struct {
 	// EnteringCounters is the +1/+1 counters a creature_enters row puts
 	// on the creature that fired it (#6595).
 	EnteringCounters int `json:"entering_counters,omitempty"`
+	// EnteringDamage is the damage a creature_enters row's source deals
+	// to the creature that fired it (#7183): Marauding Raptor 2.
+	EnteringDamage int `json:"entering_damage,omitempty"`
 	// DrawsAtPower: a creature_enters row draws its Draws for a creature
 	// with at least this power and puts its EnteringCounters on any
 	// other (#6595).
@@ -513,6 +521,9 @@ func (p *PurposeView) Priced() bool {
 	// statics are read by the permanent's cast price alone (#6595).
 	q.Fires, q.DoublesPlusOneCounters, q.CreatureEntryCounters = "", false, 0
 	q.AttackersAtLeast, q.OncePerTurn, q.CastSpells = 0, false, ""
+	// Nor is the damage it deals the creature that fired it, which a
+	// creature token's price reads (#7183, doomed_tokens.go).
+	q.EnteringDamage = 0
 	// A team counter doubling is read by its own price, which a Config
 	// may leave off (team_counters.go).
 	q.DoublesTeamCounters = false
@@ -540,6 +551,8 @@ func (p *PurposeView) Priced() bool {
 	// A row's untap and a spell's life loss are read by their own price
 	// (#6713, life_buys.go).
 	q.UntapsLands, q.LosesLifeTargetManaValue = false, false
+	// A row's self-mill is cards the library loses, not a payoff (#7175).
+	q.SelfMills = 0
 	// A strip of the opponents' protection only opens the way (#7112).
 	q.StripsProtection = false
 	// Nor does a shield on a creature price its body (#7116).
@@ -921,6 +934,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		EachPlayerDrawsX:            p.EachPlayerDrawsX,
 		ControllerLosesLife:         p.ControllerLosesLife,
 		UntapsLands:                 p.UntapsLands,
+		SelfMills:                   p.SelfMills,
 		ShieldsController:           p.ShieldsController,
 		StripsProtection:            p.StripsProtection,
 		LosesLifeTargetManaValue:    p.LosesLifeTargetManaValue,
@@ -1000,6 +1014,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		PerOpponent:                 p.PerOpponent,
 		OncePerTurn:                 p.OncePerTurn,
 		EnteringCounters:            p.EnteringCounters,
+		EnteringDamage:              p.EnteringDamage,
 		DrawsAtPower:                p.DrawsAtPower,
 		LoseLifeThatMuch:            p.LoseLifeThatMuch,
 		DrawerLosesLife:             p.DrawerLosesLife,
