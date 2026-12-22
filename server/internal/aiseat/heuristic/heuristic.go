@@ -405,6 +405,24 @@ type Config struct {
 	// (clamp_draws.go, #3615 judged19: Skullclamp). On in DefaultConfig;
 	// off in BaselineConfig and the arena's `heuristic-noclampdraws`.
 	PriceClampDraws bool
+	// SacrificedRockUntaps charges a tapped mana rock that a row
+	// sacrifices for its own effect its untapped value: the tapped
+	// discount is for this turn only (sacrificed_rock.go, #7149:
+	// Commander's Sphere's draw). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-tappedrocksac`.
+	SacrificedRockUntaps bool
+	// ClampKillsFirst prices a clamp's equip onto a creature it does not
+	// kill just under the best equip of it that kills one for a price
+	// over the bar (clamp_draws.go, #7146: Skullclamp on a 4/2 over a
+	// 1/1 elf). Needs PriceClampDraws. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-clampanyhost`.
+	ClampKillsFirst bool
+	// PricePlayerPickGains prices a player pick by who gains from it:
+	// Oblivion Sower at the opponent with lands in exile, a mill at the
+	// bot itself when its graveyard pays (player_picks.go, #7148). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-playerpickharm`.
+	PricePlayerPickGains bool
 	// CreditAttackerRemoval credits removal at an attacker with
 	// shieldLethalSave when the combat damage coming at the bot kills it
 	// and, without that attacker, no longer does (attacker_save.go,
@@ -1028,6 +1046,14 @@ type Config struct {
 	// doubling of a Tatyova already out. Off (the zero value) prices
 	// the cast by its body alone.
 	PriceLandfallCasts bool
+	// LandfallPayoffKinds reads a landfall row's `doubles_counters`
+	// (Mossborn Hydra), `cost` (Seer's Sundial's {2}) and `land_subtype`
+	// (Titania, Nature's Force's Forest): the payoff is priced by them,
+	// and goes before the land drop only when that land and the mana left
+	// make it pay. Off, a row declaring any of them is read as no landfall
+	// row (landfall_kinds.go, #7135). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-landfallplain`.
+	LandfallPayoffKinds bool
 	// PriceFetchLandfall adds, to a fetch land's activation (a land
 	// that sacrifices itself to put `lands` onto the battlefield), what
 	// the bot's landfall payoffs pay for each land it puts down, and
@@ -1259,6 +1285,15 @@ type Config struct {
 	// Craterhoof a 5/5 body. On in DefaultConfig;
 	// off in BaselineConfig and the arena's `heuristic-nofinishers`.
 	PriceFinishers bool
+	// PriceModeTeamPumps prices a cast whose announced modes declare a
+	// team pump and nothing else priced (Return of the Wildspeaker's
+	// +3/+3 to non-Humans, Purpose.TeamPump on the mode, #7155,
+	// mode_team_pump.go) as an activated team pump is priced
+	// (team_pump.go), in place of the mana-value proxy: nothing with no
+	// creature it reaches that can attack or block this turn. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-modepumpflat`.
+	PriceModeTeamPumps bool
 	// DevotionDrains counts a permanent's enters drain by devotion
 	// (Purpose.DevotionDrain, Gray Merchant of Asphodel)
 	// at the bot's devotion with the card on the battlefield, in the
@@ -3380,6 +3415,12 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-blockexactkills`.
 	BlockSpareKill bool
+	// BlockSpendsCheapest has the attacker's damage kill the blockers
+	// that cost the bot most (blockerLoss, the price a block is charged)
+	// and charges a chump the damage its creatures would stop elsewhere
+	// and live (block_spend.go, #7140). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-blockspendsany`.
+	BlockSpendsCheapest bool
 	// LethalBonus is the value of a line that would finish a seat
 	// outright — an alpha strike the defender cannot absorb, or a
 	// spell pointed at a player already inside FinishLife.
@@ -3652,6 +3693,7 @@ func DefaultConfig() Config {
 		PriceLandfallPayoffs:   true,
 		PriceLandfallDoublers:  true,
 		PriceLandfallCasts:     true,
+		LandfallPayoffKinds:    true,
 		PriceFetchLandfall:     true,
 		PriceTokenPayoffs:      true,
 		PriceLifeGainPayoffs:   true,
@@ -3702,6 +3744,8 @@ func DefaultConfig() Config {
 		PriceTeamPumps: true,
 		// #6594: Overrun and Craterhoof are priced by the kill they make.
 		PriceFinishers: true,
+		// #7155: Return of the Wildspeaker's pump mode as a team pump.
+		PriceModeTeamPumps: true,
 		// #6724: Gray Merchant's drain is a kill on board.
 		DevotionDrains: true,
 		// #6610: a kill this turn across several cards and combat.
@@ -4110,6 +4154,12 @@ func DefaultConfig() Config {
 		PriceFreeActivations: true,
 		// #3615 judged19: Skullclamp's equip is priced by its draws.
 		PriceClampDraws: true,
+		// #7149: a sacrificed rock costs its untapped value.
+		SacrificedRockUntaps: true,
+		// #7146: a clamp goes on the creature it kills first.
+		ClampKillsFirst: true,
+		// #7148: a player pick goes where it gains the most.
+		PricePlayerPickGains: true,
 		// #7089: removal at an attacker is credited with the kill it stops.
 		CreditAttackerRemoval: true,
 		EvasiveAttackSave:     true,
@@ -4350,6 +4400,8 @@ func DefaultConfig() Config {
 		// #7142: toxic poison, and a kill with damage to spare.
 		BlockToxicPoison: true,
 		BlockSpareKill:   true,
+		// #7140: the cheaper creature spent.
+		BlockSpendsCheapest: true,
 
 		LandsWanted:  5,
 		KeepMinLands: 2,
@@ -4576,6 +4628,7 @@ func BaselineConfig() Config {
 	c.BlockDoubleStrike = false
 	c.BlockToxicPoison = false
 	c.BlockSpareKill = false
+	c.BlockSpendsCheapest = false
 	c.TapKeepsBlockers = false
 	// #2677 and #2691: land searches by colour, discards by distance.
 	c.LandColorNeed = 0
@@ -4620,6 +4673,7 @@ func BaselineConfig() Config {
 	// #3146: landfall doublers, payoff casts and fetch lands.
 	c.PriceLandfallDoublers = false
 	c.PriceLandfallCasts = false
+	c.LandfallPayoffKinds = false
 	c.PriceFetchLandfall = false
 	// #3165: creature-enter payoffs on tokens.
 	c.PriceTokenPayoffs = false
@@ -4656,6 +4710,8 @@ func BaselineConfig() Config {
 	// #4320: a team pump was the flat ActivateBase in every window.
 	c.PriceTeamPumps = false
 	c.PriceFinishers = false
+	// #7155: a mode's team pump was the mana-value proxy.
+	c.PriceModeTeamPumps = false
 	c.DevotionDrains = false
 	c.SearchLethal = false
 	c.KillPaysAttackTax = false
@@ -4866,6 +4922,9 @@ func BaselineConfig() Config {
 	c.PriceReplacedValue = false
 	c.PriceFreeActivations = false
 	c.PriceClampDraws = false
+	c.SacrificedRockUntaps = false
+	c.ClampKillsFirst = false
+	c.PricePlayerPickGains = false
 	c.CreditAttackerRemoval = false
 	c.EvasiveAttackSave = false
 	c.DrawSavesFromLethal = false

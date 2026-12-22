@@ -266,7 +266,33 @@ func (g *Game) fullerPlanLocked(controller uuid.UUID, plan tapPlan, short Parsed
 			}
 		}
 	}
-	if !tapsKeep && len(under) == 0 && !idle && len(bigs) == 0 {
+	// tap12 (#7162): the plan taps one-mana sources while a plain source
+	// that makes more stays untapped. With Forsaken Monument out (each
+	// {C} makes another), Hedron Archive's {4} took Urza's Mine, a
+	// Mountain and the Forest where the Mine and a Talisman pay exactly
+	// and leave the Forest for a held {2}{G} (seed 39308). Leaving one
+	// basic out had the planner take the other, so every one-mana
+	// candidate is left out at once.
+	smalls := map[uuid.UUID]bool{}
+	tapsSmall, idleBig := false, false
+	for _, s := range sources {
+		if dearSource(s) {
+			continue
+		}
+		if full, named := excluded[s.CardID]; named && !full {
+			continue
+		}
+		if most[s.CardID] == 1 {
+			smalls[s.CardID] = true
+			tapsSmall = tapsSmall || plan.hasCard(s.CardID)
+		} else if !plan.hasCard(s.CardID) && s.Keep == keepPlain {
+			idleBig = true
+		}
+	}
+	if !tapsSmall || !idleBig {
+		smalls = nil
+	}
+	if !tapsKeep && len(under) == 0 && !idle && len(bigs) == 0 && len(smalls) == 0 {
 		return nil, false
 	}
 	j := &heldJudge{g: g, controller: controller, held: heldCardsFor(g, controller, wish.paidCard()), lands: landDropColors(g, controller), base: excluded,
@@ -396,6 +422,9 @@ func (g *Game) fullerPlanLocked(controller uuid.UUID, plan tapPlan, short Parsed
 			try(rest)
 		}
 	}
+	if len(smalls) > 0 {
+		try(smalls)
+	}
 	if samePlan(best, plan) {
 		return nil, false
 	}
@@ -444,6 +473,46 @@ func (g *Game) fewerDearPlainLocked(controller uuid.UUID, plan tapPlan, short Pa
 	return alt, true
 }
 
+// plainKeepingLocked is #6834's retry without a costed ability
+// (tapaudit10, #7189). #6834 asks the costed planner for a plan over the plain
+// candidates (plainSource: nothing dear, no Keep rank), and that planner
+// books at least one costed ability in every plan it finds. Where the only
+// costed sources are filter lands (Surveillance Room: {1}, {T}: one mana of
+// any colour), it funds a filter from one more land and taps a permanent
+// the plain candidates did not need: SP//dr {3}{W}{U} paid two Islands, a
+// Plains, Abandoned Campground and two Rooms, one filtering the
+// Campground's mana, where the Islands, the Plains and the Rooms' {C} pay
+// (seed 42322, turn 7).
+//
+// It solves `short` once more from the plain candidates alone. The caller
+// keeps the plan when it taps no more permanents than the costed one.
+// ORDERING ONLY, under #6834's bounds: the same cost from a subset of the
+// same candidates, the caller's locks and exclusions stay excluded, the
+// affordability probe skips it, and the payer carries the plan out on a
+// clone first (planFundsLocked).
+//
+// Caller must hold g.mu.
+func (g *Game) plainKeepingLocked(controller uuid.UUID, short ParsedCost, excluded map[uuid.UUID]bool, wish *autoTapWish) (tapPlan, bool) {
+	plain := keepSources(gatherWishedSources(g, controller, excluded, wish), plainSource)
+	if len(plain) == 0 {
+		return nil, false
+	}
+	sortTapSources(plain)
+	return g.solveTapPlanLocked(controller, plain, short, 0, wish)
+}
+
+// plannedPermanents is how many permanents `plan` taps or spends: its
+// distinct cards, the floating pool left out.
+func plannedPermanents(plan tapPlan) int {
+	seen := make(map[uuid.UUID]bool, len(plan))
+	for _, e := range plan {
+		if e.CardID != uuid.Nil {
+			seen[e.CardID] = true
+		}
+	}
+	return len(seen)
+}
+
 // dearCount is how many of `plan`'s entries book a dear candidate.
 func dearCount(plan tapPlan, sources []tapSource) int {
 	n := 0
@@ -465,7 +534,8 @@ func dearCount(plan tapPlan, sources []tapSource) int {
 // did.
 //
 // It asks the costed planner once per dear permanent the plan spends, with
-// that permanent left out and every other candidate allowed, and weighs the
+// that permanent left out and every other candidate allowed (and, from the
+// second round on, the ones earlier rounds left out; #7160), and weighs the
 // plans that spend strictly fewer dear candidates and no more of
 // anything else dear (life, energy, frozen sources, riders; heldThrift),
 // leaving at least as many held cards payable; of those it takes the one
@@ -509,41 +579,103 @@ func (g *Game) lessDearCostedLocked(p *Player, plan tapPlan, cost ParsedCost, xV
 		}
 		return n
 	}
-	var best tapPlan
-	var bestThrift heldThrift
-	bestLast := 0
-	tried := map[uuid.UUID]bool{}
-	for _, e := range plan {
-		s, ok := sourceFor(all, e)
-		if !ok || !dearSource(s) || tried[e.CardID] {
-			continue
+	// tapaudit9 (#7160): each round leaves out one more of the current plan's
+	// dear permanents, keeping those an earlier round left out, so a plan
+	// that needs two of the first plan's dear sources out (a Treasure
+	// funding a second Signet in Mana Confluence's place, the other
+	// Treasure kept) is reached. Each round must spend strictly fewer dear
+	// candidates, so there are at most first.dear rounds.
+	var taken tapPlan
+	cur, curScore, curThrift, curEx := plan, firstScore, first, excluded
+	for curThrift.dear >= 2 {
+		var best tapPlan
+		var bestThrift heldThrift
+		var bestScore heldScore
+		var bestEx map[uuid.UUID]bool
+		bestLast := 0
+		tried := map[uuid.UUID]bool{}
+		for _, e := range cur {
+			s, ok := sourceFor(all, e)
+			if !ok || !dearSource(s) || tried[e.CardID] {
+				continue
+			}
+			tried[e.CardID] = true
+			if full, named := excluded[e.CardID]; named && !full {
+				continue // the cast sacrifices it (ADR 0135 §4)
+			}
+			ex := make(map[uuid.UUID]bool, len(curEx)+1)
+			for id, full := range curEx {
+				ex[id] = full
+			}
+			ex[e.CardID] = true
+			alt, ok := g.autoTapCostedKeepingLocked(p, cost, xValue, ex, wish, nil)
+			if !ok {
+				continue
+			}
+			sc, th := j.judge(alt, all)
+			if !(th.dear < curThrift.dear && th.pain <= curThrift.pain && th.energy <= curThrift.energy &&
+				th.frozen <= curThrift.frozen && th.wanted >= curThrift.wanted && th.reads >= curThrift.reads &&
+				th.rider <= curThrift.rider && sc.payable >= curScore.payable) {
+				continue
+			}
+			last := lastResorts(alt)
+			if best == nil || last < bestLast || (last == bestLast && (th.dear < bestThrift.dear || (th.dear == bestThrift.dear && th.pain < bestThrift.pain))) {
+				best, bestThrift, bestScore, bestLast, bestEx = alt, th, sc, last, ex
+			}
 		}
-		tried[e.CardID] = true
-		if full, named := excluded[e.CardID]; named && !full {
-			continue // the cast sacrifices it (ADR 0135 §4)
+		if best == nil || bestLast > lastResorts(cur) {
+			break
 		}
-		ex := make(map[uuid.UUID]bool, len(excluded)+1)
-		for id, full := range excluded {
-			ex[id] = full
-		}
-		ex[e.CardID] = true
-		alt, ok := g.autoTapCostedKeepingLocked(p, cost, xValue, ex, wish, nil)
-		if !ok {
-			continue
-		}
-		sc, th := j.judge(alt, all)
-		if !(th.dear < first.dear && th.pain <= first.pain && th.energy <= first.energy &&
-			th.frozen <= first.frozen && th.wanted >= first.wanted && th.reads >= first.reads &&
-			th.rider <= first.rider && sc.payable >= firstScore.payable) {
-			continue
-		}
-		last := lastResorts(alt)
-		if best == nil || last < bestLast || (last == bestLast && (th.dear < bestThrift.dear || (th.dear == bestThrift.dear && th.pain < bestThrift.pain))) {
-			best, bestThrift, bestLast = alt, th, last
-		}
+		taken, cur, curScore, curThrift, curEx = best, best, bestScore, bestThrift, bestEx
 	}
-	if best == nil || bestLast > lastResorts(plan) {
+	if taken == nil {
 		return nil, false
 	}
-	return best, true
+	return taken, true
+}
+
+// lessDearFallbackLocked is #6779's and #7030's retries for the costed
+// fallback's plan (tap11, #7143). They ran only after an ordinary plan,
+// so when no ordinary plan paid and the costed planner's shortest chain
+// leaned on a Treasure, a longer chain that paid without it was never
+// asked for: Teval, Arbiter of Virtue cracked a Treasure beside an
+// untapped Dimir Signet that the Boros Signet's spare mana funded. And
+// betterCostedLocked cannot take that chain, because a Signet tapped
+// is a Keep source where the Treasure is not (heldScore.keep).
+//
+// When `plan` spends a dear candidate, it asks the costed planner with
+// every dear candidate left out (cheapSource, #6779) and, when that
+// finds nothing and the plan spends two, lessDearCostedLocked's one
+// left out at a time. A plan with no dear candidate is taken only when
+// it spends nothing else dear the first did not (heldThrift, taps aside:
+// a Signet and its funding are two taps where a Treasure is one, the
+// trade #6779 already makes) and leaves as many held cards payable.
+//
+// ORDERING ONLY, under #6779's bounds: the same cost from the same
+// candidates, the caller's locks and exclusions stay excluded, the
+// affordability probe skips it, and the payer carries the plan out on a
+// clone first (planFundsLocked).
+//
+// Caller must hold g.mu.
+func (g *Game) lessDearFallbackLocked(p *Player, plan tapPlan, cost ParsedCost, xValue int, excluded map[uuid.UUID]bool, wish *autoTapWish) (tapPlan, bool) {
+	if p == nil || len(plan) == 0 || g.producesManaReplacementsExistLocked() {
+		return nil, false
+	}
+	costed := netPositiveCosted(gatherSources(g, p.ID, excluded, wish.withoutRestricted(), true))
+	ordinary := gatherWishedSources(g, p.ID, excluded, wish)
+	all := append(append([]tapSource(nil), ordinary...), costed...)
+	if dearCount(plan, all) == 0 {
+		return nil, false
+	}
+	j := &heldJudge{g: g, controller: p.ID, held: heldCardsFor(g, p.ID, wish.paidCard()), lands: landDropColors(g, p.ID), base: excluded}
+	firstScore, first := j.judge(plan, all)
+	if cplan, ok := g.autoTapCostedKeepingLocked(p, cost, xValue, excluded, wish, cheapSource); ok {
+		sc, th := j.judge(cplan, all)
+		if th.dear < first.dear && th.pain <= first.pain && th.energy <= first.energy &&
+			th.frozen <= first.frozen && th.wanted >= first.wanted && th.reads >= first.reads &&
+			th.rider <= first.rider && sc.payable >= firstScore.payable {
+			return cplan, true
+		}
+	}
+	return g.lessDearCostedLocked(p, plan, cost, xValue, excluded, wish)
 }

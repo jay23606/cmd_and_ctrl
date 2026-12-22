@@ -501,6 +501,66 @@ Both comparators rank lower `Keep` first. In the coloured pass the key sits belo
 
 **Back-outs** are in `autotap_tapacts1_trigger_test.go`. Dropping the same-size tries fails `TestAutoTapPaysOneManaWithALandTheTriggerDoesNotDouble`; dropping the all-but-one tries fails `TestAutoTapLeavesDoubledLandsForAHeldCardWhenAManaCreaturePaysExactly`. `TestAutoTapKeepsAManaCreatureUntappedWhenNothingHeldIsAtStake` and `TestAutoTapPaysTwoWithOneDoubledLand` are the guards.
 
+---
+
+### Amendment 2026-12-22: a Signet chain before a Treasure in the costed fallback ([#7143](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7143))
+
+**Why.** tapacts1's audit (152 games, seeds 135000 + 100 × table + game) found two Ur-Dragon boards with every land tapped. There no ordinary plan pays, and the costed fallback (#2455) takes its shortest Signet chain. Teval, Arbiter of Virtue {1}{B}{G}{U} (seed 135309) was paid with Arcane, Boros and Simic Signets and a Treasure, where Boros Signet's spare mana also funds the untapped Dimir Signet and the four Signets pay exactly. Beledros Witherbloom {4}{B}{G} (seed 135308) cracked two Treasures where Simic Signet pays in one's place. #6779's retry (every dear candidate left out) and #7030's (one at a time) ran only after an ordinary plan. `betterCostedLocked` cannot take the longer chain either, because a Signet tapped counts as a `Keep` source and a Treasure does not.
+
+**What changes.** `lessDearFallbackLocked` runs both retries on the fallback's plan when it spends a dear candidate. It first asks the costed planner with every dear candidate left out (`cheapSource`), then, when that finds nothing and the plan spends two, uses `lessDearCostedLocked`'s one-at-a-time tries. A plan with no dear candidate is taken only when it spends nothing else dear the first did not (`heldThrift`, taps aside, the trade #6779 already makes) and leaves as many held cards payable. Then `betterCostedLocked` runs on the result as before.
+
+**Never weaker or stronger.** Ordering only, under #6779's bounds: the same cost from the same candidates, a caller's locks and exclusions stay excluded, the affordability probe skips it, and a changed plan is carried out on a clone first (`planFundsLocked`). A payment that needs a Treasure still cracks one. Life still comes before a sacrifice: on a Treasure Cruise board the re-run found (table 1, round 22), the Treasure is now kept and City of Brass's point of life is still paid. Manual tapping is untouched.
+
+**Back-outs** are in `autotap_tap11_chain_test.go`. Dropping the retry fails `TestAutoTapChainsASignetBeforeCrackingATreasure` and `TestAutoTapChainsASignetBeforeCrackingASecondTreasure`. `TestAutoTapStillCracksATreasureNoSignetChainSpares` is the guard.
+
+---
+
+### Amendment 2026-12-22: the held cards' judge gives every plan the same budget ([#7144](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7144))
+
+**Why.** tapacts1's audit found Farewell {4}{W}{W} (seed 135101, the Y'shtola deck) paid with six lands, leaving City of Brass and Dimir Signet: they make {U}{B} between them. With the Signet funded in a land's place, two lands of any colour stay, and with the land drop they pay Counterspell, Cyclonic Rift and three more of the twelve held cards. `unstrandCostedLocked` reached that plan (#6953) and judged it to leave no held card payable. `heldJudge.payable` caps its planner runs at `heldSearchCap` × 8, and the count was kept for the judge's whole life, not reset for each plan. With twelve held cards and eight lands in hand, the first plan judged used up the cap, and every alternative after it read 0 payable, so none could score better than the plan it was weighed against.
+
+**What changes.** `judge` starts the count afresh for each plan, so every plan weighed gets the same cap. A board that never reached the cap is judged exactly as before. Only a board of many held cards and many lands in hand gets more planner runs: at most the cap for each plan judged.
+
+**Never weaker or stronger.** Ordering only. No comparison changes: the judge now reads the plans that came after the first fairly. The same cost is paid from the same candidates, nothing dearer by `heldThrift`, a caller's locks and exclusions stay excluded, and a changed plan is carried out on a clone first (`planFundsLocked`). Manual tapping is untouched.
+
+**Back-outs** are in `autotap_tap11_held_budget_test.go`. Keeping the count across plans fails `TestHeldJudgeBudgetIsPerPlan` and `TestAutoTapTapsASignetInALandsPlaceForHeldCards`. `TestAutoTapLeavesTheSignetWhenNothingHeldIsAtStake` is the guard.
+
+---
+
+### Amendment 2026-12-22: a second dear source left out by a later round; every planned twin left out at once ([#7160](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7160), [#7161](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7161))
+
+**Why.** tapaudit9 (209 games on develop after roll-up 24) found 5 worse payments in 7,180 audited casts. Utter End {2}{W}{B} (seed 39108) was paid with Hallowed Fountain into Orzhov Signet, Mana Confluence and a Treasure, where the Treasure funding Dimir Signet pays and Mana Confluence stays: the first plain plan spends three dear sources, and #7030's retry (`lessDearCostedLocked`) left out one of them at a time, so every plan it found still spent two. Convert to Slime {3}{B}{G} (seed 39406) tapped three Forests and both Swamps beside Golgari Rot Farm, which cannot pay Mask of Griselbrand's {1}{B}{B} in hand; the Rot Farm and the Forests pay and leave both Swamps. The held cards' climb left a planned Swamp out alone, or with its unplanned twins (#7091), and with the other Swamp still in, the planner took the Rot Farm beside it and floated a mana, which scores no better.
+
+**What changes.** `lessDearCostedLocked` repeats: a round that finds a plan spending strictly fewer dear candidates (by the same comparison as before) moves to it and keeps the permanent it left out excluded, and the next round leaves out one more of the new plan's dear permanents, while that plan still spends two or more. `climbHeldLocked` gains a third try per planned permanent when the plan taps others of its name: all of them at once, with any unplanned twins (`plannedTwinsLocked`).
+
+**Never weaker or stronger.** Ordering only, under the bounds above: the same cost from the same candidates, nothing dearer by `heldThrift`, a permanent the cast sacrifices is never left out, a caller's locks and exclusions stay excluded, and a changed plan is carried out on a clone first (`planFundsLocked`). Between a point of life and a Treasure the planner's tier order still decides (`tapSource.lastResort`), so on the Utter End board the life is paid and both Treasures stay. Manual tapping is untouched.
+
+**Back-outs.** Dropping the later rounds fails `TestAutoTapSparesTwoDearSourcesWithTwoSignets` (`autotap_tapaudit9_test.go`); dropping the all-twins try fails `TestAutoTapLeavesBothSwampsBesideABounceLandForAHeldCard` (`autotap_tapaudit9_twins_test.go`). `TestAutoTapStillSpendsTwoDearSourcesWithOneSignet` and `TestAutoTapBounceLandBesideTwoPlannedBasicsNothingHeld` are the guards.
+
+---
+
+### Amendment 2026-12-22: a plain plan before a filter the Keep retry does not need ([#7189](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7189))
+
+**Why.** tapaudit10 audited Standard 1v1 games with two- and three-colour decks (480 games, seed 41000 + 100 × table + game) and found one worse payment in 4,022 audited casts. SP//dr, Piloted by Peni {3}{W}{U} (seed 42322, turn 7) first planned Fabrication Foundry's artifact-only {W}, a `Keep` source. #6834's retry then took the costed planner's plan over the plain candidates, and that planner books at least one costed ability in every plan: it paid two Islands, a Plains, Abandoned Campground and both Surveillance Rooms, one Room filtering the Campground's mana, where the Islands, the Plains and both Rooms' {C} pay and the Campground stays untapped.
+
+**What changes.** When #6834's costed plan funds the cost, `plainKeepingLocked` solves the shortfall once more from the same plain candidates (`plainSource`) with the ordinary planner. Its plan is kept in the costed plan's place when it taps no more permanents (`plannedPermanents`). When #6834 finds no costed plan, nothing changes.
+
+**Never weaker or stronger.** Ordering only, under #6834's bounds: the same cost from a subset of the same candidates, nothing dear and no `Keep` source, a caller's locks and exclusions stay excluded, the affordability probe skips it, and the plan is carried out on a clone first (`planFundsLocked`). Manual tapping is untouched.
+
+**Back-outs** are in `autotap_tapaudit10_test.go`. Dropping the plain retry fails `TestAutoTapFilterLandsNotFundedWhenPlainLandsPay`. `TestAutoTapFilterLandsWithNoKeepSourcePayAsBefore` is the guard.
+
+---
+
+### Amendment 2026-12-22: the #6779 costed plan weighed for the held cards; every one-mana source left out beside an untapped bigger one ([#7163](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7163), [#7162](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7162))
+
+**Why.** tapaudit9 left two worse payments that tapaudit9-1 does not reach. Dig Through Time, {3}{U}{U} after delve (seed 39318), was paid with an Island, Izzet Signet funded by a Mountain, Reliquary Tower and Talisman of Creativity tapped for {C}, where a second Mountain pays the same and leaves the Talisman, which pays either held Lightning Bolt or Swan Song. The first plain plan spent the Talisman's painful {U}, so #6779's retry asked the costed planner with every dear candidate left out and returned its plan unweighed: the Talisman's {C} is not dear, and the costed planner met it before the third Mountain. Hedron Archive {4} beside Forsaken Monument (seed 39308) took Urza's Mine, a Mountain and the Forest, where the Mine and a Talisman, each {C}{C}, pay exactly and leave the Forest for held Vile Redeemer {2}{G}. The first plan was the Mine, the Mountain and a Talisman, five mana; the held cards' climb left the Talisman out and the planner took the Forest, and leaving either basic out had it take the other.
+
+**What changes.** #6779's costed plan gets `betterCostedLocked`, the check the costed fallback's plan already gets (#6988), before it is returned. `fullerPlanLocked` gains one try: when the plan taps a one-mana source while a plain candidate that makes more stays untapped, every candidate that makes one mana (nothing dear, nothing the cast sacrifices) is left out at once. A plan that taps fewer permanents is taken only when it scores better and spends nothing dearer, as for the other tries.
+
+**Never weaker or stronger.** Ordering only, under the bounds of the checks extended: the same cost from the same candidates, nothing dearer by `heldThrift`, a caller's locks and exclusions stay excluded, the affordability probe skips both, and a changed plan is carried out on a clone first (`planFundsLocked`). Manual tapping is untouched.
+
+**Back-outs** are in `autotap_tap12_test.go`. Dropping the check on #6779's plan fails `TestAutoTapLeavesATalismanForAHeldCardWhereAMountainPays`; dropping the one-mana try fails `TestAutoTapPaysWithTwoDoubledColorlessSourcesBesideForsakenMonument`. `TestAutoTapTalismanBesideMountainsNothingHeld` and `TestAutoTapPaysFourWithoutForsakenMonument` are the guards.
+
 ## Worked: the evidence windows under the plan
 
 Prices are today's (re-ranked on `a5f7d2639`). Mana counts use the model in §2.
