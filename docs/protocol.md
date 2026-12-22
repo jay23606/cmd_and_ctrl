@@ -4661,6 +4661,7 @@ Every field is omitted when zero.
 | `team_pump` | on an activated row of the controller's own, on the card (a spell's effect or a permanent's enters effect, [#6594](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6594)), on a spell's mode ([#6610](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6610)), or on a triggered row with `fires` `self_attacks` ([#6608](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6608)): what it gives each creature its controller controls until end of turn, with no target, in `pump`'s fields ([#4320](https://github.com/krakenhavoc/cmd_and_ctrl/issues/4320)). A benefit with printed amounts, on a row whose whole effect it is; `pump` is what a row gives its own source | Purphoros, God of the Forge's {2}{R} row `{"power": 1}`; Overrun `{"power": 3, "toughness": 3, "keywords": ["trample"]}`; Akroma's Will's first mode `{"keywords": ["flying", "vigilance", "double strike"]}` |
 | `team_pump_min_power` | `team_pump` reaches only the creatures with at least this power as it resolves ([#6608](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6608)) | Goreclaw, Terror of Qal Sisma's attack trigger: `team_pump` `{"power": 1, "toughness": 1, "keywords": ["trample"]}`, `team_pump_min_power` 4, `fires` `self_attacks` |
 | `team_pump_subtype` | `team_pump` reaches only the creatures with this creature subtype ([#6723](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6723)) | Edgar Markov's attack trigger: `team_pump` `{"power": 1, "toughness": 1}`, `team_pump_subtype` `Vampire`, `fires` `self_attacks` |
+| `team_pump_except_subtype` | `team_pump` reaches only the creatures WITHOUT this creature subtype; never beside `team_pump_subtype` ([#7155](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7155)) | Return of the Wildspeaker's second mode: `team_pump` `{"power": 3, "toughness": 3}`, `team_pump_except_subtype` `Human` |
 | `team_pump_per_creature` | `team_pump`'s power and toughness are per creature its controller controls as it resolves ([#6594](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6594)) | Craterhoof Behemoth: `team_pump` `{"power": 1, "toughness": 1, "keywords": ["trample"]}` with this |
 | `lose_life_each_opponent_x` | on a spell: each opponent loses X life, X the cast's announced X ([#6594](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6594)) | Exsanguinate |
 | `gain_life_x` | on a spell: its controller gains X life, X the cast's announced X ([#7087](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7087)). On the card only | Sphinx's Revelation, Overrule |
@@ -4797,6 +4798,13 @@ controller for each land, as printed amounts:
   creature its controller controls with that creature subtype, or on
   each one when `team_subtype` is absent (Avenger of Zendikar 1 on each
   `Plant`, [#6658](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6658)).
+- `doubles_counters`: it doubles the +1/+1 counters on its source
+  (Mossborn Hydra, [#7135](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7135)).
+- `cost`: generic mana its controller may pay for each payout; the payout
+  is had only if it is paid (Seer's Sundial 2, #7135).
+- `land_subtype`: only a land with this subtype triggers the row
+  (Titania, Nature's Force `Forest`, #7135). Never on
+  `creature_enter_payoff` or `life_gain_payoff`.
 
 A payoff conditioned on the lands (Field of the Dead) declares none. It
 rides on `ability_rows[i].purpose` like `discard_payoff`.

@@ -1746,6 +1746,23 @@ Exsanguinate declares `lose_life_each_opponent_x`: its cast is worth X
 at `DamageToOpponent` for each opponent and `LethalBonus` for each
 opponent X kills. The arena's `heuristic-nofinishers` is today's
 heuristic with the switch off.
+A spell's announced mode that pumps the team is priced as the row is
+(#7155, `PriceModeTeamPumps`, `mode_team_pump.go`): Return of the
+Wildspeaker's second mode declares `team_pump` +3/+3 with
+`team_pump_except_subtype` `Human`, and a cast of that mode alone is
+worth, in place of the mana-value proxy, the attack it adds to each
+non-Human that can still swing, each block it changes, the kill,
+`CombatGrant` in combat and `HoldTeamPumps`' wait for the blocks. With
+nothing it reaches able to attack or block this turn it is worth nothing
+and the card stays in hand: it had been cast with no creature, and in an
+opponent's main phase over one tapped Wurmcoil Engine. A cast that names
+another priced mode beside it keeps its old price. The kill search leaves
+out a pump limited by subtype rather than give it to every attacker.
+Goblin Surprise's first mode declares `team_pump` +2/+0 (#7188): in 120
+Standard 1v1 games every one of its 66 casts had been that mode in the
+bot's own first main phase with nothing attacking, nine with no creature
+at all, while the two-Goblins mode stayed at its token price.
+`heuristic-modepumpflat` is today's heuristic with the switch off.
 `TestTeamPumpRowsDeclareTheirPump` holds 21 catalog rows to their words;
 Sauron, the Lidless Eye's drain besides, loyalty abilities and
 `survive`/`protect` rows declare none. The arena's `heuristic-noteampumps`
@@ -3274,6 +3291,24 @@ A rock is a noncreature, nonland permanent with a repeatable mana
 ability: a land and a mana creature are never spare, nor a commander.
 `heuristic-nosparemana` turns it off in the arena; `BaselineConfig`
 leaves it off ([bot-testing.md](bot-testing.md#spare-mana-rocks-for-mind-stones-draw-5085-s75)).
+
+With `SacrificedRockUntaps` on (#7149, `sacrificed_rock.go`; on by
+default), a rock that is not spare costs its *untapped* value even when
+it has been tapped for mana this turn: being tapped is a discount for
+this turn only, and a sacrificed rock is gone for every turn after.
+Before, a tapped Commander's Sphere cost 0.55, so its draw netted +0.65
+and the bot gave up its only green source on turn 4, and its seventh
+mana with a seven-drop in hand. A rock that will not untap keeps its
+tapped value. `heuristic-tappedrocksac` turns it off in the arena;
+`BaselineConfig` leaves it off.
+
+**Player picks by who gains** (`Config.PricePlayerPickGains`,
+`player_picks.go`, #7148). Oblivion Sower's "target opponent" goes to the
+seat with the most land cards already in exile, which the bot takes too.
+A "target player mills N cards" pick goes to the bot itself when its own
+permanents or commander read its graveyard and its library keeps 30
+cards past the mill. `heuristic-playerpickharm` turns it off in the
+arena; `BaselineConfig` leaves it off.
 
 The Altars' mana abilities sacrifice a creature, so the bot does not
 activate them for floating mana. The auto-tapper uses them when a cast
@@ -5235,6 +5270,19 @@ plays the land drop priced highest first, when it clears the pass
 threshold; the hold is decided again with the land's mana.
 `BaselineConfig()` turns it off; `heuristic-holdland` seats today's
 heuristic without it.
+
+**Landfall rows that pay by a count, a cost or a land type** (#7135,
+`LandfallPayoffKinds`, `landfall_kinds.go`). lands7's audit found the land
+played before Mossborn Hydra, Seer's Sundial and Titania, Nature's Force,
+whose rows declared no payoff. Each now declares one with a field no
+printed amount can stand in for: `doubles_counters` (the Hydra's land pays
+as many +1/+1 counters as it has, one before it is cast), `cost` (the
+Sundial's optional {2}, taken off its draw's price at half a token a mana)
+and `land_subtype` (Titania's Forest; where the land isn't known, priced
+at the share of the bot's lands that are Forests). Before the land drop
+the payoff goes first only when that land has the subtype and the mana
+left after the cast pays the cost. `BaselineConfig()` turns it off;
+`heuristic-landfallplain` reads those three rows as no landfall row.
 
 **A landfall payoff is cast before the land drop** (#6765,
 `LandfallPayoffFirst`, `landfall_first.go`). The land drop is priced far
@@ -7925,6 +7973,36 @@ did not before: the Elemental joins two Elephants on a 5/5 Crawler with
 four blue mana open. Tapped out or empty-handed, no blocker is added.
 `heuristic-blockexactkills` seats today's heuristic without it.
 `BaselineConfig()` turns both off.
+
+### A block spends the cheaper creature (#7140, blocks2, S75)
+
+Blocks are declared one at a time, each the best single move, so the
+declaration as a whole could lose more than it needed to.
+
+`Config.BlockSpendsCheapest` (on, `block_spend.go`) changes two things:
+
+- **Which blockers die.** `losses` lets an attacker kill the most of its
+  blockers' combat value its damage can, but a block is charged by card
+  value (`blockerLoss`), which puts a commander first. Trostani (2/5, the
+  commander) is worth less in combat than a 3/3 deathtouch Wurm token, so
+  Trostani and the Wurm on The Lord of Pain (5/5 menace) read as losing
+  the Wurm and beat the Wurm with a Soldier token. An attacker kills what
+  costs the defender most: with the switch on, the knapsack picks by
+  `blockerLoss`, so the Wurm and the Soldier take the Lord.
+- **Who chumps.** A chump (its blockers die and the attacker lives) that
+  another free creature could make is charged the damage its creatures
+  would stop elsewhere and live through. That is the other unblocked
+  attackers' power that a matching of the free creatures' surviving
+  single blocks covers with them and leaves through without them, priced
+  as the block's own saved damage, after it. At 17, Kessig Flamebreather
+  (1/3) chumped Adeline, two 1/3s held two of three Human tokens and
+  Veyran (2/2, the commander) traded with the third. Now Kessig's chump
+  costs a Human's 2, Veyran's costs nothing (it lives through no block),
+  and Veyran chumps Adeline while the three 1/3s hold the Humans. A lone
+  blocker of a lethal attacker is not charged.
+
+`BaselineConfig()` turns it off; `heuristic-blockspendsany` seats
+today's heuristic without it.
 
 ### Combat priced by what combat does (#2675, #2690, #2676)
 

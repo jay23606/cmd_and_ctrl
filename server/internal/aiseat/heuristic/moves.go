@@ -438,6 +438,13 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			if cv, ok := p.clampDrawValue(st, src, cp); ok {
 				return cv, "equip kills its host for the draws"
 			}
+			// #7146: not onto a creature it does not kill while a killing
+			// equip clears the bar (clamp_draws.go).
+			if cv, ok := p.clampSurvivorValue(st, src, cp, p.cfg.PassThreshold); ok {
+				if cv < v {
+					return cv, "equip onto a host it does not kill while another draws"
+				}
+			}
 		}
 		if !across && src != nil && st.idleEquip(p.cfg, src, cp) {
 			return idleEquipMove, "equip or reconfigure for no proven gain"
@@ -1164,7 +1171,14 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		if p.searchDecks(st, ps) {
 			return suicideValue, "cast declined: its search and landfall empty the library"
 		}
-		v += p.resolvedValueFor(st, card, cp.XValue, ps, false, len(targets) > 0)
+		// #7155: an announced mode that pumps the team is worth what the
+		// pump does now, in place of the proxy (mode_team_pump.go).
+		if mv, ok := p.modeTeamPumpCastValue(st, card, cp); ok {
+			v += mv
+			reason = "cast team pump"
+		} else {
+			v += p.resolvedValueFor(st, card, cp.XValue, ps, false, len(targets) > 0)
+		}
 		// #6594: a team pump on the card is worth the attack it makes
 		// this turn, and the kill (finisher.go).
 		finisherV, finisherWhy := p.finisherCastValue(st, card)
@@ -1230,7 +1244,7 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		switch {
 		case card.Unimplemented:
 			reason = "cast (unimplemented)"
-		case reason == "cast mana source":
+		case reason == "cast mana source", reason == "cast team pump":
 		case isCreature(card) || isPermanentSpell(card):
 			reason = "cast permanent"
 		case p.cfg.PriceSweeps && len(ps.sweeps) > 0:

@@ -10472,3 +10472,213 @@ of the 18 seat-games where it was offered, the same as develop. The head
 to head is a mirror, so the switch is kept for the wrong decision it
 removes, with no regression in games or the suite. #7155 is the cause
 upstream of this window: the pump mode is priced at the generic floor.
+
+## Blocks, judged blind (blocks2): the cheaper creature spent (#7140, S75)
+
+**Windows.** Two of #7140's three windows from blocks1's blind audit:
+t05w03 (seed 141503, round 8, seat 0), Kessig Flamebreather chumping
+Adeline so Veyran later trades with a Human, and t09w03 (seed 141907,
+round 15, seat 0), Trostani as a deathtouch Wurm's partner on The Lord
+of Pain. As for #7142, the frozen views could not be re-captured, so
+each is a hand-built `judged` / `block` position cut down to the
+review's facts: `blocks2-spend-adeline-s0` and
+`blocks2-spend-menace-pair-s0`. Both fail on `feat/bot-r11-blocks2-1`
+and pass with the change, and `TestBlocks7140Positions` holds them to
+the switch. The suite goes from 1022 to 1024 of 1151, with no other
+position changed; the pin passes 479. The third window, t04w12 (Siren
+Stormtamer and Yuriko on Professional Face-Breaker at 6), is not
+reproduced on a cut-down board: there the bot's first block is a double
+block on Scrawling Crawler instead, so it needs the real view.
+
+`judged-8b0e9057-535-s1` (#6701) now also passes with
+`BlockKillSaves` off, since the double block on Teysa is charged the
+Master of Etherium her damage would kill. `TestBlockKillTheAttackerCanSaveIsNoKill`
+turns `BlockSpendsCheapest` off too, so it still isolates its own switch.
+
+**The change.** `Config.BlockSpendsCheapest` (`block_spend.go`); the
+rules are in
+[bot.md](bot.md#a-block-spends-the-cheaper-creature-7140-blocks2-s75).
+`block_spend_test.go` fails with the switch off.
+
+**Games.** As for #7142 above. The head-to-head tables are curated and
+wide decks that chump and gang often: selesnya-tokens, mardu-vampires,
+izzet-spellslinger, golgari-reanimator; and otc-most-wanted,
+dimir-ninjas, jund-landfall, orzhov-aristocrats.
+
+| run | tables | seeds | games | result | deals won both seatings |
+|---|---|---|---:|---|---|
+| head to head against `heuristic-blockspendsany` | the two above | 161000–161015 | 64 | 32 / 32, 50.0% (38.1–61.9), Elo +0 | 1 / 1, 30 split |
+| `boteval strength --seeds 8` against the pin, with the change | curated | 160200–160207 | 48 | 29 / 19, 60.4% (46.3–73.0), Elo +73 | 7 / 2, 15 split |
+| the same, `feat/bot-r11-blocks2-1` | curated | 160200–160207 | 48 | 28 / 20, 58.3% (44.3–71.2), Elo +58 | 7 / 3, 14 split |
+
+Against the pin, 47 of 48 games have the same winner on both builds,
+and the flip (seed 160201) went to the change. The games cannot tell it
+from noise. It is kept because it removes two clearly wrong declarations,
+with no regression in the games or the suite.
+## A spell mode's team pump (#7155, rows3)
+
+`Config.PriceModeTeamPumps` (`mode_team_pump.go`, `heuristic-modepumpflat`
+without it). Return of the Wildspeaker's second mode now declares
+`team_pump` +3/+3 with `team_pump_except_subtype` `Human`, and a cast of
+that mode alone is priced as an activated team pump is, in place of the
+mana-value proxy (1.80). The position is `judged-f4529dcd-1597-s2`: the
+issue's game `4797f0f7`, seat 2, seq 1597, replayed on develop `5a79ba555`
+(game ids are random per run): its own main phase, Kodama's Reach on the
+stack, no creature, and the bot cast the pump. Develop and the pin miss
+it. The frozen view carries the new declaration on the card's pump mode,
+added as the server now sends it.
+
+Measured 2026-12-22 UTC on develop `5a79ba555` plus the change, curated
+table A (mono-red-aggro, simic-ramp, esper-control,
+mono-black-aristocrats) unless noted, decks from the `work/s82-cards` dump
+with its 35 `reversible_card` printings flattened, lockstep, rotation,
+turn budget 60, `--block-grace 0`, Wilson 95% intervals, no stalls:
+
+| run | seeds | games | result | deal pairs won both ways |
+|---|---|---:|---|---|
+| head to head against `heuristic-modepumpflat`, both seatings | 151000–151047 | 96 | 49 / 47, 51.0% (41.2–60.8), Elo +7 | 4 / 3, 41 split |
+| `boteval strength --seeds 8` against the pin, curated tables | 152000–152007 | 48 | 34 / 14, 70.8% (56.8–81.8), Elo +154 | 13 / 3, 8 mirror |
+| the same, develop's binary | 152000–152007 | 48 | 34 / 14: every game the same winner, five a turn or more apart | 13 / 3, 8 mirror |
+| strength suite | | 1,234 positions | 1081 (develop 1080 of the other 1,233); the new position passes, no new miss; pin 489 | |
+
+All-heuristic self-play on table A, seeds 150000–150023 (24 games,
+decision logs): develop cast the pump mode in 4 windows, the four of the
+issue's table (no creature; an opponent's main over a tapped Wurmcoil;
+a lone Hydroid Krasis; 16 creatures before a wide attack). With the
+change the first three pass (two hold Pull from Tomorrow for the end
+step, X=9 and X=5), and the pump was cast twice, both on a 16-creature
+board: once after blocks (+43.29) and once before combat for the kill
+(+23.80). The head to head is noise, as a card in one deck of four
+makes it; the switch is kept for the wrong casts it removes, with no
+regression in games or the suite.
+
+### Goblin Surprise's pump mode (#7188, duel1)
+
+Goblin Surprise's first mode ("Creatures you control get +2/+0 until end
+of turn") declares `team_pump` +2/+0, so `PriceModeTeamPumps` prices it
+as above; the tokens mode is unchanged. Tests:
+`TestGoblinSurprisePumpModeDeclaresItsTeamPump` (the catalog) and
+`TestGoblinSurpriseMakesGoblinsOnAnEmptyBoard` (the pump with no creature
+is not cast; with the switch off the proxy casts it). The card is in the
+`standard-goblin-rush` deck only, so the games are Standard 1v1 through
+`botarena.Play` with `Lists` and `StartingLife: 20`, the curated Standard
+decks from the `work/s82-cards` dump, lockstep, `BlockGrace` off, turn
+budget 40, both seatings, on `feat/bot-r11-rows3-1` plus the change,
+2026-12-22 UTC, no stalls:
+
+| run | seeds | games | today's seat wins | deal pairs won both ways (today's / `heuristic-modepumpflat`) |
+|---|---|---:|---|---|
+| Goblin Rush mirror | 202000–202039 | 80 | 42 / 80, 52.5% (41.7–63.1) | 4 / 2, 34 split |
+| today's Goblin Rush against the flat Overgrowth | 202000–202039 | 80 | 21 / 80, 26.2% (17.9–36.8) | |
+| today's Overgrowth against the flat Goblin Rush | 202000–202039 | 80 | 62 / 80, 77.5% (67.2–85.3) | |
+| the three together | | 240 | 125 / 240, 52.1% (45.8–58.3), Elo +14 | |
+| `boteval strength --seeds 8` against the pin, curated tables | 1000–1007 | 48 | 30 / 48, 62.5% (48.4–74.8), Elo +89: every game the winner develop `a27a19a08` had, four a turn or more apart (rows3-1's) | 8 / 2, 14 split |
+| strength suite | | 1,234 positions | 1086 (develop 1085 of the other 1,233), the pin 489, no new miss | |
+
+Before, all 66 casts in 120 self-play games were the pump in the bot's
+own first main phase with nothing attacking, nine with no creature. With
+the change, 40 decision-logged mirror games (seeds 200100–200119) cast it
+54 times: the two Goblins at an opponent's end step 40 times (8 of them
+with no creature of the bot's), the pump after blocks 10 times, and the
+pump before combat 4 times, each a lethal line. The games are noise, as
+one card in one deck makes them; the declaration is kept for the wrong
+casts it removes, with no regression against the pin or in the suite.
+
+### A tapped rock's sacrifice, and the clamp's host (#7149, #7146)
+
+`Config.SacrificedRockUntaps` (`sacrificed_rock.go`,
+`heuristic-tappedrocksac` without it). A mana rock that its own row
+sacrifices was charged its board value, and a tapped permanent's board
+value is discounted for being tapped. That discount is for this turn
+only. A tapped Commander's Sphere cost 0.55, so "Sacrifice this
+artifact: Draw a card" netted +0.65 over the bar. Now a tapped rock that
+untaps as usual costs its untapped value (1.00), and the draw nets +0.20,
+under it. A spare rock (`spare_mana.go`) still costs
+`SpareManaSourceCost`, so a Sphere the hand no longer needs is cashed in.
+`judged-0cd3667a-561-s0` (the only green source on turn 4) and
+`judged-c996218c-1466-s2` (the seventh mana for Broodmate Tyrant) now
+pass.
+
+`Config.ClampKillsFirst` (`clamp_draws.go`, `heuristic-clampanyhost`
+without it). An equip of a clamp onto a creature it does not kill kept
+the flat activation price (+0.90), over the equip onto a 1/1 elf that
+draws two (+0.45). While an equip of the same clamp onto another of the
+bot's creatures kills it for a price over the bar, the surviving host's
+equip is now priced 0.05 under that. In `judged-d4e01848-821-s1` the
+clamp no longer goes on Turntimber Sower, but the window still misses:
+Thrill of Possibility (+0.60) now outranks the elf's equip, which pays
+the elf's whole board value (1.95) for two cards (2.40).
+
+| measurement | games | result |
+|---|---:|---|
+| head to head against `heuristic-tappedrocksac`: the six precon tables (every deck holds Commander's Sphere), both seatings of each deal, seeds 153000–153007 | 96 | 46 / 96, 47.9% (38.2–57.8), Elo −14; pairs 0 / 2 / 46 split |
+| head to head against `heuristic-clampanyhost`: the six precon tables, seeds 155000–155003 | 48 | 24 / 48, 50.0% (36.4–63.6), Elo +0; every pair split |
+| `boteval strength --tables precon` against the pin, with both changes and #7148's (`feat/bot-r11-picks2-2`), seeds 156000–156003 | 48 | 33 / 15, 68.8% (54.7–80.1), Elo +137; pairs 11 / 2 / 11 split |
+| the same deals without them (`feat/bot-r11-judged19-1` on develop `5a79ba555`) | 48 | 32 / 16, 66.7% (52.5–78.3), Elo +120; 47 of 48 games the same winner, one flipped to today's |
+| strength suite | 1,301 positions | 1,123 → 1,125 (judged 758 → 760), the pin 498, no new miss |
+
+Neither switch can be told from noise in games: Sphere's draw and a
+clamp's host are small edges. Both are kept because they remove a
+clearly wrong decision with no regression in games or the suite.
+
+### Player picks by who gains (#7148)
+
+`Config.PricePlayerPickGains` (`player_picks.go`,
+`heuristic-playerpickharm` without it). A "target player" or "target
+opponent" pick was priced as harm to the opponent the bot fears most,
+whoever gains from the choice.
+
+- Oblivion Sower takes every land card the target owns in exile. The pick
+  is now worth 1.00 plus a land (`ManaSource`) for each one already
+  there, with the usual price only as a tie-break.
+  `judged-a56e3e03-1049-s2` (two lands in exile at heuristic0) passes.
+- "Target player mills N cards" (Hedron Crab) goes to the bot itself
+  when a row on its own permanents or commander reads "from / in your
+  graveyard" (Lazav, Mirko, Unshakable Tail) and its library keeps 30
+  cards past the mill, priced `SelfMillWeight` × `Hand` a card. Milling
+  an opponent is then worth 0.05 a card. `judged-e2348c1f-1374-s3` and
+  judged18's `judged-cdd808dc-685-s2` pass.
+
+Left on #7148: Ms. Bumbleflower's gifted draw
+(`judged-e0205111-1501-s0`) needs Tataru Taru's off-turn Treasure and
+the attacker's threat read together.
+
+| measurement | games | result |
+|---|---:|---|
+| head to head against `heuristic-playerpickharm`: precon M3C and precon MKC (Oblivion Sower in two decks, Hedron Crab in one), seeds 154000–154011 | 48 | 23 / 48, 47.9% (34.5–61.7), Elo −14; pairs 0 / 1 / 23 split |
+| `boteval strength --tables precon` against the pin | 48 | see #7149's table above (both branches together) |
+| strength suite | 1,301 positions | 1,125 → 1,128 (judged 760 → 763), no new miss |
+
+## Landfall rows that pay by a count, a cost or a land type (#7135, S75)
+
+lands7's audit (#6765) judged the land played before Mossborn Hydra, Seer's
+Sundial and Titania, Nature's Force a clear mistake: their rows declared no
+`landfall_payoff`. They now declare `doubles_counters`, `cost` (with `draws`)
+and `land_subtype` (with `tokens`), read by `Config.LandfallPayoffKinds`
+(`landfall_kinds.go`); `heuristic-landfallplain` reads those rows as no
+landfall row. Unit tests, each failing with the switch off:
+`TestMossbornHydraIsCastBeforeTheLand`,
+`TestSeersSundialIsCastBeforeTheLandWhenTheDrawIsPaid`,
+`TestTitaniaIsCastBeforeAForest`; and two that keep the land first,
+`TestSeersSundialWaitsWhenTheDrawCannotBePaid` and `TestTitaniaWaitsForAMountain`.
+
+Measured 2026-12-22 UTC on develop `5a79ba555` plus the change, decks from the
+`work/s82-cards` dump with its 35 `reversible_card` printings flattened,
+lockstep, rotation, turn budget 60, Wilson 95% intervals, no stalls. Tables:
+the wide jund-landfall table (Mossborn Hydra), the m3c precons (Seer's
+Sundial in m3c-tricky-terrain) and the dsc precons (Titania in dsc-jump-scare).
+
+| run | seeds | games | result | deal pairs |
+|---|---|---:|---|---|
+| head to head against `heuristic-landfallplain` | 151000–151015 | 96 | 48 / 48, 50.0% (40.2–59.8), Elo +0 | 0 / 0, 48 split |
+| against the pin | 152000–152007 | 48 | 32 / 16, 66.7% (52.5–78.3), Elo +120 | 9 / 1, 14 split |
+| against the pin, develop `5a79ba555`, same deals | 152000–152007 | 48 | the same: 44 games identical, 4 the same winner on another turn | 9 / 1, 14 split |
+| strength suite | | 1,233 | 1,080 on both; judged 715 / 868, no new miss | |
+
+In 12 four-heuristic games per table (seeds 151000–151011), the switch's rows
+came up beside a land drop 7 times. Titania went before the land twice. Once
+a 9.78 Hydra Omnivore cast came first. The Hydra once, and the Sundial three
+times, stayed behind the land because of `LandfallPayoffFirst`'s
+biggest-other-cast check (Tannuk at five, Desert Warfare at four), not this
+switch. The games can't tell the change apart; it is kept for the decisions
+it fixes.

@@ -37,7 +37,8 @@ import (
 //     no cards, names them two ways, or pays nothing (ADR 0126's
 //     amendment of 2026-10-06);
 //   - a LandfallPayoff anywhere but a triggered row, or one that pays
-//     nothing or a negative amount (#3072);
+//     nothing (a Cost or LandSubtype alone) or a negative amount
+//     (#3072, #7135); a LandSubtype on any other payoff;
 //   - a LifeGainPayoff anywhere but a triggered row, one that pays
 //     nothing or a negative amount, or one that gains life (#4979);
 //   - a Pump or PreventCombatDamageToSelf anywhere but a triggered or
@@ -407,6 +408,12 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.TeamPumpMinPower < 0 {
 		fail("has a negative amount")
 	}
+	if p.TeamPumpExceptSubtype != "" && p.TeamPump == nil {
+		fail("sets TeamPumpExceptSubtype without a TeamPump — it says which creatures the TeamPump leaves out (#7155)")
+	}
+	if p.TeamPumpExceptSubtype != "" && p.TeamPumpSubtype != "" {
+		fail("sets TeamPumpExceptSubtype beside a TeamPumpSubtype — a pump reaches one subtype or every creature but one (#7155)")
+	}
 	checkFires(p, slot, fail)
 	checkDiscardPayoff(p.DiscardPayoff, fail)
 	checkDiscardPayoff(p.OnOpponentDiscard, fail)
@@ -414,6 +421,9 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if c := p.CreatureEnterPayoff; c != nil {
 		l := game.LandfallPayoff(*c)
 		checkLandfallPayoff(&l, fail)
+		if l.LandSubtype != "" {
+			fail("is a creature-enter payoff with a land subtype — LandSubtype is a landfall row's (#7135)")
+		}
 	}
 	checkLifeGainPayoff(p.LifeGainPayoff, fail)
 	checkSweep(p.Sweep, fail)
@@ -713,10 +723,13 @@ func checkLandfallPayoff(l *game.LandfallPayoff, fail func(string)) {
 	if l == nil {
 		return
 	}
-	if l.Draws < 0 || l.LifeGain < 0 || l.Tokens < 0 || l.Mana < 0 || l.Counters < 0 || l.Energy < 0 || l.DamageEachOpponent < 0 || l.Mills < 0 {
+	if l.Draws < 0 || l.LifeGain < 0 || l.Tokens < 0 || l.Mana < 0 || l.Counters < 0 || l.Energy < 0 || l.DamageEachOpponent < 0 || l.Mills < 0 || l.Cost < 0 {
 		fail("has a negative landfall amount")
 	}
-	if *l == (game.LandfallPayoff{}) {
+	// #7135: a cost and a land subtype say when it pays, not what.
+	pays := *l
+	pays.Cost, pays.LandSubtype = 0, ""
+	if pays == (game.LandfallPayoff{}) {
 		fail("is a landfall payoff that pays nothing — leave it nil, or set what each land pays")
 	}
 }
@@ -750,6 +763,9 @@ func checkLifeGainPayoff(g *game.LifeGainPayoff, fail func(string)) {
 	}
 	l := game.LandfallPayoff(*g)
 	checkLandfallPayoff(&l, fail)
+	if l.LandSubtype != "" {
+		fail("is a lifegain payoff with a land subtype — LandSubtype is a landfall row's (#7135)")
+	}
 	if g.LifeGain != 0 {
 		fail("is a lifegain payoff that gains life — it would trigger itself; leave LifeGain out (#4979)")
 	}
