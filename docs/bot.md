@@ -1979,6 +1979,12 @@ more. The enumerator offers one payment per combination of cards, so
 the bot pays with the cheapest. Unexpected Windfall discarding a spare
 land is cast. Discarding the only land in hand early, it is not.
 
+With `DiscardKeepsHeldPick` (on, #7177), a removal card the window holds
+for an opponent's turn (`hold_removal.go`) costs at least its best held
+cast (`held_pick.go`'s `heldPickBest`) when a cost would discard it. A
+held Lightning Strike at a 3/3 is not pitched to Windfall at its flat
+0.60. `heuristic-discardsheld` seats today's heuristic with it off.
+
 A triggered row can declare a `discard_payoff`. Mary Read and Anne
 Bonny makes a Treasure for each Island, Pirate or Vehicle discarded,
 and Marauding Mako takes a +1/+1 counter for any card. With
@@ -2744,6 +2750,27 @@ way. `BaselineConfig()` turns it off; `heuristic-tappedfetch` seats
 today's heuristic without it. The measurement is in
 [bot-testing.md](bot-testing.md#how-a-searched-land-enters-6634-s75).
 
+### A searched shockland pays for its life, and a basic counts next turn (#7184, S75)
+
+Two judged20 searches still chose badly. A fetch took Watery Grave over
+Underground Sea (`judged-6946637d-1115-s3`): the shockland's entry
+(`land_entry` `pay_life`) got neither price above, so the two duals tied
+and the first offered won. And an opponent's Path to Exile offered the
+bot a basic while its lands were tapped (`judged-ab85b87b-617-s0`): the
+Island "made castable" a one-mana blue spell that the bot's Hallowed
+Fountain casts next turn anyway, and earned the unlock bonus over the
+Forest that alone casts Kynaios and Tiro. With `Config.SearchLandFit`
+(on, `search_entry.go`) a `pay_life` land costs the cheaper of 2 life
+(at `LifeCostValue`) and the tapped gap while one more untapped mana
+buys something this turn (`untappedManaBuysSomething`, the entry
+prompt's own test), and 0.02 otherwise, when it would enter tapped for
+free, so it still beats a basic of one of its colours. The unlock bonus
+also counts what the land lets the bot cast at its next main phase,
+every source it controls untapped and the commander at its tax included
+(`nextTurnUnlock`); with both basics unlocking something, the colour
+fit decides. `BaselineConfig()` turns it off; `heuristic-searchlandflat`
+seats today's heuristic without it.
+
 ### Putting a card onto the battlefield, and giving up a permanent (#2680)
 
 A `choose_cards` prompt over the bot's own hand is scored as a discard:
@@ -2903,6 +2930,27 @@ curve won no more than the seats without
 ([bot-testing.md](bot-testing.md#burnished-harts-land-search-by-the-turn-5084-s75)).
 `heuristic-rampcurve` turns it on in the arena; `BaselineConfig` leaves
 it off too.
+
+### An activation that only costs the bot (#7183, S75)
+
+Two judged20 activations bought nothing. Hourglass of the Lost had just
+entered with no time counters, and the bot activated "{T}, remove X time
+counters and exile it" at X = 0 (`judged-9d3d033c-616-s0`): the row
+declares no purpose, so it took the flat `ActivateBase`. And Glass-Cast
+Heart made a 1/1 Vampire while the bot's own Marauding Raptor deals 2
+damage to each other creature entering under its control
+(`judged-9dc5766f-1253-s0`). With `Config.RefuseEmptyActivations` (on,
+`empty_activations.go`) an undeclared row of the bot's own that gives up
+its source (`exile_self` or `sacrifice_self`) and removes a variable
+number of counters of a kind the source holds none of is priced below
+the pass; with counters on the source it keeps `ActivateBase`. Marauding
+Raptor's row now declares `entering_damage` 2 on its `creature_enters`
+row (protocol.md), Glass-Cast Heart's Vampire row its 1/1 lifelink body,
+and a creature token whose declared toughness the bot's own entering
+damage reaches (summed over its permanents) is worth nothing in
+`tokensValue`; its creature-enter payoffs keep their price.
+`BaselineConfig()` turns it off; `heuristic-emptyactivations` seats
+today's heuristic without it.
 
 ### One more loyalty activation (#4191)
 
@@ -3168,6 +3216,26 @@ This is the only part of the plan the policy keeps between decisions.
 Replaying a tax window offline from the decision log answers it as if
 no plan was chosen, unless the plan window before it is replayed first
 on the same policy.
+
+### A ward's life paid to stay alive (#7168, S75)
+
+A ward that asks for life (Valgavoth, Harrower of Souls: "Ward—Pay 2
+life") is a `confirm` whose accept branch costs that life, and
+`costValue` prices life steeply near death, so below about ten life the
+bot let the ward counter its own spell. In survive1's seed 153001
+(round 10) m3c-tricky-terrain, on 9 life, cast Beast Within at an
+attacking Valgavoth (9/9) with Pitiless Plunderer (1/4) beside it,
+declined the 2 life and took 10. Paying left 7 life and 1 to take.
+
+`Config.WardPaysToSurvive` (on, `ward_survive.go`): in an opponent's
+combat, when the ward's source attacks the bot, the bot's own spell or
+ability on the stack targets it and declares `remove`, the combat damage
+coming at the bot kills it with that creature (`combatKills`, from
+`attacker_save.go`) and does not without it after the life is paid, the
+accept branch is worth `shieldLethalSave` over the decline. Before
+blockers every attacker at the bot counts as unblocked, so it pays only
+when it lives even blocking nothing. `BaselineConfig()` turns it off;
+`heuristic-wardfloor` seats today's heuristic without it.
 
 ### The bot's own upkeep cost (#6635, S75)
 
@@ -4029,6 +4097,34 @@ otherwise), any other card by what it resolves into for no mana
 Every answer took choose_cards' flat price before, so the Ursine chose
 nothing 7 of 7 times in round 12's games. `heuristic-noplayfree` turns it
 off; `BaselineConfig` leaves it off.
+
+With `Config.PriceHideawayPicks` (`hideaway_pick.go`, #7147), a hideaway's
+face-down exile (CR 702.75a: Evercoat Ursine, Cemetery Tampering, Fight
+Rigging) is priced as the free play the hidden card becomes: a nonland
+card at what it resolves into (`resolvedValueFor`) plus `SpellPerMana`
+per mana the free play saves, a land at the take floor. The prompt
+declares no destination, so it is matched by `effects.Hideaway`'s
+question ("— exile one of them face down", over the bot's own library;
+Vivien, Champion of the Wilds asks the same and is left out), and an
+aiseat test pins that wording. Before it the pick took the library tutor
+price, which hid a Mountain over Kalonian Hydra in #3615's judged20.
+`heuristic-hideawaysearch` turns it off; `BaselineConfig` leaves it off.
+
+With `Config.PriceExilePuts` (`exile_put.go`, #7190), Winter, Cynical
+Opportunist's delirium is priced by the permanent it puts. Its put prompt
+now declares the battlefield (`game.ChooseOntoBattlefield`), and a pick
+over the bot's own exiled cards with that destination takes the take floor
+plus the card's `cardValue`. A creature card with printed toughness 0 and
+an {X} in its cost (Walking Ballista) is worth only the floor, because put
+rather than cast it enters with X = 0 and dies. The exile pick before it
+("…from your graveyard with four or more card types among them") is priced
+as the best permanent among the named cards less 0.05 for each card exiled,
+so the smallest set that holds that permanent wins. It is matched by its
+question's wording, which an aiseat test pins against the real card. Before
+it the exile was a graveyard take that summed every card, so the bot exiled
+its whole graveyard, and the put took choose_cards' flat price, so it put
+Walking Ballista as a 0/0 over Demolisher Spawn in #3615's judged21.
+`heuristic-exileputflat` turns it off; `BaselineConfig` leaves it off.
 
 With `Config.PricePickedRemoval` (`picked_removal.go`, #6921), a cast whose
 card declares `picked_removal` (Council's Judgment: each player votes for a
@@ -5041,6 +5137,20 @@ step before the bot's turn no longer casts it as leftover mana. Teferi's
 Protection declares `prevent` since #6596: protection from everything
 prevents all damage to its controller.
 
+**A fog that does something else is a shield too** (#7169,
+`Config.ShieldsWithExtras`, on). A spell that also declares
+`combat_grant`, `makes_blocker`, `remove` or a payoff failed
+`defensiveAnswerOnly`, so it kept the flat cast price: at 16 life against
+23 flying damage mkc-blame-game held Take the Bait through combat and died
+(survive1, seed 154501, round 12). An untargeted, non-permanent spell that
+declares `prevent` and `shields_controller` (`Purpose.ShieldsController`)
+now takes the shield price against the combat damage coming at the bot,
+and is held up for it like any shield. Eleven catalog fogs declare it:
+Take the Bait, Illusionist's Gambit, Druid's Deliverance, Arachnogenesis,
+Galadhrim Ambush, Inkshield, Comeuppance, Channel Harm, Judgment of
+Alexander, Peel Out and Jaheira's Respite (`TestFullShieldsDeclareShieldsController`).
+`heuristic-pureshields` seats today's heuristic without it.
+
 `BaselineConfig()` turns both off; `heuristic-noholdup` seats today's
 heuristic without them. The measurement is in
 [bot-testing.md](bot-testing.md#mana-held-up-for-an-instant-6596-s75).
@@ -5380,6 +5490,15 @@ Thrill of Possibility in the same window goes first. Elsewhere it keeps
 its board value. Burnished Hart is a creature and keeps `PriceRampCurve`'s
 rules. `BaselineConfig()` turns it off; `heuristic-keeponeshots` seats
 today's heuristic without it.
+
+**Not at itself (#7182).** Targets are chosen before costs are paid, so
+Seal of Cleansing's "Sacrifice this enchantment: Destroy target artifact
+or enchantment" is offered with the Seal as its pick. Once the cost is
+paid that pick is gone, and the ability does not resolve (CR 608.2b).
+With `Config.VoidSelfTargetSacrifice` (on, `self_target_sacrifice.go`) a
+sacrifice-this activation whose only pick is its own source is priced at
+minus the source, never above a pass. `heuristic-selftargetsac` seats
+today's heuristic with it off.
 
 ### A plus loyalty ability in the end step (#6681, S75)
 
@@ -8572,6 +8691,15 @@ one listed. `BaselineConfig()` turns it off; `heuristic-attackblocked`
 seats today's heuristic with it off. The measurement is in
 [bot-testing.md](bot-testing.md#attacks-at-an-open-seat-6609-s75).
 
+**An owed attacker joins the kill (#7176).** With `Config.OwedJoinsKill`
+(on), that owed attack goes first at a seat where the bot has already
+declared attackers and the whole swing kills it (`killUnderway`). The
+all-in trim leaves such a creature out of a kill that does not need it,
+but it has to attack anyway, so it adds its damage and its attack
+triggers as margin against the blocks. With no kill under way it is
+priced as before. `heuristic-owedelsewhere` seats today's heuristic with
+it off.
+
 **A runaway leader (#6985).** On #3615 round 13's 3-seat tables the bot
 spent its attack on a trailing seat, killing no one, while one opponent
 ran away with the game: the leader won 75 of those 119 windows, against
@@ -8895,6 +9023,22 @@ Goreclaw's attack trigger makes it an 8/8 trampler.
   turns it off.
 
 `BaselineConfig()` turns both off.
+
+**The crack-back reads goad (#7170).** With `Config.CrackBackReadsGoad`
+(on, `goad_crack.go`) the same crack-back reads the two halves of goad
+the view carries. A creature of the bot's marked `must_attack` (goaded,
+or "attacks each combat if able", while the declaration owes it) and
+without vigilance is not a blocker at home: it will be tapped on the
+opponents' turns whatever the bot does with the rest. An opponent's
+creature whose `goaders` include the bot is left out of the swing at the
+bot while its controller has another live player outside its goaders to
+attack (CR 701.15b), since the goad lasts until the bot's next turn, the
+whole crack-back window. A goad by another seat changes nothing, and
+with no other player to attack the creature swings at the bot as
+before. It applies wherever the crack-back is read: the keep-home price,
+the wide swing, the dead-anyway swing, the lookahead and the race's
+`raceAfter`. `heuristic-blindgoad` turns it off; `BaselineConfig()`
+turns it off.
 
 **The focus bonus by the attacker's damage.** `FocusBonus` (1.00) is
 the pressure the rotation puts on one seat. Flat, a 1/1 Goblin's poke at

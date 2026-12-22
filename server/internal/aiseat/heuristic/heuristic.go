@@ -251,6 +251,15 @@ type Config struct {
 	// value. On in DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-noholdup`.
 	PriceShieldSaves bool
+	// ShieldsWithExtras prices a spell that declares `prevent` and
+	// ShieldsController as a shield against the combat damage coming at
+	// the bot, whatever else it declares (shield_save.go, #7169): Take the
+	// Bait's `combat_grant`, Druid's Deliverance's `makes_blocker`, Peel
+	// Out's token. Off, the arena's `heuristic-pureshields`, only a spell
+	// that declares nothing but defensive answers is a shield, and Take
+	// the Bait was held through the attack that killed the bot. On in
+	// DefaultConfig; off in BaselineConfig.
+	ShieldsWithExtras bool
 	// HoldUpMana keeps mana open in the bot's own main phase for an
 	// instant in hand when what that instant is expected to be worth on
 	// the opponents' turns beats what the mana would develop now
@@ -941,6 +950,17 @@ type Config struct {
 	// zero value, the baseline and the arena's `heuristic-tappedfetch`)
 	// prices both alike.
 	SearchUntappedLands bool
+	// SearchLandFit (#7184, search_entry.go) refines SearchUntappedLands
+	// for two more shapes: a searched land that asks for life to enter
+	// untapped (a shockland's land_entry "pay_life") costs the cheaper of
+	// that life and the tapped gap, so Underground Sea is taken over
+	// Watery Grave; and a land's unlock bonus also counts what it makes
+	// castable at the bot's next main phase (every source untapped, the
+	// commander included), so a basic for a colour this turn's tapped
+	// lands lack no longer beats the one the hand still needs. Off (the
+	// baseline and the arena's `heuristic-searchlandflat`) prices both as
+	// before.
+	SearchLandFit bool
 	// DiscardByDistance prices a card the bot discards from its own
 	// hand by how far it is from castable (#2691, card_choices.go
 	// handKeepValue): DistanceDiscount per mana it is short, counting
@@ -1866,6 +1886,19 @@ type Config struct {
 	// the loot can throw away the creature the bot could have cast first.
 	// On in DefaultConfig; off in BaselineConfig.
 	CastBeforeLoot bool
+	// DiscardKeepsHeldPick charges a spell's additional-cost discard of
+	// an instant removal card the window holds for an opponent's turn
+	// what its best held cast is worth, not its flat card value
+	// (discard_held.go, #7177). On in DefaultConfig (it needs
+	// KeepBestPick, which notes the held casts); off in BaselineConfig
+	// and the arena's `heuristic-discardsheld`.
+	DiscardKeepsHeldPick bool
+	// VoidSelfTargetSacrifice prices an activation whose cost sacrifices
+	// its source, with that source as its only pick, at minus the
+	// source: the ability cannot resolve (self_target_sacrifice.go,
+	// #7182). On in DefaultConfig; off in BaselineConfig and
+	// the arena's `heuristic-selftargetsac`.
+	VoidSelfTargetSacrifice bool
 	// PricePhaseOut prices a pick a row phases out (TargetPurpose.
 	// PhasesOut: Teferi, Master of Time's −3) as the turns it is gone,
 	// not as removal (phase_out.go, #6788). Off, the arena's
@@ -2106,6 +2139,14 @@ type Config struct {
 	// arena's `heuristic-ignoreward`, both are priced as removal. On in
 	// DefaultConfig; off in BaselineConfig.
 	PriceUnpaidWard bool
+	// WardPaysToSurvive pays a ward's life (Valgavoth's "pay 2 life")
+	// below the life floor when the bot's own removal is aimed at an
+	// opponent's creature attacking it, the combat damage coming at it
+	// kills it if that creature stays, and it lives through the rest
+	// after paying (ward_survive.go, #7168). Off, the arena's
+	// `heuristic-wardfloor`, the floor declines it and the bot dies. On
+	// in DefaultConfig; off in BaselineConfig.
+	WardPaysToSurvive bool
 	// AttackUltimates attacks an opponent's planeswalker one or two
 	// turns from its ultimate, when the attack puts the ultimate back,
 	// before the race and attrition plans (attack_ultimate.go, #6897).
@@ -2188,6 +2229,30 @@ type Config struct {
 	// `heuristic-noplayfree`) every answer keeps choose_cards' flat
 	// price, and the empty answer, offered first, wins.
 	PricePlayFreePicks bool
+	// PriceHideawayPicks prices a hideaway's face-down exile (Evercoat
+	// Ursine, Windbrisk Heights) by the free play the hidden card will
+	// be: a nonland card at what it resolves into plus SpellPerMana per
+	// mana it saves, a land at the take floor (hideaway_pick.go,
+	// #7147). Off (the baseline and the arena's
+	// `heuristic-hideawaysearch`) the pick keeps the library tutor price,
+	// which hid a Mountain over Kalonian Hydra.
+	PriceHideawayPicks bool
+	// RefuseEmptyActivations prices below the pass an activation whose
+	// only result on this board is a loss (empty_activations.go, #7183):
+	// an undeclared row that gives up its source and removes X counters
+	// it holds none of (Hourglass of the Lost at X = 0), and a creature
+	// token whose declared toughness the bot's own entering damage
+	// reaches (Glass-Cast Heart's Vampire under Marauding Raptor), worth
+	// nothing. Off (the baseline and the arena's
+	// `heuristic-emptyactivations`) both keep their old prices.
+	RefuseEmptyActivations bool
+	// PriceExilePuts prices a pick that puts one of the bot's own exiled
+	// cards onto the battlefield (Winter, Cynical Opportunist) by the
+	// card's cardValue, and a 0/0 with an {X} cost, which enters dead, at
+	// the floor (exile_put.go, #3615 judged21). Off (the baseline and the
+	// arena's `heuristic-exileputflat`) the pick keeps choose_cards' flat
+	// price and the enumerator's order chooses.
+	PriceExilePuts bool
 	// PriceMassReturns prices a spell that returns every player's
 	// graveyard creatures (ReturnsGraveyardCreatures: Living Death) by
 	// each seat's returned board and the damage the opponents' declared
@@ -3110,6 +3175,13 @@ type Config struct {
 	// (attack_open_seat.go, #6609). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-attackblocked`.
 	AttackOpenSeats bool
+	// OwedJoinsKill sends an attacker a requirement forces into combat
+	// (Goblin Rabblemaster's Goblins) at a seat the bot has already
+	// declared a killing swing at, before the seat its ordinary price
+	// prefers (attack_open_seat.go's killUnderway, #7176). On
+	// in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-owedelsewhere`.
+	OwedJoinsKill bool
 	// AttackKeepsBlockers charges an attacker without vigilance what it
 	// is worth on defence until the bot's next untap (crack_back.go,
 	// #6608): the crack-back's cost on the life curve with it tapped
@@ -3222,6 +3294,13 @@ type Config struct {
 	// (crackThrough, #6608). On in DefaultConfig; off in BaselineConfig
 	// and the arena's `heuristic-crackbacktrample`.
 	CrackBackTrample bool
+	// CrackBackReadsGoad reads goad into that crack-back (goad_crack.go,
+	// #7170): a creature of the bot's that owes an attack this combat
+	// (MustAttack) is not a blocker at home, and an opponent's creature
+	// the bot goaded, whose controller has another player to attack, does
+	// not attack the bot. On in DefaultConfig; off in BaselineConfig and
+	// the arena's `heuristic-blindgoad`.
+	CrackBackReadsGoad bool
 	// BlockTradesByCard prices a block by what its cards are worth
 	// (block_value.go, #6611): the attacker it kills at the larger of
 	// its body and its board value, a nontoken blocker lost the same
@@ -3897,7 +3976,11 @@ func DefaultConfig() Config {
 		HoldNinjas: true,
 		// #6788: cast before a loot, and a phase-out is not removal.
 		CastBeforeLoot: true,
-		PricePhaseOut:  true,
+		// #7177: a held removal card is no free discard.
+		DiscardKeepsHeldPick: true,
+		// #7182: Seal of Cleansing is not sacrificed at itself.
+		VoidSelfTargetSacrifice: true,
+		PricePhaseOut:           true,
 		// #6758, #6667: a copy is priced by what it does.
 		PriceCopies: true,
 		// #6879: a swap before damage has no later window.
@@ -3950,6 +4033,9 @@ func DefaultConfig() Config {
 		PriceSagaChapters: true,
 		// #6896: no trigger at a ward it cannot pay.
 		PriceUnpaidWard: true,
+		// survive1: a ward's life paid when the removal it guards is
+		// what keeps the bot alive.
+		WardPaysToSurvive: true,
 		// #6897: a planeswalker near its ultimate, and no focus bonus
 		// for a tax.
 		AttackUltimates: true,
@@ -3974,6 +4060,14 @@ func DefaultConfig() Config {
 		PriceRedirectChoices: true,
 		// #6764: Evercoat Ursine's free play.
 		PricePlayFreePicks: true,
+		// #7147: a hideaway hides its best free play.
+		PriceHideawayPicks: true,
+		// #7184: a searched shockland pays for its life, and a searched
+		// basic counts next turn's casts.
+		SearchLandFit: true,
+		// #7183: an activation that only costs the bot is not made.
+		RefuseEmptyActivations: true,
+		PriceExilePuts:         true,
 		// #6923: Living Death by whose creatures come back.
 		PriceMassReturns:     true,
 		RememberEnterPayoffs: true,
@@ -4105,7 +4199,9 @@ func DefaultConfig() Config {
 		// #6596: a shield is priced by its save, and the main phase keeps
 		// mana open for an instant worth more on the opponents' turns.
 		PriceShieldSaves: true,
-		HoldUpMana:       true,
+		// #7169: a fog that does something else too.
+		ShieldsWithExtras: true,
+		HoldUpMana:        true,
 		// #6593: a draw instant is cast in the end step before the bot's
 		// turn.
 		HoldDrawsForEndStep: true,
@@ -4315,6 +4411,7 @@ func DefaultConfig() Config {
 		HoldTeamPumps: true,
 		// #6609: an attacker goes at a seat it connects with.
 		AttackOpenSeats: true,
+		OwedJoinsKill:   true,
 		// #6608: an attacker is worth what it blocks next turn.
 		AttackKeepsBlockers: true,
 		// #6633: a planeswalker is a target, priced by its loyalty.
@@ -4340,6 +4437,8 @@ func DefaultConfig() Config {
 		// trample a chump blocker soaks up.
 		CrackBackAttackPumps: true,
 		CrackBackTrample:     true,
+		// #7170 (goad_crack.go).
+		CrackBackReadsGoad: true,
 		// #6609: damage that sets up next turn's kill.
 		AttackTowardKill: true,
 		NextKillBonus:    3.0,
@@ -4581,6 +4680,7 @@ func BaselineConfig() Config {
 	c.RaceSparesFreeKills = false
 	c.HoldTeamPumps = false
 	c.AttackOpenSeats = false
+	c.OwedJoinsKill = false
 	c.AttackKeepsBlockers = false
 	c.AttackPlaneswalkers = false
 	c.AttackWide = false
@@ -4595,6 +4695,7 @@ func BaselineConfig() Config {
 	c.PressRunawayLeader = false
 	c.CrackBackAttackPumps = false
 	c.CrackBackTrample = false
+	c.CrackBackReadsGoad = false
 	c.AttackTowardKill = false
 	c.RaceBestSeat = false
 	c.BlockTradesByCard = false
@@ -4790,6 +4891,8 @@ func BaselineConfig() Config {
 	c.PriceAttackerSweeps = false
 	c.PricePowerSweeps = false
 	c.CastBeforeLoot = false
+	c.DiscardKeepsHeldPick = false
+	c.VoidSelfTargetSacrifice = false
 	c.PricePhaseOut = false
 	c.PriceCopies = false
 	c.SurviveSavesByThreat = false
@@ -4821,6 +4924,7 @@ func BaselineConfig() Config {
 	c.PriceCombatDoom = false
 	c.PriceSagaChapters = false
 	c.PriceUnpaidWard = false
+	c.WardPaysToSurvive = false
 	c.AttackUltimates = false
 	c.UntaxedFocus = false
 	c.SacrificeDiesCredit = false
@@ -4834,6 +4938,10 @@ func BaselineConfig() Config {
 	c.PriceFreeFaceUp = false
 	c.PriceRedirectChoices = false
 	c.PricePlayFreePicks = false
+	c.PriceHideawayPicks = false
+	c.SearchLandFit = false
+	c.RefuseEmptyActivations = false
+	c.PriceExilePuts = false
 	c.PriceMassReturns = false
 	c.RememberEnterPayoffs = false
 	c.PriceTargetOutcomes = false
@@ -4899,6 +5007,7 @@ func BaselineConfig() Config {
 	c.HoldRemovalThroughStack = false
 	c.KeepAnswers = false
 	c.PriceShieldSaves = false
+	c.ShieldsWithExtras = false
 	c.HoldUpMana = false
 	c.HoldDrawsForEndStep = false
 	c.EndStepDrawLadder = false
@@ -5213,6 +5322,8 @@ type state struct {
 	raceNeedsPower bool
 	// crackCmdr is Config.CrackBackCommanderDamage for raceAfter (#7055).
 	crackCmdr bool
+	// readGoad is Config.CrackBackReadsGoad (goad_crack.go, #7170).
+	readGoad bool
 	// attackPings is Config.AttackPings for lethalCombatWith
 	// (attack_pings.go, #6724).
 	attackPings bool
@@ -5263,6 +5374,7 @@ func (p *Policy) newState(in aiseat.Input) *state {
 		activatedPumpsInKill: p.cfg.ActivatedPumpsInKill,
 		raceNeedsPower:       p.cfg.RaceNeedsPower,
 		crackCmdr:            p.cfg.CrackBackCommanderDamage,
+		readGoad:             p.cfg.CrackBackReadsGoad,
 		// #6724 (attack_pings.go).
 		attackPings: p.cfg.AttackPings,
 		// #6610 (attack_pings.go).

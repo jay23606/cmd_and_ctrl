@@ -54,6 +54,10 @@ const suicideValue = eliminatedStrength
 // inside each branch of the switch would be four copies of the same
 // arithmetic and a fifth one forgotten.
 func (p *Policy) valueOf(st *state, m legal.Move) (float64, string) {
+	if p.cfg.VoidSelfTargetSacrifice && st.sacrificesOwnTarget(m) {
+		// self_target_sacrifice.go: the cost removes the only pick.
+		return -st.permanentValue(st.bf[decode[activateParams](m.Params).SourceCardID]), "its only target is the source its cost sacrifices"
+	}
 	if p.repeatsOwnStackItem(st, m) {
 		// #6750 (own_stack.go): the same activation is already on the
 		// stack.
@@ -453,6 +457,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		// the source makes nets nothing (untap_self.go).
 		if !across && src != nil && st.idleSelfUntap(src, cp) {
 			return idleEquipMove, "untap for no net mana"
+		}
+		// #7183: X can only be 0, and the row gives up its source
+		// (empty_activations.go).
+		if p.cfg.RefuseEmptyActivations && !across && zeroXGivesUpSource(src, rowAt(src, cp.AbilityIndex)) {
+			return emptyActivation, "activate: X is 0, so it only gives up its source"
 		}
 		// #7134: a row that untaps target lands is worth the mana it nets
 		// (untap_lands.go), not its picks as removal.
