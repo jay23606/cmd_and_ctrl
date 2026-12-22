@@ -85,7 +85,8 @@ import (
 //     other effects do not depend on the exile;
 //   - a +1/+1 counter put on the creature that entered (a graft) before
 //     what reads that creature's toughness or power as it resolves
-//     (#7101: Pantlaza, Sun-Favored's discover X, Trostani);
+//     (#7101: Pantlaza, Sun-Favored's discover X, Trostani), and
+//     evolve's comparison of that creature with its own (#7157);
 //   - a permanent card put onto the battlefield, or a token copy of one,
 //     before what counts its controller's devotion (#7096: Metamorphosis
 //     Fanatic's reanimation before Gray Merchant of Asphodel's drain).
@@ -94,6 +95,20 @@ import (
 //     before Raging Swordtooth's 1 damage to each other creature). A
 //     counter aimed at a target, which may be another player's creature,
 //     keeps its place.
+//
+// A power rule leaves a pair alone when the counters are on a token the
+// trigger creates and the other reads only creatures already set (#7180:
+// Printlifter Ooze and Temur War Shaman's fight), and a count of
+// attacking creatures misses tokens that don't enter attacking (#7181:
+// Orochi Soul-Reaver's manifest and Drana).
+//
+// A loss of a share of a life total that includes the controller goes
+// before that player's life gain unless the share is lethal (#7197: Dire
+// Fleet Ravager after Lamentation). A feeder of only another player's
+// graveyard misses a count of the controller's own, and reminder text is
+// no sacrifice (#7198: annihilator and Demolisher Spawn, Jadar and
+// Fandaniel). A manifest makes a creature (#7199: Curator Beastie before
+// Salvation Colossus).
 //
 // None of it changes what a trigger does, only which resolves first, and
 // a suggestion is display: the answer is validated as any other order.
@@ -124,9 +139,14 @@ type TriggerTraits struct {
 	Filters       bool
 	GainsLife     int
 	LosesLife     int
-	ReadsLife     bool
-	CausesDeaths  bool
-	CountsDeaths  bool
+	// LosesLifeShare is the denominator of a share of its controller's
+	// life total the trigger takes, "each player loses a third of their
+	// life, rounded up" (3), "you lose half your life, rounded up" (2),
+	// #7197. Such a loss is not counted in LosesLife.
+	LosesLifeShare int
+	ReadsLife      bool
+	CausesDeaths   bool
+	CountsDeaths   bool
 	// CopiesTriggers is a trigger that copies its controller's other
 	// triggered abilities on the stack as it resolves (#6862, Ulalek,
 	// Fused Atrocity): it copies only what has not resolved yet.
@@ -157,6 +177,14 @@ type TriggerTraits struct {
 	// Opportunist's pick of cards "from your graveyard with four or more
 	// card types among them" (#7043).
 	CountsGraveyard bool
+	// FeedsOthersGraveyard is a feeder whose cards go only to other
+	// players' graveyards: annihilator's "defending player sacrifices",
+	// an opponent's edict or mill. CountsOwnGraveyard is a count of its
+	// controller's graveyard alone, "card types among cards in your
+	// graveyard" (Demolisher Spawn's delirium), which such a feeder
+	// misses (#7198).
+	FeedsOthersGraveyard bool
+	CountsOwnGraveyard   bool
 	// TakesDyingCard is an optional take of the card that died (#6964):
 	// Mimic Vat's "you may exile that card. If you do, …".
 	TakesDyingCard bool
@@ -256,6 +284,26 @@ type TriggerTraits struct {
 	CountersOnOwn       bool
 	DamagesEachCreature bool
 	SparesSource        bool
+	// CountersOnNewToken is a +1/+1 counter maker whose every counter
+	// is on a token it creates (Printlifter Ooze's "the token enters
+	// with X +1/+1 counters on it"), and ReadsBoardPower a power read
+	// that can reach a creature entering later ("the greatest power
+	// among creatures you control"). A fight, "its power" and "that
+	// creature's power" read creatures set before the batch resolves:
+	// the source, the object that triggered it, a target chosen as it
+	// went on the stack (CR 603.3d). The token's counters miss those
+	// (#7180, #7158's seed 160235 batch).
+	CountersOnNewToken bool
+	ReadsBoardPower    bool
+	// CountsAttacking narrows CountsCreatures to attacking creatures
+	// ("a +1/+1 counter on each attacking creature you control"), and
+	// MakesAttackers is a maker whose tokens enter attacking ("tapped
+	// and attacking"). A permanent put onto the battlefield is
+	// attacking only when its effect says so (CR 508.4), so a Treasure
+	// or a manifest made in combat is not counted (#7181, #7158's seed
+	// 160337 batch).
+	CountsAttacking bool
+	MakesAttackers  bool
 }
 
 // TriggerTraitsOf reads a pending trigger from its declared row purpose
@@ -300,8 +348,10 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	if strings.HasPrefix(text, "evolve") {
 		t.MakesCounters = true
 	}
+	// Graft's reminder, "(This land enters with a +1/+1 counter on
+	// it. …)", reads no counter as the trigger resolves (#7157).
 	if has("proliferate") || has("double the number of +1/+1 counters") || has("double its +1/+1 counters") ||
-		has("double the +1/+1 counters") || has("with a +1/+1 counter") {
+		has("double the +1/+1 counters") || strings.Contains(withoutReminder(text), "with a +1/+1 counter") {
 		t.ReadsCounters = true
 	}
 	t.Proliferates = has("proliferate")
@@ -329,7 +379,11 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	// #7101: Pantlaza, Sun-Favored's "discover X, where X is that
 	// creature's toughness" and Trostani's "life equal to that creature's
 	// toughness" read the creature that entered as they resolve.
-	t.ReadsEnteringSize = has("that creature's toughness") || has("that creature's power")
+	t.ReadsEnteringSize = has("that creature's toughness") || has("that creature's power") ||
+		// #7157: evolve compares the creature that entered with its own
+		// as it resolves (CR 702.100a, an intervening "if", CR 603.4), so
+		// a graft onto that creature first can only help it.
+		strings.HasPrefix(text, "evolve")
 	t.CountersOnEntering = countersOnEntering(item)
 	// #6963: each creature in a fight deals damage equal to its power
 	// (CR 701.14a), so a fight reads it.
@@ -391,10 +445,20 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 			t.LosesLife = n
 		}
 	}
+	if m := lifeShare.FindStringSubmatch(text); m != nil {
+		t.LosesLifeShare = map[string]int{"half": 2, "a third of": 3, "a quarter of": 4}[m[2]]
+		if t.LosesLife == 1 && strings.Contains(m[0], "you lose") {
+			// lifeAmount read "you lose half your life" as a loss of 1.
+			t.LosesLife = 0
+		}
+	}
 	if has("life total") || has("or more life") || has("or less life") {
 		t.ReadsLife = true
 	}
-	if has("sacrifice") && !has("sacrifice it unless") || has("destroy") {
+	// #7198: decayed's reminder, "(… When it attacks, sacrifice it at
+	// end of combat.)", sacrifices nothing as Jadar's trigger resolves.
+	if plain := withoutReminder(text); strings.Contains(plain, "sacrifice") && !strings.Contains(plain, "sacrifice it unless") ||
+		strings.Contains(plain, "destroy") {
 		t.CausesDeaths = true
 	}
 	if has("died this turn") {
@@ -418,6 +482,7 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	}
 	if t.CausesDeaths || has("mill ") || has("mills ") {
 		t.FeedsGraveyard = true
+		t.FeedsOthersGraveyard = othersFeed.MatchString(text) && !ownFeed.MatchString(withoutReminder(text))
 	}
 	if has("cards in your graveyard") || has("cards in all graveyards") || has("cards in graveyards") ||
 		has("card types among cards in") || has("for each", "card in your graveyard") ||
@@ -430,6 +495,8 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 		// as it resolves; a mill first only widens its choice.
 		has("from your graveyard", "card types among them") {
 		t.CountsGraveyard = true
+		t.CountsOwnGraveyard = !has("graveyards") && !has("a graveyard") && !has("that player's graveyard") &&
+			!has("their graveyard")
 	}
 	// The Vat's stack label reads "exile that card; if you do, …".
 	if has("exile that card") && (has("you may") || has("if you do")) {
@@ -472,6 +539,12 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	// face-down maker of the batch resolves.
 	if has("manifest") || has("cloak") || has("face down", "battlefield") {
 		t.MakesFaceDown = true
+		// #7199: a manifested or cloaked card is a 2/2 creature (CR
+		// 701.40a, 701.58a, 701.62a), so it is counted or pumped as any
+		// new creature is.
+		if has("manifest") || has("cloak") || has("face down as a", "creature") {
+			t.MakesCreatures = true
+		}
 	}
 	// A manifest's reminder, "(… Turn it face up any time for its mana
 	// cost …)", is not a turn face up.
@@ -484,11 +557,30 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 		has("tokens that are copies of")
 	t.ReadsDevotion = has("your devotion to")
 	t.CountersOnOwn = t.MakesCounters && countersOnOwn(item, text, t)
+	t.CountersOnNewToken = t.MakesCounters && countersOnNewToken(text)
+	t.ReadsBoardPower = t.ReadsPower && (pu != nil && pu.DrawsAtPower > 0 || has("greatest power") ||
+		has("total power") || has("power among") || has("with power"))
+	t.CountsAttacking = t.CountsCreatures && has("each attacking creature") && !has("each creature you control") &&
+		!has("number of creatures") && !has("for each creature") && !has("for each other creature")
+	t.MakesAttackers = t.MakesCreatures && (has("and attacking") || has("that's attacking") || has("that are attacking"))
 	if m := eachCreatureDamage.FindStringSubmatch(text); m != nil && !damageSparesOwn.MatchString(strings.SplitN(m[2], " and ", 2)[0]) {
 		t.DamagesEachCreature, t.SparesSource = true, m[1] != ""
 	}
 	return t
 }
+
+// lifeShare matches a loss of a share of a life total that includes the
+// trigger's controller (#7197): "each player loses a third of their
+// life", "you lose half your life". "Each opponent loses half their
+// life" does not include them.
+var lifeShare = regexp.MustCompile(`(each player loses|you lose) (half|a third of|a quarter of) (their|your) life`)
+
+// othersFeed and ownFeed tell whose graveyard a feeder fills (#7198):
+// annihilator and an opponent's edict or mill fill only other players'.
+var (
+	othersFeed = regexp.MustCompile(`annihilator|defending player sacrifices|(each|target) opponents? (may )?sacrifices?|(target|each) opponents? mills?|target player (sacrifices|mills)`)
+	ownFeed    = regexp.MustCompile(`\byou (may )?sacrifice|\bsacrifice (it|this|that|a|an|another|target)\b|\bmill |\bdestroy`)
+)
 
 // eachCreatureDamage matches damage dealt to each creature, "1 damage to
 // each other creature", "2 damage to each creature and each player", with
@@ -546,6 +638,29 @@ func countersOnEntering(item *StackItemView) bool {
 		strings.Contains(p, "counter on that creature")
 	return onIt && (enteringCondition.MatchString(p) || strings.HasPrefix(p, "graft") ||
 		strings.Contains(p, "— graft"))
+}
+
+// newTokenCounters matches the +1/+1 counters a token is made with,
+// "the token enters with x +1/+1 counters", "a 0/0 ooze token with
+// trample and x +1/+1 counters" (#7180).
+var newTokenCounters = regexp.MustCompile(`\btokens? (?:that )?(?:enters? )?with (?:[a-z]+,? ){0,4}?(?:a|an|one|two|three|four|five|x|\d+) \+1/\+1 counters?`)
+
+// countersOnNewToken reports whether every +1/+1 counter the text puts
+// is one a token it creates is made with (#7180). It answers false
+// whenever another counter site is left, so the power rules keep firing.
+func countersOnNewToken(text string) bool {
+	text = withoutReminder(text)
+	if !strings.Contains(text, "create") {
+		return false
+	}
+	n := 0
+	for _, m := range newTokenCounters.FindAllString(text, -1) {
+		if strings.Contains(m, " put ") || strings.Contains(m, " on ") {
+			return false
+		}
+		n++
+	}
+	return n > 0 && n == strings.Count(text, "+1/+1 counter")
 }
 
 // drawAndLose matches a loss of life its controller takes with a draw,
@@ -642,8 +757,14 @@ func ownPowerSites(item *StackItemView, pu *PurposeView) (boostsSelf, readsOwn b
 
 	rest, reads := effect, 0
 	for _, s := range subjects {
+		// #7158: Jacked Rabbit's "tokens equal to this creature's
+		// power" reads its source's power too.
+		owner := s + "'s"
+		if s == "it" {
+			owner = "its"
+		}
 		for _, p := range []string{s + " deals damage equal to its power", s + " fights target creature you don't control",
-			s + " fights up to one target creature you don't control"} {
+			s + " fights up to one target creature you don't control", "equal to " + owner + " power"} {
 			reads += strings.Count(rest, p)
 			rest = strings.ReplaceAll(rest, p, "")
 		}
@@ -855,6 +976,12 @@ var triggerOrderRules = []triggerOrderRule{
 		return 2 * b2f(a.CopiesTriggers && !b.CopiesTriggers)
 	}},
 	{"tokens before what counts them", func(a, b TriggerTraits, _ int) float64 {
+		if b.CountsAttacking && !a.MakesAttackers {
+			// #7181: Orochi Soul-Reaver's Treasure and manifest are not
+			// attacking, so Drana's "each attacking creature" misses
+			// them (CR 508.4).
+			return 0
+		}
 		if b.CountsSubtype != "" {
 			// #6766: a Saproling gets no counter "on each Plant".
 			return b2f(a.MakesCreatures && strings.Contains(a.Creates, b.CountsSubtype))
@@ -872,6 +999,11 @@ var triggerOrderRules = []triggerOrderRule{
 		if b.ReadsPowerAtLeast {
 			// #7044: Kalonian Hydra's counters before Goreclaw.
 			return b2f(a.MakesCounters)
+		}
+		if a.CountersOnNewToken && !b.ReadsBoardPower {
+			// #7180: Printlifter Ooze's new token misses Temur War
+			// Shaman's fight of creatures already set.
+			return 0
 		}
 		return b2f(a.MakesCounters && b.ReadsPower)
 	}},
@@ -904,6 +1036,20 @@ var triggerOrderRules = []triggerOrderRule{
 			return 10.5
 		}
 		return 0.5
+	}},
+	{"a loss of a share of life before life gain", func(a, b TriggerTraits, life int) float64 {
+		// #7197: Dire Fleet Ravager's "a third of their life, rounded
+		// up" before Lamentation's 3 life (seed 172000, turn 8, at 6
+		// life: 7 left, not 6). A gain first only makes the share
+		// larger. When the share would leave its controller at 0 (CR
+		// 704.5a) the gain goes first instead.
+		if a.LosesLifeShare > 0 && a.GainsLife <= 0 && b.GainsLife > 0 && !shareIsLethal(a.LosesLifeShare, life) {
+			return 1
+		}
+		if a.GainsLife > 0 && b.LosesLifeShare > 0 && b.GainsLife <= 0 && shareIsLethal(b.LosesLifeShare, life) {
+			return 10.5
+		}
+		return 0
 	}},
 	{"life gain before what checks life", func(a, b TriggerTraits, _ int) float64 {
 		return b2f(a.GainsLife > 0 && b.ReadsLife)
@@ -941,6 +1087,12 @@ var triggerOrderRules = []triggerOrderRule{
 		// types (Annihilator before Altar of the Goyf). A count that
 		// feeds too (Cemetery Tampering's own mill) is weighed both
 		// ways and cancels against another such trigger.
+		if a.FeedsOthersGraveyard && b.CountsOwnGraveyard {
+			// #7198: annihilator's sacrifice is the defending
+			// player's; Demolisher Spawn counts only its controller's
+			// graveyard (seed 170701, turn 11).
+			return 0
+		}
 		return b2f(a.FeedsGraveyard && b.CountsGraveyard)
 	}},
 	{"a surveil before a graveyard check only its cards can reach", func(a, b TriggerTraits, _ int) float64 {
@@ -1099,6 +1251,12 @@ func moveToImprove(traits []TriggerTraits, order []int, life int) []int {
 		}
 	}
 	return order
+}
+
+// shareIsLethal reports whether losing 1/share of life, rounded up,
+// leaves 0 or less (#7197).
+func shareIsLethal(share, life int) bool {
+	return life-(life+share-1)/share <= 0
 }
 
 func b2f(b bool) float64 {

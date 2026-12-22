@@ -1194,3 +1194,131 @@ func TestSuggestTriggerOrderEvolveMissesAnotherSourcesFight(t *testing.T) {
 		t.Errorf("evolve not read as a counter on its own source")
 	}
 }
+
+// #7157: evolve compares the creature that entered with the evolving
+// creature as it resolves (CR 702.100a, an intervening "if" checked
+// again then, CR 603.4), so Llanowar Reborn's graft, which moves a +1/+1
+// counter onto that creature, goes first. The trigaudit2 audit (seed
+// 160135, turn 18) had evolve first, for "counters before what reads
+// them": graft's reminder, "enters with a +1/+1 counter on it", was read
+// as a trigger whose result grows with the counters already there.
+func TestSuggestTriggerOrderGraftBeforeEvolve(t *testing.T) {
+	evolve := [2]string{"Evolve — Wayta, Trainer Prodigy entered", ""}
+	graft := [2]string{"Llanowar Reborn — graft: you may move a +1/+1 counter from this permanent onto that creature",
+		"Graft 1 (This land enters with a +1/+1 counter on it. Whenever a creature enters, you may move a +1/+1 counter from this land onto it.)"}
+	got, sorted := suggestFor(30, evolve, graft)
+	if !sorted || !reflect.DeepEqual(got, []int{1, 0}) {
+		t.Errorf("order %v (sorted %v), want the graft before evolve", got, sorted)
+	}
+	if got, sorted := suggestFor(30, graft, evolve); sorted || !reflect.DeepEqual(got, []int{0, 1}) {
+		t.Errorf("order %v (sorted %v), the graft was first and must stay first", got, sorted)
+	}
+	if why := TriggerOrderSuggestedWhy([]TriggerTraits{traitsOf(graft), traitsOf(evolve)}, 30); !strings.Contains(why, "counters on the creature that entered before what reads its size") {
+		t.Errorf("why %q does not name the rule", why)
+	}
+	if traitsOf(graft).ReadsCounters {
+		t.Errorf("graft's reminder read as a trigger that reads the counters already there")
+	}
+	// A real reader of counters still is one.
+	sage := [2]string{"Evolution Sage — proliferate", "Whenever a land you control enters, proliferate."}
+	if !traitsOf(sage).ReadsCounters {
+		t.Errorf("proliferate no longer read as reading counters")
+	}
+}
+
+// #7158: Jacked Rabbit's "tokens equal to this creature's power" reads
+// only its own source's power, so Pyreswipe Hawk's "it gets +X/+0", on
+// the Hawk, misses it (the trigaudit2 audit moved the Hawk first for
+// "pumps before what reads power", seed 160003, turn 22).
+func TestSuggestTriggerOrderOwnPumpMissesAnotherSourcesOwnPowerRead(t *testing.T) {
+	rabbit := [3]string{"Jacked Rabbit — create a number of 1/1 white Rabbit tokens equal to its power",
+		"Whenever this creature attacks, create a number of 1/1 white Rabbit creature tokens equal to this creature's power.", "rabbit"}
+	hawk := [3]string{"Pyreswipe Hawk — gets +X/+0 until end of turn, X the greatest mana value among artifacts you control",
+		"Whenever this creature attacks, it gets +X/+0 until end of turn, where X is the greatest mana value among artifacts you control.", "hawk"}
+	got, sorted, traits := suggestForSources(30, rabbit, hawk)
+	if sorted || !reflect.DeepEqual(got, []int{0, 1}) {
+		t.Errorf("order %v (sorted %v): the Hawk's pump misses the Rabbit's read, want the batch kept", got, sorted)
+	}
+	if why := TriggerOrderSuggestedWhy([]TriggerTraits{traits[1], traits[0]}, 30); strings.Contains(why, "power") {
+		t.Errorf("why %q names a power rule", why)
+	}
+	if !traits[0].ReadsOwnPower {
+		t.Errorf("Jacked Rabbit not read as reading only its own power")
+	}
+	// With the Rabbit's own pump (one source) the pump still goes first.
+	selfPump := [3]string{"Jacked Rabbit — it gets +2/+0 until end of turn",
+		"Whenever this creature attacks, it gets +2/+0 until end of turn.", "rabbit"}
+	if got, sorted, _ := suggestForSources(30, rabbit, selfPump); !sorted || !reflect.DeepEqual(got, []int{1, 0}) {
+		t.Errorf("order %v (sorted %v): a pump on the reader itself must go first", got, sorted)
+	}
+	// "its power" after a condition on another creature reads that
+	// creature, which a pump on "it" may reach: not an own read.
+	other := [2]string{"Wrathful Raptors — the damaged Dinosaur deals that much damage",
+		"Whenever a Dinosaur you control is dealt damage, it deals damage equal to its power to any target."}
+	if traitsOf(other).ReadsOwnPower {
+		t.Errorf("a read of another creature's power taken as an own read")
+	}
+}
+
+// #7180, #7158's first left-over batch (trigaudit2 audit, seed 160235, turn 9):
+// Printlifter Ooze's 0/0 token "enters with X +1/+1 counters on it" was
+// moved before Temur War Shaman's fight, for "counters before what reads
+// power". The counters are on a token that did not exist when the
+// fight's creatures were set: "it", the creature turned face up, and a
+// target chosen as the trigger was put on the stack (CR 603.3d). Either
+// order does the same, so the batch keeps its order.
+func TestSuggestTriggerOrderCountersOnANewTokenMissAFight(t *testing.T) {
+	ooze := [2]string{"Printlifter Ooze — create a 0/0 green Ooze token with trample and X +1/+1 counters",
+		"Whenever this creature or another creature you control is turned face up, create a 0/0 green Ooze creature token with trample. The token enters with X +1/+1 counters on it, where X is the number of other creatures you control."}
+	shaman := [2]string{"Temur War Shaman — have it fight target creature you don't control",
+		"Whenever a permanent you control is turned face up, if it's a creature, you may have it fight target creature you don't control."}
+	if got, sorted := suggestFor(30, shaman, ooze); sorted || !reflect.DeepEqual(got, []int{0, 1}) {
+		t.Errorf("order %v (sorted %v): the token's counters miss the fight, want the batch kept", got, sorted)
+	}
+	if why := TriggerOrderSuggestedWhy([]TriggerTraits{traitsOf(ooze), traitsOf(shaman)}, 30); strings.Contains(why, "power") {
+		t.Errorf("why %q names a power rule", why)
+	}
+	// A count of power across the board can reach the new token: Goreclaw's
+	// "each creature you control with power 4 or greater" still goes after.
+	goreclaw := [2]string{"Goreclaw, Terror of Qal Sisma — each creature you control with power 4 or greater gets +1/+1 and trample",
+		"Whenever Goreclaw attacks, each creature you control with power 4 or greater gets +1/+1 and gains trample until end of turn."}
+	if got, sorted := suggestFor(30, goreclaw, ooze); !sorted || !reflect.DeepEqual(got, []int{1, 0}) {
+		t.Errorf("order %v (sorted %v): the token can join Goreclaw's count, want it first", got, sorted)
+	}
+	// A counter on an existing creature still goes before the fight.
+	evolve := [2]string{"Evolve — Apex Altisaur entered", ""}
+	if got, sorted := suggestFor(30, shaman, evolve); !sorted || !reflect.DeepEqual(got, []int{1, 0}) {
+		t.Errorf("order %v (sorted %v): a counter on an existing creature must go before the fight", got, sorted)
+	}
+}
+
+// #7181, #7158's second left-over batch (seed 160337, turn 14): Orochi
+// Soul-Reaver's Treasure and manifest were moved before Drana's "+1/+1
+// counter on each attacking creature you control", for "tokens before
+// what counts them". A permanent put onto the battlefield is attacking
+// only when the effect says so (CR 508.4), so neither is counted; the
+// batch keeps its order. A token made tapped and attacking still goes
+// first.
+func TestSuggestTriggerOrderNonAttackingTokensMissAnAttackerCount(t *testing.T) {
+	drana := [2]string{"Drana — a +1/+1 counter on each attacking creature you control",
+		"Whenever Drana deals combat damage to a player, put a +1/+1 counter on each attacking creature you control."}
+	orochi := [2]string{"Orochi Soul-Reaver — create a Treasure and manifest the top card of that player's library",
+		"Whenever one or more creatures you control deal combat damage to a player, create a Treasure token and manifest the top card of that player's library. (Put it onto the battlefield face down as a 2/2 creature. Turn it face up any time for its mana cost if it's a creature card.)"}
+	if got, sorted := suggestFor(30, drana, orochi); sorted || !reflect.DeepEqual(got, []int{0, 1}) {
+		t.Errorf("order %v (sorted %v): the Treasure and manifest aren't attacking, want the batch kept", got, sorted)
+	}
+	if why := TriggerOrderSuggestedWhy([]TriggerTraits{traitsOf(orochi), traitsOf(drana)}, 30); strings.Contains(why, "tokens before what counts them") {
+		t.Errorf("why %q names the token-count rule", why)
+	}
+	ainok := [2]string{"Ainok Strike Leader — a tapped and attacking Goblin for each opponent",
+		"Whenever you attack with this creature and/or your commander, for each opponent, create a 1/1 red Goblin creature token that's tapped and attacking that player."}
+	if got, sorted := suggestFor(30, drana, ainok); !sorted || !reflect.DeepEqual(got, []int{1, 0}) {
+		t.Errorf("order %v (sorted %v): attacking Goblins are counted, want them first", got, sorted)
+	}
+	// A count of every creature still counts the manifest.
+	team := [2]string{"Cathars' Crusade — a +1/+1 counter on each creature you control",
+		"Whenever a creature you control enters, put a +1/+1 counter on each creature you control."}
+	if got, sorted := suggestFor(30, team, orochi); !sorted || !reflect.DeepEqual(got, []int{1, 0}) {
+		t.Errorf("order %v (sorted %v): the manifest is counted by 'each creature you control', want it first", got, sorted)
+	}
+}

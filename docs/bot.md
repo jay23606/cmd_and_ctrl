@@ -2125,7 +2125,8 @@ power rule moves a pair when the counter or pump lands only on its own
 source and the other trigger reads only its own source's power, from a
 different source (Valgavoth's counter and Gleeful Arsonist's damage,
 Marauding Raptor's +2/+0 and Apex Altisaur's fight): either order does
-the same there. A counter on "it", the creature that entered, or a team
+the same there; "tokens equal to this creature's power" (Jacked Rabbit)
+is such a read too (#7158). A counter on "it", the creature that entered, or a team
 pump still goes first (#7045). A mill or a
 sacrifice (an annihilator, an edict) resolves before what counts the
 cards or card types in a graveyard (Annihilator before Altar of the
@@ -2161,7 +2162,29 @@ counter raises the toughness the damage has to reach. A counter on
 "target creature" may go on another player's creature, so it keeps its
 place, as does a sweep of only the opponents' creatures (#7103, owner
 decision). Evolve's counter is on its own source, the evolving creature,
-so it misses another source's own fight (#7130). The
+so it misses another source's own fight (#7130). Evolve's own comparison
+reads the creature that entered as it resolves, so a graft onto that
+creature goes before it, and graft's reminder ("enters with a +1/+1
+counter") is no read of the counters already there (#7157). Counters
+on a token the trigger creates (Printlifter Ooze's "the token enters
+with X +1/+1 counters") miss a fight or another read of creatures set
+before it resolves, so they aren't put before Temur War Shaman's fight
+(#7180); a read across the board (Goreclaw) still comes after them. A
+count of attacking creatures (Drana's "each attacking creature you
+control") misses a Treasure or a manifest, which doesn't enter attacking
+(CR 508.4), so only a maker of tapped and attacking tokens goes before
+it (#7181). A loss of a share of a life total that includes the
+controller (Dire Fleet Ravager's "each player loses a third of their
+life, rounded up") resolves before that player's life gain, which would
+only make the share larger, unless the share would take them to 0; then
+the gain goes first (#7197). Decayed's reminder text ("sacrifice it at
+end of combat") is no sacrifice, and a sacrifice or mill that fills only
+another player's graveyard (annihilator, an opponent's edict) isn't put
+before a count of the controller's own graveyard (Demolisher Spawn's
+delirium); a count of all graveyards (Altar of the Goyf) still comes
+after it (#7198). A manifest, a manifest dread or a cloak is a creature
+maker, so it resolves before a team pump (Curator Beastie before
+Salvation Colossus) or a count of creatures (#7199). The
 expert check behind these is
 in bot-testing.md, [Trigger prompts a player
 sees](bot-testing.md#trigger-prompts-a-player-sees-6720-s75).
