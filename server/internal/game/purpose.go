@@ -133,6 +133,17 @@ type Purpose struct {
 	// Deliverance (`makes_blocker`), Comeuppance (`remove`), Peel Out (a
 	// token).
 	ShieldsController bool
+	// PreventsCombatDamageOnly is set when every prevention it declares
+	// (its `prevent` answer) is of combat damage alone (#7251): Fog's
+	// "prevent all combat damage that would be dealt this turn", Spore
+	// Frog's, Arachnogenesis's "by non-Spider creatures". Combat damage
+	// is dealt only in the combat damage step (CR 510.1), so such a
+	// prevention answers no wipe, removal, edict or burn on the stack;
+	// internal/legal matches its `prevent` only where a combat makes
+	// `prevent` match (answer_window.go). A row that also prevents
+	// non-combat damage (Selfless Squire, a Circle of Protection) does
+	// not declare it. Only beside AnswerPrevent.
+	PreventsCombatDamageOnly bool
 	// StripsProtection is set on an activated row that takes hexproof,
 	// indestructible or shroud from the permanents its controller's
 	// opponents control until end of turn (#7112): Shadowspear's "{1}:
@@ -767,7 +778,10 @@ type Purpose struct {
 	// its own source, to stay (#5083): Hangarback Walker's "{1}, {T}: Put
 	// a +1/+1 counter on this creature." 1. A counter put on a target is
 	// not here, and neither is a pump that ends with the turn (Pump).
-	// Refused off an activated row of its controller's own: an
+	// On a DeathPayoff trigger it is the counters one death puts on the
+	// row's own source (#7141): Elenda, the Dusk Rose's "Whenever another
+	// creature dies, put a +1/+1 counter on Elenda." 1. Refused off an
+	// activated row of its controller's own or a DeathPayoff trigger: an
 	// any-player row grows whoever controls the source, not the
 	// activator.
 	SourceCounters int
@@ -1151,6 +1165,12 @@ type TargetPurpose struct {
 	// multiplies by the count the move names on teamwork_ids, as it
 	// reads DamageIsX's X.
 	DamagePerTapped int
+	// DamageIsCastMV is set when the damage dealt to the target is the
+	// mana value of the spell whose cast triggered the ability (#7213:
+	// Kaervek the Merciless's "damage equal to that spell's mana
+	// value"). Damage is then zero, and a reader takes the mana value of
+	// the spell on the stack the trigger answers.
+	DamageIsCastMV bool
 	// Returns is what the target's CONTROLLER is given when the spell
 	// or ability removes the target (#2679): Rapid Hybridization's 3/3
 	// Frog Lizard, Swords to Plowshares' life, Path to Exile's basic
@@ -1354,7 +1374,7 @@ func (r TargetReturn) IsZero() bool { return r == TargetReturn{} }
 
 // IsZero reports whether the entry says nothing about its target.
 func (t TargetPurpose) IsZero() bool {
-	return !t.HasPlayerAmount() && t.Damage == 0 && !t.DamageIsX && t.DamagePerTapped == 0 && t.Returns.IsZero() && !t.Reanimates &&
+	return !t.HasPlayerAmount() && t.Damage == 0 && !t.DamageIsX && t.DamagePerTapped == 0 && !t.DamageIsCastMV && t.Returns.IsZero() && !t.Reanimates &&
 		!t.Exiles && t.ExileGrows == "" && t.ExileCounterAt == 0 && t.UntilEndOfTurn == "" && t.Pump == nil &&
 		!t.PumpPowerIsX && !t.PumpToughnessIsX && t.Lasting == "" && !t.Bites && !t.PhasesOut && !t.Flickers && !t.Copies && !t.Animates && !t.Redirects && !t.Threatens && !t.ToHand
 }
@@ -1870,16 +1890,20 @@ func CardPurposeOfPtr(c *Card) Purpose {
 // them (split_fuse.go).
 func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 	out := Purpose{
-		Draws:                       p.Draws + o.Draws,
-		DrawsIsX:                    p.DrawsIsX || o.DrawsIsX,
-		HalvesX:                     p.HalvesX || o.HalvesX,
-		DrawsCounted:                p.DrawsCounted,
-		PileSplit:                   p.PileSplit + o.PileSplit,
-		EachPlayerDrawsX:            p.EachPlayerDrawsX || o.EachPlayerDrawsX,
-		ControllerLosesLife:         p.ControllerLosesLife + o.ControllerLosesLife,
-		UntapsLands:                 p.UntapsLands || o.UntapsLands,
-		SelfMills:                   p.SelfMills + o.SelfMills,
-		ShieldsController:           p.ShieldsController || o.ShieldsController,
+		Draws:               p.Draws + o.Draws,
+		DrawsIsX:            p.DrawsIsX || o.DrawsIsX,
+		HalvesX:             p.HalvesX || o.HalvesX,
+		DrawsCounted:        p.DrawsCounted,
+		PileSplit:           p.PileSplit + o.PileSplit,
+		EachPlayerDrawsX:    p.EachPlayerDrawsX || o.EachPlayerDrawsX,
+		ControllerLosesLife: p.ControllerLosesLife + o.ControllerLosesLife,
+		UntapsLands:         p.UntapsLands || o.UntapsLands,
+		SelfMills:           p.SelfMills + o.SelfMills,
+		ShieldsController:   p.ShieldsController || o.ShieldsController,
+		// Combat-only when every half that prevents says so.
+		PreventsCombatDamageOnly: (p.PreventsCombatDamageOnly || o.PreventsCombatDamageOnly) &&
+			(p.PreventsCombatDamageOnly || !p.Answers.Has(AnswerPrevent)) &&
+			(o.PreventsCombatDamageOnly || !o.Answers.Has(AnswerPrevent)),
 		StripsProtection:            p.StripsProtection || o.StripsProtection,
 		LosesLifeTargetManaValue:    p.LosesLifeTargetManaValue || o.LosesLifeTargetManaValue,
 		DamagesController:           p.DamagesController + o.DamagesController,
@@ -2036,6 +2060,12 @@ type DamageBonus struct {
 	// for the bonus to apply: Torbran's "R". Empty is any source its
 	// controller controls.
 	Colors string
+	// HalvesTaken: the permanent also prevents half of each damage event
+	// to its controller or a permanent its controller controls, rounded
+	// up, so floor(d/2) is dealt (#7141): Gisela, Blade of Goldnight. A
+	// reader halves what an opponent's attackers deal the controller and
+	// its blockers.
+	HalvesTaken bool
 }
 
 // The ways an activated graveyard row returns its card (#7009,

@@ -479,6 +479,13 @@ type Config struct {
 	// 1/1 elf). Needs PriceClampDraws. On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-clampanyhost`.
 	ClampKillsFirst bool
+	// ClampKeepsEquipment charges the creature a clamp kills without the
+	// power, toughness and keywords its own attached Equipment grants:
+	// the Equipment stays on the battlefield (clamp_equipment.go, #7243:
+	// Swiftfoot Boots' hexproof and haste on a Birds of Paradise). Needs
+	// PriceClampDraws. On in DefaultConfig; off in BaselineConfig and the
+	// arena's `heuristic-clampequipped`.
+	ClampKeepsEquipment bool
 	// PricePlayerPickGains prices a player pick by who gains from it:
 	// Oblivion Sower at the opponent with lands in exile, a mill at the
 	// bot itself when its graveyard pays (player_picks.go, #7148). On in
@@ -1112,6 +1119,25 @@ type Config struct {
 	// only to a land that enters untapped, so a basic beat a dual that
 	// unlocks the same card and makes one more colour.
 	SearchNextTurnAnyEntry bool
+	// SearchReadsDest (#7184, search_entry.go) reads where a land search
+	// puts the land (the prompt's search_dest and search_enters_tapped).
+	// A land headed for the hand after the turn's land drops are spent
+	// makes nothing castable this turn, so only its next-turn unlock
+	// counts; a land the search itself puts onto the battlefield tapped
+	// (Cultivate's first land) unlocks nothing this turn either, and its
+	// own enters-tapped clause costs it nothing more. Off (the baseline
+	// and the arena's `heuristic-searchdestblind`) prices every searched
+	// land as if it entered the battlefield as its own text says.
+	SearchReadsDest bool
+	// NextTurnHandLand (#7184, search_entry.go) counts next turn's land
+	// drop in a searched land's next-turn unlock: one land from the hand
+	// that can enter untapped is played beside the bot's permanents, with
+	// and without the searched land. A card that hand land casts anyway is
+	// no unlock, so a Plains no longer "unlocks" Atraxa next to a Godless
+	// Shrine in hand. Off (the baseline and the arena's
+	// `heuristic-searchnodrop`) reads the battlefield and the searched
+	// land alone.
+	NextTurnHandLand bool
 	// DiscardByDistance prices a card the bot discards from its own
 	// hand by how far it is from castable (#2691, card_choices.go
 	// handKeepValue): DistanceDiscount per mana it is short, counting
@@ -1277,6 +1303,17 @@ type Config struct {
 	// Promise of Aclazotz. Off (the zero value) leaves every answer at 0,
 	// so "choose nothing" wins.
 	PriceSacrificePayoffs bool
+	// DiscardSeesGraveyard prices a discard the bot picks by what the
+	// card still does (#7242, discard_graveyard.go): a hand card with
+	// flashback the bot can pay (CardView.FlashbackCost, FlashbackLife)
+	// keeps 1 − FuelRecast of its keep value, since it is cast again
+	// from the graveyard, and a spell whose own declared life loss
+	// (Purpose.DamagesController: Anguished Unmaking's 3) is at least the
+	// bot's life is a dead card, kept at nothing. It also stops a hand
+	// cast crediting a flashback whose life the bot can't pay. Off (the
+	// zero value) prices both by mana value, and a flashback that pays
+	// life is not credited at all.
+	DiscardSeesGraveyard bool
 	// SacrificeSurplusLands prices a land given up for a declared
 	// sacrifice payoff (Yuma, Proud Protector's draw, #6984) at a
 	// surplus land's keep value (landWantedValue past LandsWanted) once
@@ -1746,6 +1783,18 @@ type Config struct {
 	// below which GradeLeaderBoost counts the seats near-tied. 1 or less
 	// turns that half off.
 	LeaderTieRatio float64
+	// PriceCastMVDamage prices a trigger's target whose damage is the cast
+	// spell's mana value (Kaervek the Merciless, cast_mv_damage.go, #7213)
+	// as that much damage, so only what it kills is priced as removed. Off
+	// (the baseline and the arena's `heuristic-castmvflat`) the pick keeps
+	// the generic target price.
+	PriceCastMVDamage bool
+	// EnterDoomSkipsClock drops the commander-lethal removal floor while
+	// an opponent's creature spell on the stack sets off creature-enter
+	// damage of at least the bot's life (cast_mv_damage.go, #7213): the
+	// commander's next hit comes too late. Off (the baseline and the
+	// arena's `heuristic-castmvflat`) the floor holds.
+	EnterDoomSkipsClock bool
 	// LeaderRunawayRatio is the ratio from which GradeLeaderBoost counts
 	// the leader running away; the boost reaches LeaderBoostMax at twice
 	// it.
@@ -2522,6 +2571,13 @@ type Config struct {
 	// such a pick keeps choose_cards' flat price and the bot takes
 	// nothing.
 	PriceForeignExilePuts bool
+	// PriceConvertPicks prices a choose_cards pick that sends an exiled
+	// card to its owner's graveyard for a token (Currency Converter's
+	// Treasure or 2/2 Rogue) by the token it makes (convert_pick.go,
+	// #6764 judged22). Off (the baseline and the arena's
+	// `heuristic-convertflat`) every answer keeps choose_cards' flat
+	// price and the bot chooses nothing after paying the activation.
+	PriceConvertPicks bool
 	// PriceTokenCopyPicks prices a trigger's pick among the bot's own
 	// permanents for a token copy (Satya, Aetherflux Genius; Hazel of the
 	// Rootbloom) by the copies it makes: the permanent's body without its
@@ -2547,6 +2603,22 @@ type Config struct {
 	// `heuristic-destroyanotherflat`) only "destroy target" and "destroy
 	// up to one target" are read that way.
 	DestroyAnotherOnly bool
+	// SacrificePickPayoffs credits a sacrifice the bot chooses among its
+	// own creatures (an edict, Fleshbag Marauder) with the death_payoff
+	// rows it keeps, as sacrificeCost does for a sacrifice paid as a
+	// cost (sacrifice_pick.go, #7241, #3615 judged24): its own Fleshbag
+	// Marauder took Vindictive Vampire over the spent Marauder. Off (the
+	// baseline and the arena's `heuristic-sacpickflat`) a pick is
+	// sacrificeLoss alone.
+	SacrificePickPayoffs bool
+	// LeftoverKeepsTreasures keeps a move out of the leftover window when
+	// its mana is more than the bot's untapped repeatable sources make,
+	// so paying it cracks a Treasure, a Gold or a Lotus Petal that would
+	// keep to the next turn (leftover_treasure.go, #3615 judged24): three
+	// Treasures went to Tocasia's Dig Site's surveil 1 in the end step
+	// before the bot's turn. Off (the baseline and the arena's
+	// `heuristic-leftovertreasures`) such a move is leftover too.
+	LeftoverKeepsTreasures bool
 	// PriceMassReturns prices a spell that returns every player's
 	// graveyard creatures (ReturnsGraveyardCreatures: Living Death) by
 	// each seat's returned board and the damage the opponents' declared
@@ -3869,6 +3941,26 @@ type Config struct {
 	// trick risk unless the attacker has prowess (block_free.go, #7235). On in DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-blocktrickanyway`.
 	BlockFreeSurvivors bool
+	// BlockOwnDamageBonus has a block read the bot's own damage bonuses
+	// (Purpose.DamageBonus) on its blockers' damage, and its halving
+	// (DamageBonus.HalvesTaken, Gisela) on the damage the attackers at
+	// it deal (block_own_amps.go, #7141). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-blockownamps`.
+	BlockOwnDamageBonus bool
+	// BlockFreeGangKills credits each step of a gang block with the
+	// attacker's kill when every blocker in it dies for free under the
+	// bot's own death payoffs and the free blockers on offer complete
+	// the kill (block_free_gang.go, #7141). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-blockfreegang`.
+	BlockFreeGangKills bool
+	// BlockSourceGrowth reads a death_payoff row's SourceCounters (Elenda,
+	// the Dusk Rose: a +1/+1 counter on herself for each other creature
+	// that dies): a block is charged the counters its deaths put on an
+	// opposing such source (block_growth.go), and one firing of the bot's
+	// own is priced by its counters (deathRowValue), #7141. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nosourcegrowth`.
+	BlockSourceGrowth bool
 	// LethalBonus is the value of a line that would finish a seat
 	// outright — an alpha strike the defender cannot absorb, or a
 	// spell pointed at a player already inside FinishLife.
@@ -4160,9 +4252,11 @@ func DefaultConfig() Config {
 		// #6984: an optional sacrifice is worth its payoff.
 		PriceSacrificePayoffs: true,
 		SacrificeSurplusLands: true,
-		PriceSelfEvasion:      true,
-		PriceAnimateAttacks:   true,
-		PricePlusMinusX:       true,
+		// #7242: a discard sees flashback and a lethal life loss.
+		DiscardSeesGraveyard: true,
+		PriceSelfEvasion:     true,
+		PriceAnimateAttacks:  true,
+		PricePlusMinusX:      true,
 		// #6809: a copy of Hakbal's explore is worth its counters.
 		PriceCopiedTeamCounters: true,
 		// #6724: a mana engine is dear fodder for a payoff.
@@ -4278,11 +4372,14 @@ func DefaultConfig() Config {
 		LethalClockFloor: lethalClockFloor,
 		// #7213: the leader's boost grows with its lead.
 		GradeLeaderBoost:   true,
-		LeaderTieRatio:     1.0,
+		LeaderTieRatio:     1.1,
 		LeaderRunawayRatio: 2.0,
 		LeaderBoostMax:     2.0,
 		// #7214: a lord is worth what its anthem gives.
 		PriceLordAnthems: true,
+		// #7213: Kaervek's damage is the cast spell's mana value.
+		PriceCastMVDamage:   true,
+		EnterDoomSkipsClock: true,
 		// #6771: a commander whose hit takes the bot's last life.
 		LethalHitByLife: true,
 		// #6660: a commander that makes its seat's swing lethal.
@@ -4480,7 +4577,15 @@ func DefaultConfig() Config {
 		SearchNextTurnAnyEntry: true,
 		// #6764: Oblivion Sower's lands from an opponent's exile.
 		PriceForeignExilePuts: true,
-		PriceTokenCopyPicks:   true,
+		// #6764: Currency Converter's pick by the token it makes.
+		PriceConvertPicks:      true,
+		PriceTokenCopyPicks:    true,
+		SacrificePickPayoffs:   true,
+		LeftoverKeepsTreasures: true,
+		// #7184: and reads where the search puts the land.
+		SearchReadsDest: true,
+		// #7184: and counts next turn's land drop from the hand.
+		NextTurnHandLand: true,
 		// #6923: Living Death by whose creatures come back.
 		PriceMassReturns:     true,
 		RememberEnterPayoffs: true,
@@ -4686,6 +4791,8 @@ func DefaultConfig() Config {
 		SacrificedRockUntaps: true,
 		// #7146: a clamp goes on the creature it kills first.
 		ClampKillsFirst: true,
+		// #7243: a clamped creature's Equipment stays.
+		ClampKeepsEquipment: true,
 		// #7148: a player pick goes where it gains the most.
 		PricePlayerPickGains: true,
 		// #7022: a stolen permanent leaves with its owner.
@@ -4971,6 +5078,12 @@ func DefaultConfig() Config {
 		BlockForCrown: true,
 		// #7235: a free block is taken.
 		BlockFreeSurvivors: true,
+		// #7141: Gisela's doubling and halving in a block.
+		BlockOwnDamageBonus: true,
+		// #7141: a gang of free deaths built up to a kill.
+		BlockFreeGangKills: true,
+		// #7141: Elenda's growth on each death.
+		BlockSourceGrowth: true,
 
 		LandsWanted:  5,
 		KeepMinLands: 2,
@@ -5206,6 +5319,9 @@ func BaselineConfig() Config {
 	c.BlockSpareKill = false
 	c.BlockSpendsCheapest = false
 	c.BlockFreeSurvivors = false
+	c.BlockOwnDamageBonus = false
+	c.BlockFreeGangKills = false
+	c.BlockSourceGrowth = false
 	c.TapKeepsBlockers = false
 	// #2677 and #2691: land searches by colour, discards by distance.
 	c.LandColorNeed = 0
@@ -5261,6 +5377,7 @@ func BaselineConfig() Config {
 	c.PricePickedRemoval = false
 	c.PriceSacrificePayoffs = false
 	c.SacrificeSurplusLands = false
+	c.DiscardSeesGraveyard = false
 	c.PriceSelfEvasion = false
 	c.PriceAnimateAttacks = false
 	c.PricePlusMinusX = false
@@ -5329,6 +5446,8 @@ func BaselineConfig() Config {
 	c.RemovalByThreat = false
 	c.GradeLeaderBoost = false
 	c.PriceLordAnthems = false
+	c.PriceCastMVDamage = false
+	c.EnterDoomSkipsClock = false
 	c.LethalHitByLife = false
 	c.CommanderSwingLethal = false
 	c.ReleaseMarkedKills = false
@@ -5433,11 +5552,16 @@ func BaselineConfig() Config {
 	c.RefuseEmptyActivations = false
 	c.PriceExilePuts = false
 	c.PriceForeignExilePuts = false
+	c.PriceConvertPicks = false
 	c.PriceTokenCopyPicks = false
 	c.ActivationsWaitOffTurn = false
 	c.DestroyAnotherOnly = false
 	c.SearchColorsAhead = false
 	c.SearchNextTurnAnyEntry = false
+	c.SacrificePickPayoffs = false
+	c.LeftoverKeepsTreasures = false
+	c.SearchReadsDest = false
+	c.NextTurnHandLand = false
 	c.PriceMassReturns = false
 	c.RememberEnterPayoffs = false
 	c.PriceTargetOutcomes = false
@@ -5539,6 +5663,7 @@ func BaselineConfig() Config {
 	c.PriceClampDraws = false
 	c.SacrificedRockUntaps = false
 	c.ClampKillsFirst = false
+	c.ClampKeepsEquipment = false
 	c.PricePlayerPickGains = false
 	c.StealLeavesWithOwner = false
 	c.ChargeOwnCastLife = false
@@ -5818,6 +5943,11 @@ type state struct {
 	// lifelinkBlocks is Config.LifelinkBlocks for the free functions
 	// that ask whether a swing kills a seat (lifelink_blocks.go).
 	lifelinkBlocks bool
+	// blockBase is, inside decideBlock under Config.BlockOwnDamageBonus,
+	// the board's own card for each creature whose damage the block's
+	// copy of the board changed (block_own_amps.go, #7141). Nil
+	// elsewhere.
+	blockBase map[string]*protocol.CardView
 	// damageAmps is Config.DamageAmplifiers for the free functions
 	// (damage_bonus.go, #6638).
 	damageAmps bool

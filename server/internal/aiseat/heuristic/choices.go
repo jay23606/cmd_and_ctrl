@@ -464,6 +464,8 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 				v -= st.sacrificeLoss(p.cfg, c)
 			}
 		}
+		// #7241: the death payoffs it keeps fire (sacrifice_pick.go).
+		v += p.sacrificePickPayoffs(st, cp.CardIDs)
 		return v, "sacrifice the least"
 
 	case choiceSearchLibrary:
@@ -490,7 +492,7 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		for _, id := range cp.CardIDs {
 			c := lookup(id)
 			// #6634: and how a land enters (search_entry.go).
-			v += st.searchValue(p.cfg, c) + p.searchEntryValue(st, c)
+			v += st.searchValue(p.cfg, c) + p.searchEntryValue(st, c, ch)
 		}
 		// #3053: a search for a stated quality may find nothing even
 		// against one match, so "find nothing" is on the menu for every
@@ -655,6 +657,8 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 					v -= st.sacrificeLoss(p.cfg, c)
 				}
 			}
+			// #7241: the death payoffs it keeps fire (sacrifice_pick.go).
+			v += p.sacrificePickPayoffs(st, cp.CardIDs)
 			return v, "sacrifice the least"
 		}
 		// #4683: a blight's pick puts -1/-1 counters on the named
@@ -671,6 +675,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		// free_play_pick.go).
 		if v, ok := p.valuePlayFree(st, ch, cp.CardIDs); ok {
 			return v, "play it for free"
+		}
+		// #6764: a pick that makes a token for the card it moves
+		// (Currency Converter, convert_pick.go).
+		if v, ok := p.valueConvertPick(st, ch, cp.CardIDs); ok {
+			return v, "convert it into a token"
 		}
 		// #2680: a prompt that says the named card goes onto the
 		// battlefield is not a discard (puts.go).
