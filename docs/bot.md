@@ -3286,6 +3286,21 @@ permanent spell, a draw or a ramp spell keeps the instant bar.
 `heuristic-instantcounterbar` turns it off in the arena;
 `BaselineConfig` leaves it off.
 
+An opponent's edict engine is priced by what it takes
+(`Config.PriceEdictEngines`, `edict_engine.go`, #6696). A permanent spell
+whose triggered rows declare a death payoff with an untargeted `remove`
+(Grave Pact, Dictate of Erebos: each other player sacrifices a creature
+whenever one of its caster's creatures dies) costs, besides its body, the
+bot's cheapest creatures, one for each edict it makes over a turn or two:
+each such row, times the caster's creatures up to `edictDeathCap` (3),
+times one more trigger for each `death_extra_triggers` its caster
+controls (Teysa Karlov). The stack carries a card's `ability_rows` since
+this change, so the counter can read them. Before it, Grave Pact cast
+beside Dictate of Erebos and Teysa with twenty tokens to feed them was a
+1.2 enchantment, under a pitched Force of Negation's two-card reserve, and
+the bot passed (`judged-048b60bb-2057-s2`). `heuristic-noedictengines`
+turns it off in the arena; `BaselineConfig` leaves it off.
+
 ### A counter priced by what it saves (#6717, S75)
 
 `Config.PriceCounterSaves` (`counter_saves.go`) prices a counter by what
@@ -3606,6 +3621,27 @@ the flat price of a burn spell of unknown size. A Tempt with Mayhem copy
 of Reality Shift had re-picked the bot's own Atraxa, and a Grapeshot copy
 had gone at a 3/4 it could not kill over a 2-loyalty Kiora.
 `heuristic-nocopyretargets` turns it off; `BaselineConfig` leaves it off.
+
+With `Config.PriceCombatDoom` (`combat_doom.go`, #7099), a removal or
+damage pick at an opposing creature that this combat's damage still to
+come already kills is priced at nothing, as `PriceStackDoom` does for the
+stack. The damage is the bot's blockers' on an attacker, or the bot's
+attacker's on its only blocker. In the first-strike damage step only a
+double striker or a creature without first strike deals any more (CR
+510.4); earlier, a dealer the doomed creature's first strike could kill
+first is left out. Boros Reckoner's trigger had put its damage on a
+Kellogg that Ainok Survivalist's regular damage was about to kill, over
+the Olivia attacking it unblocked. `heuristic-nocombatdoom` turns it off;
+`BaselineConfig` leaves it off.
+
+With `Config.PriceSagaChapters` (`saga_chapters.go`, #6719), removal at
+an opposing noncreature Saga is priced at the share of its chapters still
+to come: a chapter whose lore counter is on it has already triggered, and
+the Saga goes after its last (CR 704.5s). Loran of the Third Path's
+destroy had taken The Mending of Dominaria at lore 1 of 3 over an
+opponent's Guardian Project. A Saga creature and a Saga that transforms
+keep their whole price. `heuristic-wholesagas` turns it off;
+`BaselineConfig` leaves it off.
 
 With `Config.PriceBeneficialRows` (#6715), the same price covers the
 bot's own activations: a pick of an activated row's `Beneficial` clause
@@ -4632,6 +4668,16 @@ and holdUp's reserve. Before, Sol Ring was held in hand beside Mortify
 and Thought Vessel beside Archivist of Oghma, and the cleanup discarded
 each. `heuristic-holdspendscolours` turns it off; `BaselineConfig`
 leaves it off.
+
+`Config.RockBeforeAnyHold` drops the cleanup condition for a pass a
+hold rewrite made (`hold up: …`, `plan: held …`, `hold for an
+opponent's turn: …`), in either main phase: a late rock whose own mana
+keeps the held card payable costs the hold nothing and makes mana from
+the next turn on. judged17's `judged-306ddbea-988-s0` passed with
+Ulamog's Nullifier held and Talisman of Indulgence in a hand under its
+maximum size; the Talisman costs two and adds one back, and the six
+sources left still pay the Nullifier. `heuristic-rockwaitsforhold`
+turns it off; `BaselineConfig` leaves it off.
 
 ### Held removal and the attack it opens (#6719, S75)
 

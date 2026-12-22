@@ -1712,6 +1712,10 @@ func (st *state) cardTargetValue(cfg Config, id string) float64 {
 			// stack_doom.go: the stack already removes it.
 			return 0
 		}
+		if cfg.PriceCombatDoom && st.combatDoomed(c) {
+			// #7099 (combat_doom.go): this combat already kills it.
+			return 0
+		}
 		// #7070 (stack_sweep.go): what a sweep on the stack leaves.
 		left := st.sweepLeaves(cfg, c)
 		if left <= 0 {
@@ -1733,6 +1737,10 @@ func (st *state) cardTargetValue(cfg Config, id string) float64 {
 		base += st.attackTaxRelief(cfg, c)
 		// #7073 (opponent_amps.go): the damage an amplifier adds.
 		base += st.opponentAmpThreat(cfg, c)
+		if cfg.PriceSagaChapters {
+			// #6719 (saga_chapters.go): the chapters a Saga has left.
+			base *= sagaShareLeft(c)
+		}
 		// #2679: a commander comes back from the command zone, unless
 		// its next hit kills the bot (removal_threat.go, #6660).
 		return st.threatRemovalValue(cfg, c, base) * left

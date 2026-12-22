@@ -10074,3 +10074,115 @@ no winner: its window is rare. Both are kept because each removes a
 clearly wrong decision (no attack with a 92-damage kill on the table; a
 wipe that kills only the bot's own board), with no regression in games or
 the suite. #7124 (the ramp seat decking itself while ahead) is left open.
+
+
+## A pick at what combat already kills (#7099, S75)
+
+`Config.PriceCombatDoom` (`combat_doom.go`, described in [bot.md](bot.md))
+prices a removal or damage pick at an opposing creature that the bot's
+creatures in combat with it still deal lethal damage this combat at
+nothing. Off, the arena's `heuristic-nocombatdoom`.
+
+`judged-02507ae5-587-s1` (Boros Reckoner's damage at the Kellogg that
+Ainok Survivalist's regular damage kills, over the unblocked Olivia)
+passes and leaves `known-misses.txt`. `TestReckonerSkipsWhatCombatAlreadyKills`
+reproduces the old pick, and `TestCombatDoomReadsTheDamageStillToCome`
+covers first strike, double strike, deathtouch and indestructible.
+
+| measurement | tables | seeds | games | result |
+|---|---|---|---:|---|
+| head to head against `heuristic-nocombatdoom` | precon (all six) | 136000–136011 | 144 | 72 / 144, 50.0% (41.9–58.1), Elo +0; every deal split |
+| against the pin, with this and the Saga change below | precon | 136200–136203 | 48 | 28 / 48, 58.3% (44.3–71.2), Elo +58; pairs 6 / 2 / 16 split |
+| against the pin, develop `2fa3864fc` | precon | 136200–136203 | 48 | 28 / 48, the same winner and length in all 48 games |
+
+The windows are rare, so the games cannot tell it from noise. It is kept
+because it removes a clearly wrong pick. The suite goes from 1016 to 1017
+of 1143 on develop `2fa3864fc`, with no new miss.
+
+## A Saga is worth the chapters it has left (#6719, S75)
+
+`Config.PriceSagaChapters` (`saga_chapters.go`, described in
+[bot.md](bot.md)) prices removal at an opposing noncreature Saga at the
+share of its chapters still to come. Off, the arena's
+`heuristic-wholesagas`.
+
+`judged-b602e94c-920-s3` (Loran destroys The Mending of Dominaria at lore
+1 of 3, 3.44, over Guardian Project, 3.04) passes and leaves
+`known-misses.txt`: the Saga is now 2.29. `TestLoranSkipsASagaWithChaptersSpent`
+reproduces the old pick, and `TestSagaShareLeft` covers lore 0 to 3, a
+Saga creature and a Saga that transforms.
+
+| measurement | tables | seeds | games | result |
+|---|---|---|---:|---|
+| head to head against `heuristic-wholesagas` | precon OTC, DSC, LCC (the precons with a Saga) | 136100–136107 | 48 | 24 / 48, 50.0% (36.4–63.6), Elo +0; every deal split |
+| against the pin | precon | 136200–136203 | 48 | see the combat-doom table above: the same winner as develop in all 48 games |
+
+Sagas are rare targets in these games, so they cannot tell the change
+from noise. It is kept because it removes a clearly wrong pick. With the
+combat-doom change below it, the suite goes from 1017 to 1018 of 1143,
+with no new miss.
+## A counter at an edict engine (#6696, S75)
+
+`Config.PriceEdictEngines` (`edict_engine.go`, described in [bot.md](bot.md))
+prices a counter at an opponent's Grave Pact by the creatures its edicts
+take from the bot. The stack now carries a card's `ability_rows`
+([protocol.md](protocol.md)), so the counter can read the triggered row.
+
+`judged-048b60bb-2057-s2` (round 9, turn 38: Grave Pact cast beside Dictate
+of Erebos and Teysa Karlov with twenty creatures behind them, and the bot
+holding Force of Negation with Mana Drain to pitch) passes and leaves
+`known-misses.txt`. Its frozen view's Grave Pact on the stack gains the
+triggered row a live view now sends (additive, no other field touched).
+`TestForceOfNegationAtGravePactPosition` fails with the switch off;
+`TestForceOfNegationCountersAFedGravePact` and
+`TestForceOfNegationKeepsItsCardsOffAnUnfedGravePact` pin the price.
+
+Decks from the `work/s82-cards` dump with its 35 `reversible_card`
+printings flattened, lockstep, rotation, turn budget 60, Wilson 95%
+intervals, no stalls, develop `2fa3864fc` (roll-up 22) plus the change,
+2026-12-21 UTC.
+
+| measurement | seeds | games | result | deal pairs: current / baseline / split |
+|---|---|---:|---|---|
+| head to head against `heuristic-noedictengines`, curated A–C | 139000–139023 | 144 | 72 / 72, 50.0% (41.9–58.1), Elo +0 | 0 / 0 / 72 |
+| `boteval strength` against the pin, curated A–C | 139200–139207 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0 | 3 / 3 / 18 |
+| strength suite | | 1143 positions | 1017, the pin 477 (develop 1016); no new miss | |
+
+Against the pin, every game had the same winner on the same turn as
+`heuristic-noedictengines` on the same deals. Develop's binary on those
+deals went 23 / 25: the stack's new `ability_rows` reach both sides'
+policies, and 3 of the 48 games differ from develop with the switch on
+or off. Seed 139200 on table A (first seating) went to today's seat on
+turn 9 where develop's pin won on turn 12; two other games kept their
+winner and ended on another turn. The head to head is a mirror: Grave Pact and Dictate of Erebos
+are in mono-black-aristocrats and orzhov-aristocrats, which meet the
+counter decks on tables A and C, but no game reached the window. The
+change is kept for the judged decision it fixes.
+## Frozen views refreshed: Alexios's control pass (#6696, S75)
+
+Alexios, Deimos of Kosmos declares `control_passes_each_upkeep` (#6924), but
+the judged windows that hold it were frozen before that, so those positions
+still read a creature that stays with the bot. As with #6655's Grumgully
+refresh, the views now carry what a live view sends (additive, no other
+field touched): the purpose on each Alexios on the battlefield or in a hand,
+in 7 positions. A graveyard Alexios is left alone, since a live view sends a
+graveyard card's purpose only when it can be cast from there, and so is
+`judged-2761663f-3565-s2`'s `final_board`, which is a summary with no
+`purpose` field.
+
+This is `feat/bot-r11-removal6-2`'s Alexios half, which was returned from
+#6980 and never re-queued; its `bites` half is left out, because
+`judged-a8d07aa9-807-s2` passes on develop without it (#7069) and the
+refresh made `judged-199558c5-1241-s3` a new miss.
+
+- `judged-1e740b5f-1625-s0` (#6696: Beast Within at the bot's own Alexios as
+  its control-change trigger waits, at 4 life) passes and leaves
+  `known-misses.txt`.
+- `judged-1e740b5f-1581-s0` (#6722) now passes with
+  `Config.DevelopAfterKill` off too, so it leaves `TestKillTurnOrder`, as
+  the kills5 lane agreed on #6980. `TestSwingBeforeTheDryad` still pins
+  that switch.
+
+Test data only, so no game plays differently. Strength suite on develop
+`2fa3864fc` (roll-up 22): 1017 of 1143 against develop's 1016, the pin 477
+on both, no new miss.

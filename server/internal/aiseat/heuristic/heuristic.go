@@ -294,6 +294,13 @@ type Config struct {
 	// KillGuardValue is what a counterspell guarding that kill is worth
 	// when it is cast (CounterGuardsKill).
 	KillGuardValue float64
+	// PriceEdictEngines prices a counter at an opponent's permanent
+	// spell whose triggered rows make the bot sacrifice a creature for
+	// each death on its caster's side (Grave Pact, Dictate of Erebos) by
+	// the creatures those edicts take from the bot (edict_engine.go,
+	// #6696). On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noedictengines`.
+	PriceEdictEngines bool
 	// HoldSelectionForEndStep extends HoldDrawsForEndStep to an instant
 	// that puts chosen cards into the bot's hand (a declared Tutors: Dig
 	// Through Time, Mystical Teachings), delve paid or not (eot_draws.go,
@@ -394,6 +401,14 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-noattackersave`.
 	CreditAttackerRemoval bool
+	// EvasiveAttackSave reads the combat damage coming at the bot in an
+	// opponent's declare attackers step when the bot's untapped
+	// creatures can block none of the attackers (fliers against a
+	// ground team), for CreditAttackerRemoval and DrawSavesFromLethal
+	// (attacker_save.go, #7089). Off, an untapped creature of any kind
+	// leaves that step unread. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-noevasivesave`.
+	EvasiveAttackSave bool
 	// DrawSavesFromLethal releases a draw instant held for the end step
 	// when its declared X life gain (Purpose.GainLifeX, Sphinx's
 	// Revelation) keeps the bot alive through the combat damage coming
@@ -1951,6 +1966,20 @@ type Config struct {
 	// the pick is priced as a plain target, as before. On in
 	// DefaultConfig; off in BaselineConfig.
 	PriceCopyRetargets bool
+	// PriceCombatDoom prices a removal or damage pick at an opposing
+	// creature that this combat's damage still to come from the bot's
+	// creatures already kills at nothing (combat_doom.go, #7099): Boros
+	// Reckoner's damage at the Kellogg that Ainok Survivalist's regular
+	// damage is about to kill. Off, the arena's `heuristic-nocombatdoom`,
+	// the pick is priced as removal of the creature, as before. On in
+	// DefaultConfig; off in BaselineConfig.
+	PriceCombatDoom bool
+	// PriceSagaChapters prices removal at an opposing noncreature Saga by
+	// the share of its chapters still to come (saga_chapters.go, #6719):
+	// The Mending of Dominaria at lore 1 of 3 at two thirds. Off, the
+	// arena's `heuristic-wholesagas`, it is priced as a whole permanent,
+	// as before. On in DefaultConfig; off in BaselineConfig.
+	PriceSagaChapters bool
 	// PriceUnpaidWard prices a trigger's pick of an opponent's permanent
 	// whose ward the bot cannot pay now (mana, life or a card) as no pick
 	// (ward_targets.go, #6896): ward counters the ability (CR 702.21a).
@@ -2429,6 +2458,14 @@ type Config struct {
 	// worst tap, and Sol Ring was held in hand beside Mortify and
 	// discarded at cleanup. On in DefaultConfig; off in BaselineConfig.
 	HoldKeepsColours bool
+	// RockBeforeAnyHold extends HoldKeepsColours' rockBeforeHold past
+	// the cleanup discard: a hold's pass in the turn's last main phase
+	// casts first a late mana rock whose own mana keeps the held card
+	// payable, whether or not the cleanup would discard it
+	// (hold_keeps_colours.go, #7061; judged17's Talisman of Indulgence
+	// beside a held Ulamog's Nullifier). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-rockwaitsforhold`.
+	RockBeforeAnyHold bool
 	// DiscardBySources prices a land the bot might discard (the cleanup
 	// discard, a loot, a rummage) by its mana sources, tapped or not,
 	// rather than its untapped mana (card_choices.go, #3615): tapped out
@@ -3686,6 +3723,10 @@ func DefaultConfig() Config {
 		StunSkipsStunned: true,
 		// #7099: a copy's new target by what the copy does.
 		PriceCopyRetargets: true,
+		// #7099: and no pick at what this combat already kills.
+		PriceCombatDoom: true,
+		// #6719: a Saga is worth the chapters it has left.
+		PriceSagaChapters: true,
 		// #6896: no trigger at a ward it cannot pay.
 		PriceUnpaidWard: true,
 		// #6897: a planeswalker near its ultimate, and no focus bonus
@@ -3848,6 +3889,8 @@ func DefaultConfig() Config {
 		// #6770: a counterspell guards a kill set up for next turn.
 		CounterGuardsKill: true,
 		KillGuardValue:    8.0,
+		// #6696: a counter at Grave Pact by the creatures it takes.
+		PriceEdictEngines: true,
 		// #6593 round 13: card selection waits for the end step too, and
 		// Fact or Fiction's kept pile is half of what it reveals.
 		HoldSelectionForEndStep: true,
@@ -3878,6 +3921,7 @@ func DefaultConfig() Config {
 		PriceFreeActivations: true,
 		// #7089: removal at an attacker is credited with the kill it stops.
 		CreditAttackerRemoval: true,
+		EvasiveAttackSave:     true,
 		// #7087: a held draw's life gain is cast against lethal combat.
 		DrawSavesFromLethal: true,
 		// #7087: and against a burn spell or drain on the stack.
@@ -3911,6 +3955,8 @@ func DefaultConfig() Config {
 		KeepManaSources: true,
 		// #7061: a rock beside a held instant, its colours kept.
 		HoldKeepsColours: true,
+		// #7061: and a rock whose mana keeps the hold payable is cast.
+		RockBeforeAnyHold: true,
 		// #6612: a buff Aura is worth a share of its host.
 		ShareAuraBenefit: true,
 		// #6787: the land drop before a hold.
@@ -4498,6 +4544,8 @@ func BaselineConfig() Config {
 	c.BeneficialLandsSkipCreatures = false
 	c.StunSkipsStunned = false
 	c.PriceCopyRetargets = false
+	c.PriceCombatDoom = false
+	c.PriceSagaChapters = false
 	c.PriceUnpaidWard = false
 	c.AttackUltimates = false
 	c.UntaxedFocus = false
@@ -4578,6 +4626,7 @@ func BaselineConfig() Config {
 	c.EndStepDrawRoom = false
 	c.HoldAttackBounce = false
 	c.CounterGuardsKill = false
+	c.PriceEdictEngines = false
 	c.HoldSelectionForEndStep = false
 	c.EndStepDrawEdge = 0
 	c.PricePileHalf = false
@@ -4593,6 +4642,7 @@ func BaselineConfig() Config {
 	c.PriceReplacedValue = false
 	c.PriceFreeActivations = false
 	c.CreditAttackerRemoval = false
+	c.EvasiveAttackSave = false
 	c.DrawSavesFromLethal = false
 	c.LifeSaveReadsStack = false
 	c.CastWaitsForOwnStack = false
@@ -4607,6 +4657,7 @@ func BaselineConfig() Config {
 	c.OrderDiscards = false
 	c.KeepManaSources = false
 	c.HoldKeepsColours = false
+	c.RockBeforeAnyHold = false
 	c.DiscardBySources = false
 	c.LandBeforeHold = false
 	c.FetchBeforeCasts = false
