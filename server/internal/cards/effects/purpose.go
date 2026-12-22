@@ -93,11 +93,13 @@ import (
 //     one that gives nothing, or one that takes power or toughness away
 //     (#4320); TeamPumpPerCreature or TeamPumpMinPower without a TeamPump;
 //   - LoseLifeEachOpponentX anywhere but the card (#6594), GainLifeX
-//     anywhere but the card (#7087),
+//     anywhere but the card (#7087), HalvesX anywhere but the card or
+//     without DrawsIsX or GainLifeX (#7138),
 //     DevotionDrain anywhere but the card, beside it, or
 //     naming a letter outside WUBRG (#6724), a DamageBonus anywhere
 //     but the card, adding nothing or naming a letter outside WUBRG
-//     (#6638), OpponentsCantBlock anywhere but the card (#6610), and
+//     (#6638), OpponentsCantBlock anywhere but the card (#6610),
+//     ForcesOpponentsAttack anywhere but an activated row (#7041), and
 //     CounterRefundsMana or CounterUnlessPays anywhere but the card
 //     (#6657, #6717), and a CounterUnlessPays below zero;
 //   - ResolutionMana anywhere but an activated row of the controller's
@@ -356,6 +358,9 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.GainLifeX && slot != PurposeOnCard {
 		fail("sets GainLifeX off the card — it is the announced X of a spell (#7087)")
 	}
+	if p.HalvesX && (slot != PurposeOnCard || !p.DrawsIsX && !p.GainLifeX) {
+		fail("sets HalvesX off the card or without DrawsIsX or GainLifeX — it halves the announced X they read (#7138)")
+	}
 	if d := p.DevotionDrain; d != "" {
 		if slot != PurposeOnCard {
 			fail("sets DevotionDrain off the card — it is a permanent's enters drain (#6724)")
@@ -380,6 +385,9 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	}
 	if p.OpponentsCantBlock && slot != PurposeOnCard {
 		fail("sets OpponentsCantBlock off the card — it is a spell's effect on the opponents' blockers (#6610)")
+	}
+	if p.ForcesOpponentsAttack && slot != PurposeOnActivated {
+		fail("sets ForcesOpponentsAttack off an activated row — it is Bident of Thassa's row's requirement on the opponents' creatures (#7041)")
 	}
 	if p.CounterRefundsMana && slot != PurposeOnCard {
 		fail("sets CounterRefundsMana off the card — it is the refund of a counterspell (#6657)")
@@ -459,6 +467,9 @@ func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
 		if p.HalvesLife {
 			fail("sets HalvesLife without Fires — it is what one firing of a combat_damage_to_player row does (#6791)")
 		}
+		if p.AttackerCounters != 0 {
+			fail("sets AttackerCounters without Fires — it is what one firing of a combat_damage_to_player row does (#6724)")
+		}
 		return
 	}
 	if slot != PurposeOnTriggered {
@@ -506,6 +517,9 @@ func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
 	}
 	if p.HalvesLife && p.Fires != game.FiresCombatDamageToPlayer {
 		fail("sets HalvesLife on a row that does not fire on its source dealing combat damage to a player (#6791)")
+	}
+	if p.AttackerCounters < 0 || (p.AttackerCounters != 0 && p.Fires != game.FiresCombatDamageToPlayer) {
+		fail("sets AttackerCounters below 0, or on a row that does not fire on its source dealing combat damage to a player (#6724)")
 	}
 	if (p.AttackersAtLeast > 0) != (p.Fires == game.FiresPlayerAttacks) {
 		fail("sets AttackersAtLeast without Fires player_attacks, or player_attacks without AttackersAtLeast — the row fires on an attack of that many creatures (#6922)")
@@ -555,11 +569,11 @@ func checkResolutionMana(rm *game.ResolutionMana, slot PurposeSlot, fail func(st
 // trigger declares its rider on the card, as Mulldrifter's draws are,
 // and a modal trigger's bullet on that bullet.
 func checkRiders(p game.Purpose, slot PurposeSlot, fail func(string)) {
-	if p.Scry < 0 || p.Learn < 0 || p.Discover < 0 || p.Amass < 0 || p.RingTempts < 0 {
+	if p.Scry < 0 || p.Learn < 0 || p.Discover < 0 || p.Amass < 0 || p.RingTempts < 0 || p.Populate < 0 || p.Proliferate < 0 {
 		fail("has a negative rider (#4978)")
 	}
-	if slot == PurposeOnTriggered && (p.Scry != 0 || p.Learn != 0 || p.Discover != 0 || p.Amass != 0 || p.RingTempts != 0) {
-		fail("declares a rider (scry, learn, discover, amass, the Ring tempting) on a triggered row, which nothing reads — an enters trigger's rider is the card's own purpose (#4978)")
+	if slot == PurposeOnTriggered && (p.Scry != 0 || p.Learn != 0 || p.Discover != 0 || p.Amass != 0 || p.RingTempts != 0 || p.Populate != 0 || p.Proliferate != 0) {
+		fail("declares a rider (scry, learn, discover, amass, the Ring tempting, populate, proliferate) on a triggered row, which nothing reads — an enters trigger's rider is the card's own purpose (#4978)")
 	}
 }
 
@@ -1404,6 +1418,8 @@ func WithRiders(p, r game.Purpose) game.Purpose {
 	p.Learn += r.Learn
 	p.Amass += r.Amass
 	p.RingTempts += r.RingTempts
+	p.Populate += r.Populate
+	p.Proliferate += r.Proliferate
 	p.Answers |= r.Answers
 	if r.Discover != 0 {
 		p.Discover = r.Discover

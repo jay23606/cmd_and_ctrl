@@ -293,6 +293,10 @@ type PurposeView struct {
 	// source hits loses half their life, rounded up (#6791): Shredder,
 	// Shadow Master's.
 	HalvesLife bool `json:"halves_life,omitempty"`
+	// AttackerCounters: on a combat_damage_to_player row, the +1/+1
+	// counters one firing puts on each attacking creature its controller
+	// controls (#6724): Drana, Liberator of Malakir's 1.
+	AttackerCounters int `json:"attacker_counters,omitempty"`
 	// LifeGain is the life its controller gains.
 	LifeGain int `json:"life_gain,omitempty"`
 	// AwakenLand is the N of "Awaken N—[cost]": the +1/+1 counters put
@@ -391,6 +395,9 @@ type PurposeView struct {
 	// GainLifeX: on a spell, its controller gains X life, X the cast's
 	// announced X (#7087): Sphinx's Revelation.
 	GainLifeX bool `json:"gain_life_x,omitempty"`
+	// HalvesX: its draws_is_x and gain_life_x amounts are half the
+	// announced X, rounded down (#7138): Hydroid Krasis.
+	HalvesX bool `json:"halves_x,omitempty"`
 	// DevotionDrain: as it enters, each opponent loses X life, X its
 	// controller's devotion to these colour letters with it on the
 	// battlefield (#6724): Gray Merchant of Asphodel "B".
@@ -403,6 +410,10 @@ type PurposeView struct {
 	// opponents control can block this turn (#6610): Taunt from the
 	// Rampart.
 	OpponentsCantBlock bool `json:"opponents_cant_block,omitempty"`
+	// ForcesOpponentsAttack: on an activated row, the creatures its
+	// controller's opponents control attack this turn if able (#7041):
+	// Bident of Thassa.
+	ForcesOpponentsAttack bool `json:"forces_opponents_attack,omitempty"`
 	// CounterRefundsMana: on a counterspell, its controller later adds
 	// mana equal to the countered spell's mana value (#6657): Mana Drain.
 	CounterRefundsMana bool `json:"counter_refunds_mana,omitempty"`
@@ -424,6 +435,11 @@ type PurposeView struct {
 	Discover   int `json:"discover,omitempty"`
 	Amass      int `json:"amass,omitempty"`
 	RingTempts int `json:"ring_tempts,omitempty"`
+	// Populate is the times it populates (CR 701.36a) and Proliferate
+	// the times it proliferates (CR 701.34a), riders too (#7041,
+	// Cayth, Famed Mechanist's two bullets).
+	Populate    int `json:"populate,omitempty"`
+	Proliferate int `json:"proliferate,omitempty"`
 	// Targets is what happens to each target the statement names, one
 	// entry per target clause, keyed by the clause's slot: the slot a
 	// move's `targets[].slot` names, within the statement this purpose
@@ -535,6 +551,9 @@ func (p *PurposeView) Priced() bool {
 	// How a removal removes and when a survive holds qualify Answers
 	// (#6789).
 	q.RemovesByExile, q.SurviveNeedsGift, q.RemovesByBounce = false, false, false
+	// A forced attack is priced by its own reader (#7041,
+	// forced_attack.go), which keeps the row's flat price otherwise.
+	q.ForcesOpponentsAttack = false
 	// And a ping for each attacker, by the swing it adds to (#6724,
 	// attack_pings.go): the card's cast is priced as before.
 	q.DamageDefender = 0
@@ -544,6 +563,9 @@ func (p *PurposeView) Priced() bool {
 	// And a hit's halving, by the block it prices (#6791,
 	// block_halving.go): the card's cast is priced as before.
 	q.HalvesLife = false
+	// And a hit's counters on the attackers, by the swing they add to
+	// (#6724, first_strike_counters.go).
+	q.AttackerCounters = 0
 	return q != PurposeView{}
 }
 
@@ -659,6 +681,9 @@ type TargetReturnView struct {
 	LifeEqualToPower bool `json:"life_equal_to_power,omitempty"`
 	Lands            int  `json:"lands,omitempty"`
 	LandsUntapped    int  `json:"lands_untapped,omitempty"`
+	// FaceDown is the face-down 2/2 creatures the target's controller
+	// puts onto the battlefield (a manifest, a manifest dread), #6724.
+	FaceDown int `json:"face_down,omitempty"`
 }
 
 // SavesView is game.Saves on the wire: the class of its controller's
@@ -919,10 +944,13 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		DamageEachOpponent:          p.DamageEachOpponent,
 		DamageDefender:              p.DamageDefender,
 		HalvesLife:                  p.HalvesLife,
+		AttackerCounters:            p.AttackerCounters,
 		LoseLifeEachOpponentX:       p.LoseLifeEachOpponentX,
 		GainLifeX:                   p.GainLifeX,
+		HalvesX:                     p.HalvesX,
 		DevotionDrain:               p.DevotionDrain,
 		OpponentsCantBlock:          p.OpponentsCantBlock,
+		ForcesOpponentsAttack:       p.ForcesOpponentsAttack,
 		CounterRefundsMana:          p.CounterRefundsMana,
 		CounterUnlessPays:           p.CounterUnlessPays,
 		LifeGain:                    p.LifeGain,
@@ -950,6 +978,8 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		Discover:                    p.Discover,
 		Amass:                       p.Amass,
 		RingTempts:                  p.RingTempts,
+		Populate:                    p.Populate,
+		Proliferate:                 p.Proliferate,
 		Aura:                        string(p.Aura),
 		FlashCleanupSacrifice:       p.FlashCleanupSacrifice,
 		Fires:                       string(p.Fires),
@@ -1058,6 +1088,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 				out[i].Returns = &TargetReturnView{
 					CreatureTokens: r.CreatureTokens, TokenPower: r.TokenPower, TokenToughness: r.TokenToughness,
 					LifeEqualToPower: r.LifeEqualToPower, Lands: r.Lands, LandsUntapped: r.LandsUntapped,
+					FaceDown: r.FaceDown,
 				}
 			}
 		}

@@ -5342,6 +5342,13 @@ export interface PurposeView {
   discover?: number;
   amass?: number;
   ring_tempts?: number;
+  // #7041: times it populates (CR 701.36a) and proliferates (CR
+  // 701.34a), riders too. Bot data.
+  populate?: number;
+  proliferate?: number;
+  // #7041: on an activated row, the opponents' creatures attack this
+  // turn if able (Bident of Thassa). Bot data.
+  forces_opponents_attack?: boolean;
   // #3072: on a landfall row, what it pays for each land that enters
   // under its controller's control.
   landfall_payoff?: LandfallPayoffView;
@@ -5493,6 +5500,7 @@ export interface TargetReturnView {
   life_equal_to_power?: boolean;
   lands?: number;
   lands_untapped?: number;
+  face_down?: number;
 }
 
 // LandfallPayoffView is what a landfall row pays its controller for each

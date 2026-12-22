@@ -473,6 +473,12 @@ type Purpose struct {
 	// source hits loses half their life, rounded up (#6791): Shredder,
 	// Shadow Master's. Refused on any other row.
 	HalvesLife bool
+	// AttackerCounters: on a combat_damage_to_player row, the +1/+1
+	// counters one firing puts on each attacking creature its controller
+	// controls (#6724): Drana, Liberator of Malakir's 1. With first
+	// strike they land before the regular damage step (CR 510.4). Refused
+	// on any other row.
+	AttackerCounters int
 	// LifeGain is the life its controller gains: Resolute Survivors' 1.
 	LifeGain int
 	// LoseLifeEachOpponent is the life each opponent loses, on a
@@ -492,6 +498,12 @@ type Purpose struct {
 	// reader multiplies by the cast's X, as LoseLifeEachOpponentX is.
 	// Refused off the card.
 	GainLifeX bool
+	// HalvesX is set beside DrawsIsX or GainLifeX when the amount is half
+	// the announced X, rounded down (#7138): Hydroid Krasis's "you gain
+	// half X life and draw half X cards. Round down each time." A reader
+	// takes X/2 where it would take X. Refused without one of them, and
+	// off the card.
+	HalvesX bool
 	// DevotionDrain is set on a permanent whose enters
 	// effect makes each opponent lose X life, X its controller's
 	// devotion (CR 700.5) to these colour letters, counted with the
@@ -514,6 +526,14 @@ type Purpose struct {
 	// restriction does it; this only says so, so a reader can count the
 	// attack it opens. Refused off the card.
 	OpponentsCantBlock bool
+	// ForcesOpponentsAttack is set on an activated row after which the
+	// creatures its controller's opponents control attack this turn if
+	// able (#7041, CR 508.1d): Bident of Thassa's "{1}{U}, {T}". Only
+	// the turn's active player's creatures can attack, so a reader
+	// counts that player's creatures, and the requirement does nothing
+	// on its controller's own turn. The engine's requirement does it;
+	// this only says so.
+	ForcesOpponentsAttack bool
 	// CounterRefundsMana is set on a counterspell whose controller later
 	// adds mana equal to the countered spell's mana value (#6657): Mana
 	// Drain's "At the beginning of your next main phase, add an amount
@@ -767,6 +787,14 @@ type Purpose struct {
 	// RingTempts is how many times the Ring tempts its controller (CR
 	// 701.54a): Claim the Precious 1.
 	RingTempts int
+	// Populate is how many times it populates (CR 701.36a): a copy of a
+	// creature token its controller controls. Cayth, Famed Mechanist's
+	// populate bullet 1 (#7041).
+	Populate int
+	// Proliferate is how many times it proliferates (CR 701.34a): one
+	// more counter of each kind on any of the permanents and players
+	// its controller chooses. Cayth's proliferate bullet 1 (#7041).
+	Proliferate int
 
 	// Targets is what happens TO each target the statement names, one
 	// entry per target clause (ADR 0126's amendment of 2026-10-08, owner
@@ -1237,6 +1265,11 @@ type TargetReturn struct {
 	// LandsUntapped is how many of those Lands enter untapped:
 	// Assassin's Trophy 1, Path to Exile 0. Never more than Lands.
 	LandsUntapped int
+	// FaceDown is the face-down 2/2 creatures the target's controller
+	// puts onto the battlefield: Reality Shift's manifest and Unwanted
+	// Remake's manifest dread 1 (#6724). Not tokens, so CreatureTokens
+	// does not count them.
+	FaceDown int
 }
 
 // IsZero reports whether nothing comes back.
@@ -1750,6 +1783,7 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 	out := Purpose{
 		Draws:                       p.Draws + o.Draws,
 		DrawsIsX:                    p.DrawsIsX || o.DrawsIsX,
+		HalvesX:                     p.HalvesX || o.HalvesX,
 		DrawsCounted:                p.DrawsCounted,
 		PileSplit:                   p.PileSplit + o.PileSplit,
 		EachPlayerDrawsX:            p.EachPlayerDrawsX || o.EachPlayerDrawsX,
@@ -1826,6 +1860,7 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 	// #4978: the riders. A discover's N is one discover's, so a fused
 	// spell keeps the half that declares one rather than adding them.
 	out.Scry, out.Learn, out.Amass, out.RingTempts = p.Scry+o.Scry, p.Learn+o.Learn, p.Amass+o.Amass, p.RingTempts+o.RingTempts
+	out.Populate, out.Proliferate = p.Populate+o.Populate, p.Proliferate+o.Proliferate
 	out.Discover = p.Discover
 	if out.Discover == 0 {
 		out.Discover = o.Discover

@@ -432,6 +432,13 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		// #2449: moving an Equipment between the bot's own creatures
 		// buys only what the new host gains (equip_move.go). Priced
 		// flat, a free equip beat passing from either side for ever.
+		// judged19 (clamp_draws.go): an equip that kills its new host
+		// for the Equipment's death draws, Skullclamp's.
+		if !across && src != nil {
+			if cv, ok := p.clampDrawValue(st, src, cp); ok {
+				return cv, "equip kills its host for the draws"
+			}
+		}
 		if !across && src != nil && st.idleEquip(p.cfg, src, cp) {
 			return idleEquipMove, "equip or reconfigure for no proven gain"
 		}
@@ -439,6 +446,13 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		// the source makes nets nothing (untap_self.go).
 		if !across && src != nil && st.idleSelfUntap(src, cp) {
 			return idleEquipMove, "untap for no net mana"
+		}
+		// #7134: a row that untaps target lands is worth the mana it nets
+		// (untap_lands.go), not its picks as removal.
+		if !across {
+			if v, why, ok := p.landUntapValue(st, cp); ok {
+				return v, why
+			}
 		}
 		// #4191: one more loyalty activation for each of the bot's
 		// planeswalkers (loyalty_grant.go), worth something only in its
@@ -648,6 +662,15 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 				v, reason, purposed = av, "activate (animate to attack)", true
 				targetV = 0
 			}
+			// #7041: Bident of Thassa's forced attack, worth the active
+			// opponent's blockers it taps for the bot's turn
+			// (forced_attack.go), and below passing when it forces nothing.
+			if fv, why, ok := p.forcedAttackValue(st, row); ok {
+				if fv == idleForcedAttack {
+					return idleForcedAttack, why
+				}
+				v, reason, purposed = fv, why, true
+			}
 			// #7080: a Class's level-up is worth what the level adds
 			// (class_level.go), in place of ActivateBase.
 			if lv, ok := p.classLevelValue(st, src, row); ok {
@@ -736,6 +759,14 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			// for its source like a priced one: a Hidden Cave's discover
 			// does not come with a free land.
 			rider := p.unpricedRiderValue(st, ps, nil)
+			// #7041: a modal row's best bullet's riders (Cayth's populate
+			// or proliferate, populate_proliferate.go).
+			if !purposed {
+				if mv, ok := p.modalRowRiderValue(st, row); ok && mv > 0 {
+					rider += mv
+					reason = "activate (its best mode)"
+				}
+			}
 			v += rider
 			// #3027: a targeted row also pays for sacrificing its source.
 			// Its target value cannot justify treating the source as free:
