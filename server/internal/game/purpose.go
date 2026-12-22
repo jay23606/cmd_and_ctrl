@@ -177,6 +177,14 @@ type Purpose struct {
 	// reader prices the survive only on a cast that promises the gift.
 	// Declared on the card only.
 	SurviveNeedsGift bool
+	// RemovesByBounce is set on a spell whose removal of its target
+	// permanent returns it to its owner's hand (#7088): Into the Roil,
+	// Repulse. Indestructible does not answer it either (CR 702.12b
+	// names only destroy and lethal damage), but the card is not lost,
+	// so it is kept apart from RemovesByExile: a reader that sacrifices
+	// its own target in response to an exile must not do so against a
+	// bounce. Declared on the card only.
+	RemovesByBounce bool
 	// Discards is how many cards its controller discards on
 	// resolution: a loot's 1, Faithless Looting's 2. A discard that is
 	// a COST is not here; it is the additional cost's own field.
@@ -199,6 +207,11 @@ type Purpose struct {
 	// hand or to the top of their library: Demonic Tutor 1, Vampiric
 	// Tutor 1, Cultivate's land to hand 1.
 	Tutors int
+	// TutorsOntoBattlefield is how many of those Tutors it puts onto
+	// the battlefield rather than into the hand (#6665): Kuldotha
+	// Forgemaster's "Search your library for an artifact card, put it
+	// onto the battlefield" 1. Never more than Tutors.
+	TutorsOntoBattlefield int
 	// SelfMillTutor is how many cards it searches out into its
 	// controller's graveyard: Entomb 1, Buried Alive 3.
 	SelfMillTutor int
@@ -460,6 +473,12 @@ type Purpose struct {
 	// source hits loses half their life, rounded up (#6791): Shredder,
 	// Shadow Master's. Refused on any other row.
 	HalvesLife bool
+	// AttackerCounters: on a combat_damage_to_player row, the +1/+1
+	// counters one firing puts on each attacking creature its controller
+	// controls (#6724): Drana, Liberator of Malakir's 1. With first
+	// strike they land before the regular damage step (CR 510.4). Refused
+	// on any other row.
+	AttackerCounters int
 	// LifeGain is the life its controller gains: Resolute Survivors' 1.
 	LifeGain int
 	// LoseLifeEachOpponent is the life each opponent loses, on a
@@ -479,6 +498,12 @@ type Purpose struct {
 	// reader multiplies by the cast's X, as LoseLifeEachOpponentX is.
 	// Refused off the card.
 	GainLifeX bool
+	// HalvesX is set beside DrawsIsX or GainLifeX when the amount is half
+	// the announced X, rounded down (#7138): Hydroid Krasis's "you gain
+	// half X life and draw half X cards. Round down each time." A reader
+	// takes X/2 where it would take X. Refused without one of them, and
+	// off the card.
+	HalvesX bool
 	// DevotionDrain is set on a permanent whose enters
 	// effect makes each opponent lose X life, X its controller's
 	// devotion (CR 700.5) to these colour letters, counted with the
@@ -501,6 +526,14 @@ type Purpose struct {
 	// restriction does it; this only says so, so a reader can count the
 	// attack it opens. Refused off the card.
 	OpponentsCantBlock bool
+	// ForcesOpponentsAttack is set on an activated row after which the
+	// creatures its controller's opponents control attack this turn if
+	// able (#7041, CR 508.1d): Bident of Thassa's "{1}{U}, {T}". Only
+	// the turn's active player's creatures can attack, so a reader
+	// counts that player's creatures, and the requirement does nothing
+	// on its controller's own turn. The engine's requirement does it;
+	// this only says so.
+	ForcesOpponentsAttack bool
 	// CounterRefundsMana is set on a counterspell whose controller later
 	// adds mana equal to the countered spell's mana value (#6657): Mana
 	// Drain's "At the beginning of your next main phase, add an amount
@@ -623,6 +656,13 @@ type Purpose struct {
 	// target player's discard is that row's Targets entry instead.
 	// Refused off an activated row of its controller's own.
 	EachOpponentDiscards int
+	// NextSpellForLife: the row lets its controller pay life equal to
+	// the mana value of the next spell they cast this turn rather than
+	// its mana cost (#6665): Marshland Bloodcaster's "{1}{B}, {T}:
+	// Rather than pay the mana cost of the next spell you cast this
+	// turn, you may pay life equal to that spell's mana value." Refused
+	// off an activated row of its controller's own.
+	NextSpellForLife bool
 	// TeamBaseX: the row sets each creature its controller controls to
 	// base power and toughness X/X until end of turn, X the activation's
 	// announced X (#6693): Mirror Entity's "{X}: Until end of turn,
@@ -747,6 +787,14 @@ type Purpose struct {
 	// RingTempts is how many times the Ring tempts its controller (CR
 	// 701.54a): Claim the Precious 1.
 	RingTempts int
+	// Populate is how many times it populates (CR 701.36a): a copy of a
+	// creature token its controller controls. Cayth, Famed Mechanist's
+	// populate bullet 1 (#7041).
+	Populate int
+	// Proliferate is how many times it proliferates (CR 701.34a): one
+	// more counter of each kind on any of the permanents and players
+	// its controller chooses. Cayth's proliferate bullet 1 (#7041).
+	Proliferate int
 
 	// Targets is what happens TO each target the statement names, one
 	// entry per target clause (ADR 0126's amendment of 2026-10-08, owner
@@ -1159,6 +1207,13 @@ type TargetPurpose struct {
 	// prices the pick by what it does for that player this turn, not as
 	// removal. Declared only on a clause that picks a permanent.
 	Threatens bool
+	// ToHand is set when the clause puts the picked graveyard card, or a
+	// duplicate of it, into the row's controller's hand (#7071): Bind to
+	// Secrecy's second mode. A reader
+	// prices the pick by what the card is worth in that player's hand,
+	// whoever owns the graveyard. Declared only on a clause that picks a
+	// card in a graveyard.
+	ToHand bool
 }
 
 // TargetEffect is TargetPurpose.UntilEndOfTurn and TargetPurpose.Lasting:
@@ -1210,6 +1265,11 @@ type TargetReturn struct {
 	// LandsUntapped is how many of those Lands enter untapped:
 	// Assassin's Trophy 1, Path to Exile 0. Never more than Lands.
 	LandsUntapped int
+	// FaceDown is the face-down 2/2 creatures the target's controller
+	// puts onto the battlefield: Reality Shift's manifest and Unwanted
+	// Remake's manifest dread 1 (#6724). Not tokens, so CreatureTokens
+	// does not count them.
+	FaceDown int
 }
 
 // IsZero reports whether nothing comes back.
@@ -1219,7 +1279,7 @@ func (r TargetReturn) IsZero() bool { return r == TargetReturn{} }
 func (t TargetPurpose) IsZero() bool {
 	return !t.HasPlayerAmount() && t.Damage == 0 && !t.DamageIsX && t.DamagePerTapped == 0 && t.Returns.IsZero() && !t.Reanimates &&
 		!t.Exiles && t.ExileGrows == "" && t.UntilEndOfTurn == "" && t.Pump == nil &&
-		!t.PumpPowerIsX && !t.PumpToughnessIsX && t.Lasting == "" && !t.Bites && !t.PhasesOut && !t.Flickers && !t.Copies && !t.Animates && !t.Redirects && !t.Threatens
+		!t.PumpPowerIsX && !t.PumpToughnessIsX && t.Lasting == "" && !t.Bites && !t.PhasesOut && !t.Flickers && !t.Copies && !t.Animates && !t.Redirects && !t.Threatens && !t.ToHand
 }
 
 // HasPlayerAmount reports whether the entry names an amount only a
@@ -1723,6 +1783,7 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 	out := Purpose{
 		Draws:                       p.Draws + o.Draws,
 		DrawsIsX:                    p.DrawsIsX || o.DrawsIsX,
+		HalvesX:                     p.HalvesX || o.HalvesX,
 		DrawsCounted:                p.DrawsCounted,
 		PileSplit:                   p.PileSplit + o.PileSplit,
 		EachPlayerDrawsX:            p.EachPlayerDrawsX || o.EachPlayerDrawsX,
@@ -1737,9 +1798,11 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		PowerCountsCreatures:        p.PowerCountsCreatures || o.PowerCountsCreatures,
 		RemovesByExile:              p.RemovesByExile || o.RemovesByExile,
 		SurviveNeedsGift:            p.SurviveNeedsGift || o.SurviveNeedsGift,
+		RemovesByBounce:             p.RemovesByBounce || o.RemovesByBounce,
 		Discards:                    p.Discards + o.Discards,
 		Lands:                       p.Lands + o.Lands,
 		Tutors:                      p.Tutors + o.Tutors,
+		TutorsOntoBattlefield:       p.TutorsOntoBattlefield + o.TutorsOntoBattlefield,
 		SelfMillTutor:               p.SelfMillTutor + o.SelfMillTutor,
 		Tokens:                      p.Tokens + o.Tokens,
 		CreatureTokens:              p.CreatureTokens + o.CreatureTokens,
@@ -1797,6 +1860,7 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 	// #4978: the riders. A discover's N is one discover's, so a fused
 	// spell keeps the half that declares one rather than adding them.
 	out.Scry, out.Learn, out.Amass, out.RingTempts = p.Scry+o.Scry, p.Learn+o.Learn, p.Amass+o.Amass, p.RingTempts+o.RingTempts
+	out.Populate, out.Proliferate = p.Populate+o.Populate, p.Proliferate+o.Proliferate
 	out.Discover = p.Discover
 	if out.Discover == 0 {
 		out.Discover = o.Discover

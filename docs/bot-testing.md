@@ -10186,3 +10186,289 @@ refresh made `judged-199558c5-1241-s3` a new miss.
 Test data only, so no game plays differently. Strength suite on develop
 `2fa3864fc` (roll-up 22): 1017 of 1143 against develop's 1016, the pin 477
 on both, no new miss.
+
+## Landfall payoffs before a land spell and by the turn's spend (#6765, S75)
+
+`Config.LandfallPayoffBeforeRamp` and `Config.LandfallPayoffBySpend`
+(`landfall_first.go`, [bot.md](bot.md)); `heuristic-oldpayofforder`
+turns both off. Found by lands7's land audit.
+
+**The audit.** 176 all-heuristic four-seat games on develop `2fa3864fc`
+plus `feat/bot-r11-judged18-1`, 16 on each of the 11 curated, wide and
+precon tables (seeds 142000–142015, 142100–142115, … 143000–143015),
+`--rotate --lockstep --block-grace 0`, turn budget 60, decks from the
+`work/s82-cards` dump with its 35 `reversible_card` printings flattened,
+2026-12-22 UTC. Every game had a winner; none stalled. Of 5,608
+seat-turns with a land on offer in a main phase, 5 ended with no land
+played. 120 windows were judged blind (the judge saw the board, hand,
+command zone, oracle text and the legal moves, never the pick): 60
+landfall-sequencing windows (a landfall payoff or a land spell on offer
+beside a land drop), 40 choices between lands that are not all basics,
+and 20 own-turn fetch windows.
+
+| kind | windows | the judge's pick | other | the judge calls the bot's move a clear mistake |
+|---|---:|---:|---:|---:|
+| landfall sequencing | 60 | 27 | 20 | 13 |
+| which land | 40 | 31 | 9 | 0 |
+| fetch | 20 | 15 | 5 | 0 |
+
+Every clear mistake is the same family: the land (or a land spell)
+before a landfall payoff the turn could cast first. Replayed on this
+branch, 4 of the 13 take the judge's pick (Avenger of Zendikar, Omnath,
+Locus of Rage, Valakut Exploration, Lotus Cobra) and 4 more of the 20
+"other" windows move to it; no window moves away from the judge's pick.
+`feat/bot-r11-lands7-2` declares Nissa, Resurgent Animist's landfall
+mana, which takes 4 more (rounds 4, 7, 8 and 9 on jund-landfall). The
+rest are filed: Mossborn Hydra, Seer's Sundial and Titania, Nature's
+Force declare no payoff (#7135); Magus of the Candelabra untaps
+untapped lands, most of them opponents' (#7134); and a Ghalta cast that
+leaves Craterhoof a mana short is #6724's.
+
+**Measured** (this branch on `feat/bot-r11-judged18-1`, otherwise as
+above):
+
+| measurement | seeds | games | result | deals won both seatings |
+|---|---|---:|---|---|
+| head to head against `heuristic-oldpayofforder`, curated A, wide jund-landfall, m3c and lcc tables | 143000–143011 | 96 | 50 / 46, 52.1% (42.2–61.8), Elo +14 | 3 / 1, 44 split |
+| `boteval strength` against the pin, curated and wide (`--tables all`) | 144000–144003 | 40 | 22 / 18, 55.0% (39.8–69.3), Elo +35 | 7 / 5, 8 split |
+| `heuristic-oldpayofforder` against the pin, same deals | 144000–144003 | 40 | 22 / 18, 55.0% (39.8–69.3), Elo +35 | 6 / 4, 10 split |
+| strength suite | | 1233 positions | 1076 (judged 711 / 868), 3 more than the base, no new miss | |
+
+37 of the 40 pin games have the same winner and turn both ways; one
+flipped each way (curated A seed 144002, second seating, to the pin;
+selesnya-tokens' table seed 144000, second seating, to today's). The
+games cannot tell; the change is kept for the clear mistakes it removes:
+`judged-af32aa6c-300-s1` (Tatyova before Three Visits), and
+`judged-41788010-574-s1` (Tireless Tracker before the Plains) and
+`judged-7b89f72a-1106-s0` (Tatyova before Nature's Lore) pass and leave
+`known-misses.txt`. `TestTatyovaBeforeThreeVisitsPosition`,
+`TestLandfallPayoffFirstBySpend` and
+`TestLandfallManaPayoffFirstCountsItsOwnMana` fail with their switch
+off.
+
+**Nissa, Resurgent Animist's landfall mana** (`feat/bot-r11-lands7-2`,
+#7135). Her landfall row now declares `LandfallPayoff{Mana: 1}`, as Lotus
+Cobra's does, so `LandfallPayoffFirst` casts her before the land. The
+audit's four Nissa windows (jund-landfall seeds 142400 round 4 and 142413
+rounds 7, 8 and 9), replayed with the declaration added to their views,
+all take the judge's pick. It is a catalog declaration, read only through
+the switches above. Against the pin on the wide jund-landfall table,
+seeds 145000–145011, 24 games: 14 / 23 decided (60.9%, 40.8–77.8, Elo
++77) with it and the same without it; 20 of 24 games the same winner and
+turn, two flips each way. Suite 1076 / 1233 both ways.
+
+## Blocks, judged blind (blocks1): a held Fog and a double striker's second hit (#3615, S75)
+
+**Games.** 240 all-heuristic four-seat games on develop `2fa3864fc`
+(roll-up 22), 20 lineups drawn with Python's `random.Random(141000)`:
+ten with two curated or wide decks and two precons from different sets,
+five with three and one, five with one and three. Table *t* played 12
+games at seeds 141000 + 100·*t* + *g*, `boteval arena --rotate
+--lockstep --block-grace 0`, turn budget 60, decision logs on, decks
+from the `work/s82-cards` dump with its 35 `reversible_card` printings
+flattened. 0 stalls. They held 2,065 block declarations, 1,254 with a
+block in them.
+
+**Judged.** 12 declarations per table (240), at most two per game,
+weighted towards several attackers or blockers, an attack worth 40% of
+the bot's life, a commander attacking, and deathtouch, first strike or
+double strike in the combat. Ten blind judges each saw 24 sheets (the
+board with seats renamed, life, commander damage, poison, hands, the
+last 25 log lines, the oracle text in view, and which creature can block
+which attacker) and named the best whole declaration. A second reviewer
+re-derived every clear disagreement with both declarations shown in
+random order.
+
+| | windows | the bot agrees | misses after review |
+|---|---:|---:|---:|
+| clear | 114 | 87 | 16 |
+| arguable | 73 | (accepted) | 0 |
+| trivial | 53 | (accepted) | 0 |
+| **all** | **240** | **224 (93%, 89–96)** | **16 (6.7%, 4.1–10.6)** |
+
+Eleven clear disagreements the review called close. The 16 misses by
+cause: a held Fog (3, fixed here), a double striker counted once (1,
+fixed here), a planeswalker left undefended (2, #7139), the costlier
+blocker chosen (3, #7140), what a card does beyond its body (4, #7141),
+toxic poison and a kill with nothing to spare (2, #7142), and no chump of
+12 at 34 (1, the kind #6791 tracks).
+
+**The changes.** `Config.BlockHeldFog` (`block_fog.go`) and
+`Config.BlockDoubleStrike` (`block_double_strike.go`); the rules are in
+[bot.md](bot.md#no-chump-under-a-held-fog-3615-blocks1-s75). Four
+strength positions, each failing on develop and passing with the change:
+`judged-84297617-2894-s2`, `judged-f372d3b3-1994-s2` and
+`judged-3fae0bef-2446-s1` (Riot Control held; tagged `held-fog`), and
+`judged-02f1bdf9-1326-s3` (Aurelia's double strike; `double-strike`).
+On develop `42a4048f4` the suite goes from 1016 to 1020 of 1147, with
+no other position changed; the pin passes 479. `block_fog_test.go` and
+`block_double_strike_test.go` fail with their switch off.
+
+| run | tables | seeds | games | result | deals won both seatings |
+|---|---|---|---:|---|---|
+| head to head against `heuristic-chumpunderfog` | precon BLC, wide E, and the audit's tables 10 and 14 (each holds Riot Control or Fog) | 143000–143025 | 208 | 104 / 104, 50.0% (43.3–56.7), Elo +0 | 0 / 0, 104 split |
+| head to head against `heuristic-blockonehit` | the four tables below, each with boros-voltron (Aurelia) | 143100–143125 | 208 | 103 / 105, 49.5% (42.8–56.3), Elo −3 | 0 / 1, 103 split |
+| `boteval strength --seeds 12` against the pin, with both | curated | 143200–143211 | 72 | 45 / 27, 62.5% (51.0–72.8), Elo +89 | 13 / 4, 19 split |
+| the same, develop `2fa3864fc` | curated | 143200–143211 | 72 | 44 / 28, 61.1% (49.6–71.5), Elo +79 | 13 / 5, 18 split |
+
+The double strike tables were curated 2, the audit's table 8, table 15,
+and mono-red-aggro, boros-voltron, dsc-death-toll, selesnya-tokens.
+Against the pin, 71 of 72 games have the same winner on both builds;
+the flip (seed 143207, second seating) went to the change. Neither
+window is common enough for the games to tell. The changes are kept
+because they remove clearly wrong decisions, with no regression in the
+games or the suite.
+
+## Blocks, judged blind (blocks2): toxic poison and a kill with no damage to spare (#7142, S75)
+
+**Windows.** Both of #7142's windows from blocks1's blind audit (above):
+t17w09 (seed 142701, round 6, seat 1), no block of Bloodroot Apothecary
+(3/3, toxic 2) at 4 poison, and t15w04 (seed 142510, round 11, seat 1),
+two Elephants on a 5/5 Psychosis Crawler with four blue mana open and
+the Elemental left home. blocks1's lineups and decision logs were not
+kept, so the frozen views could not be re-captured. Each window is a
+hand-built `judged` / `block` position cut down to the facts the review
+gave: `blocks2-toxic-apothecary-s0` and `blocks2-spare-kill-crawler-s0`.
+Both fail on `feat/bot-r11-blocks1-1` (`47a347a6c`) and pass with the
+change, and `TestBlocks7142Positions` holds each to its switch. The
+suite goes from 1020 to 1022 of 1149, with no other position changed;
+the pin passes 479 (it misses both).
+
+**The changes.** `Config.BlockToxicPoison` and `Config.BlockSpareKill`
+(`block_poison.go`); the rules are in
+[bot.md](bot.md#toxic-poison-and-a-kill-with-damage-to-spare-7142-blocks2-s75).
+`block_poison_test.go` fails with each switch off.
+
+**Games.** Decks from the `work/s82-cards` dump with its 35
+`reversible_card` printings flattened, lockstep, rotation, turn budget
+60, Wilson 95% intervals, no stalls. The two head-to-head tables hold
+every arena deck with Bloodroot Apothecary or Psychosis Crawler:
+blc-animated-army, blc-squirreled-away, atraxa-superfriends,
+azorius-counters; and blc-peace-offering, mkc-blame-game,
+mkc-deep-clue-sea, dsc-endless-punishment.
+
+| run | tables | seeds | games | result | deals won both seatings |
+|---|---|---|---:|---|---|
+| head to head against `heuristic-blockignorespoison` | the two above | 160000–160015 | 64 | 32 / 32, 50.0% (38.1–61.9), Elo +0 | 0 / 0, 32 split |
+| head to head against `heuristic-blockexactkills` | the two above | 160100–160115 | 64 | 32 / 32, 50.0% (38.1–61.9), Elo +0 | 0 / 0, 32 split |
+| `boteval strength --seeds 8` against the pin, with the change | curated | 160200–160207 | 48 | 28 / 20, 58.3% (44.3–71.2), Elo +58 | 7 / 3, 14 split |
+| the same, `feat/bot-r11-blocks1-1` | curated | 160200–160207 | 48 | 29 / 19, 60.4% (46.3–73.0), Elo +73 | 8 / 3, 13 split |
+
+Against the pin, 45 of 48 games have the same winner on both builds; of
+the three flips, two went to the build without the change. In 8
+all-heuristic games with decision logs on the two tables (seeds
+162000–162003), 62 block declarations held a block, and neither rule
+decided one. The windows are too rare for the games to tell. The
+changes are kept because each removes a clearly wrong decision, with no
+regression in the games or the suite.
+
+## Judged positions, judged19: the round after #7131 (#3615, S75)
+
+judged18's method on develop `42a4048f4` (#7131 merged), with fresh games.
+240 all-heuristic four-seat games on 20 new lineups, drawn the way
+judged18 drew them (ten of two curated or wide decks and two precons from
+different sets, five of three and one, five of one and three), with
+Python's `random.Random(149000)` and checked against every earlier judged
+lineup on #3615. Table *t* (1–20) played 12 games at seeds 149000 +
+100·*t* + *g*, *g* = 0–11 (`--rotate --lockstep --block-grace 0`, turn
+budget 60, escalated decision logs, decks from the `work/s82-cards` dump
+with its 35 `reversible_card` printings flattened). 0 stalls, 0 draws,
+median game 13 rounds.
+
+The sample is judged18's: windows with two or more distinct non-mana
+moves and no two moves sharing a label, weighted ×4 for a seat that lost,
+×3 for rounds 4–10 and ×1.5 for three or more non-mana moves, at most one
+window per game and kind, and per table 5 target, 3 activate, 2 cast,
+2 block, 2 attack, 1 pass/hold, 1 choice and 1 land on odd tables: 330
+windows, 295 of them from seats that lost. A cast or activate window
+needs an empty stack *and* no stack item: six windows first drawn with
+the bot's own trigger or activation on the stack were redrawn. One blind
+judge per table saw judged18's sheet. Second reviewers re-derived the 37
+clear windows the bot got wrong, with its move shown: 29 kept, 3
+arguable, 5 where the judge misread the board (three were double blocks
+the judge took for single ones). Two more were marked arguable where the
+call was close. `suite run` reproduced the in-game pick on all 330.
+
+| kind | judged (arguable, trivial) | heuristic agrees | misses | pin agrees | judged18 | judged17 |
+|---|---:|---|---:|---|---:|---:|
+| cast | 40 (19, 0) | 36 (90%, 77–96) | 4 (10%) | 31 (78%) | 12% | 8% |
+| activate | 60 (25, 3) | 52 (87%, 76–93) | 8 (13%) | 50 (83%) | 3% | 8% |
+| target | 100 (35, 14) | 88 (88%, 80–93) | 12 (12%) | 80 (80%) | 15% | 25% |
+| block | 40 (13, 7) | 39 (98%, 87–100) | 1 (2%) | 38 (95%) | 5% | 5% |
+| attack | 40 (30, 0) | 40 (100%, 91–100) | 0 (0%) | 29 (72%) | 5% | 2% |
+| pass / hold | 20 (6, 0) | 19 (95%, 76–99) | 1 (5%) | 16 (80%) | 10% | 3% |
+| choice | 20 (8, 6) | 20 (100%, 84–100) | 0 (0%) | 18 (90%) | 20% | 5% |
+| land | 10 (4, 1) | 9 (90%, 60–98) | 1 (10%) | 9 (90%) | 10% | 0% |
+| **all** | **330 (140, 31)** | **303 (92%, 88–94)** | **27 (8.2%, 6–12)** | **271 (82%)** | 10% | 9% |
+
+New issues: #7146 (Skullclamp's draws), #7147 (a pick from a revealed set
+takes the weaker card), #7148 (player picks blind to who gains), #7149
+(Commander's Sphere sacrificed while its mana is needed), #7150 (free
+value passed over on the bot's own turn). The other misses are windows on
+#7099, #6699, #6765 and #7061, and two on #3615.
+
+**In the suite.** 68 more `judged` positions: the 27 disagreements with
+the bot's move as a reject (25 in `known-misses.txt`), the 33 windows only
+the pin misses, and one agreement per kind. Seven judged18 lines are
+dropped from `known-misses.txt`: develop now passes them.
+
+### Skullclamp's draws (#7146)
+
+`Config.PriceClampDraws` (`clamp_draws.go`, `heuristic-noclampdraws`
+without it). Skullclamp's rows declare no purpose, so its equip had the
+flat activation price, or `idleEquipMove` when it moved off a creature.
+Now an equip that puts its new host's toughness at 0 (the Equipment's
+static "Attached creature gets +a/−b" row against the host's toughness
+less its marked damage), on an Equipment with a "Draw N cards" trigger,
+is priced as `drawsValue` of those cards less `sacrificeLoss` of the
+creature. A commander is never clamped. `judged-d4e01848-832-s1` and
+`judged-792813ba-1903-s0` now pass, and no other position changes.
+
+| measurement | games | result |
+|---|---:|---|
+| head to head against `heuristic-noclampdraws`: precon OTC, precon DSC and wide table 2 (every deck but one holds Skullclamp), both seatings of each deal, seeds 151500–151531 | 192 | 96 / 96, 50.0% (43.0–57.0), Elo +0; pairs 3 / 3 / 90 split |
+| `boteval strength --tables precon` against the pin, with the change | 48 | 26 / 22, 54.2% (40.3–67.4), Elo +29; pairs 5 / 3 / 16 |
+| the same deals on develop `42a4048f4` | 48 | the same: every game the same winner on the same turn |
+| strength suite | 1,301 positions | 1,123 (judged 758 / 936), the pin 498; with the switch off 1,121 |
+
+The games cannot tell it from noise: a clamped creature is a small edge,
+and the draws re-randomise the rest of the game. The fix is kept because
+it removes a clearly wrong decision with no regression in games or the
+suite. What #7146 still has: the first equip of an unattached clamp
+still prices a big host flat over an elf (`judged-d4e01848-821-s1`), a
+clamp on a creature a later sacrifice kills (`judged-fe3289e2-1638-s2`),
+and a chump block's death draw (`judged-d4e01848-1784-s1`).
+
+## A held X draw keeps its X (#6770, draws2)
+
+`Config.InstantKeepsHeldX` (`held_xdraw.go`, `heuristic-instantshrinksx`
+without it). Outside the bot's own main phase and the end step before its
+turn, a cast, activation or mana sink waits when it would leave a draw
+held for that end step (Pull from Tomorrow) a smaller X and the draw's
+price falls by more than the spend is worth. The window is curated 150000,
+game `2375e93c`, seat 0, round 9 (`judged-2375e93c-1835-s0`): Return of
+the Wildspeaker's +3/+3 mode over one tapped Wurmcoil Engine in an
+opponent's main phase took Pull from X=9 to X=3. Develop misses the
+position; the pin passes it.
+
+Measured 2026-12-22 UTC on develop `42a4048f4` plus the change, curated
+table A (mono-red-aggro, simic-ramp, esper-control,
+mono-black-aristocrats) unless noted, decks from the `work/s82-cards` dump
+with its 35 `reversible_card` printings flattened, lockstep, rotation,
+turn budget 60, `--block-grace 0`, Wilson 95% intervals, no stalls:
+
+| run | seeds | games | result | deal pairs won both ways |
+|---|---|---:|---|---|
+| head to head against `heuristic-instantshrinksx`, both seatings | 151000–151047 | 96 | 48 / 48, 50.0% (40.2–59.8), Elo +0 | 0 / 0, 48 split |
+| `boteval strength --seeds 8` against the pin, curated tables | 152000–152007 | 48 | 34 / 14, 70.8% (56.8–81.8), Elo +154 | 13 / 3, 8 split |
+| the same, develop's binary | 152000–152007 | 48 | 34 / 14: every game the same winner, one a turn later | 13 / 3, 8 split |
+| strength suite | | 1,144 positions | 1017 (develop 1016 of the same 1,144); `judged-2375e93c-1835-s0` passes, no new miss | |
+
+All-heuristic self-play on table A, seeds 150000–150023 (24 games, decision
+logs): the guard fired in 9 windows over 2 seat-games. In the deal above,
+Pull from Tomorrow was cast for X=9 in the end step (develop: X=3). It did
+not move the half-the-games bar of #6593: Pull from Tomorrow was cast in 6
+of the 18 seat-games where it was offered, the same as develop. The head
+to head is a mirror, so the switch is kept for the wrong decision it
+removes, with no regression in games or the suite. #7155 is the cause
+upstream of this window: the pump mode is priced at the generic floor.

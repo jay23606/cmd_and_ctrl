@@ -5342,6 +5342,13 @@ export interface PurposeView {
   discover?: number;
   amass?: number;
   ring_tempts?: number;
+  // #7041: times it populates (CR 701.36a) and proliferates (CR
+  // 701.34a), riders too. Bot data.
+  populate?: number;
+  proliferate?: number;
+  // #7041: on an activated row, the opponents' creatures attack this
+  // turn if able (Bident of Thassa). Bot data.
+  forces_opponents_attack?: boolean;
   // #3072: on a landfall row, what it pays for each land that enters
   // under its controller's control.
   landfall_payoff?: LandfallPayoffView;
@@ -5379,6 +5386,13 @@ export interface PurposeView {
   // #6665: an activated row whose controller's opponents each discard
   // this many cards (Tinybones, Bauble Burglar 1).
   each_opponent_discards?: number;
+  // #6665: an activated row that lets its controller pay life equal to
+  // the next spell's mana value this turn rather than its mana cost
+  // (Marshland Bloodcaster).
+  next_spell_for_life?: boolean;
+  // #6665: how many of `tutors` go onto the battlefield rather than into
+  // the hand (Kuldotha Forgemaster 1).
+  tutors_onto_battlefield?: number;
   // #4320: on an activated row of its controller's own, or (#6594) on the
   // card, or (#6610) on a spell's mode, what it gives each creature its controller controls until end
   // of turn, with no target (Purphoros, God of the Forge's {2}{R} row:
@@ -5486,6 +5500,7 @@ export interface TargetReturnView {
   life_equal_to_power?: boolean;
   lands?: number;
   lands_untapped?: number;
+  face_down?: number;
 }
 
 // LandfallPayoffView is what a landfall row pays its controller for each
