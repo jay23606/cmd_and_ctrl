@@ -2112,7 +2112,15 @@ the creature that entered (Llanowar Reborn's graft, The Great Henge)
 resolves before what reads that creature's toughness or power (Pantlaza,
 Sun-Favored's discover X, Trostani), #7101. "You draw a card and lose 1
 life" (Phyrexian Arena) is read as a loss, so a life gain goes first
-(#7102). The
+(#7102). A +1/+1 counter that lands on a creature the trigger's
+controller controls (evolve, a counter on its source, "on each creature
+you control") resolves before damage dealt to each creature (evolve
+before Raging Swordtooth's "1 damage to each other creature"): the
+counter raises the toughness the damage has to reach. A counter on
+"target creature" may go on another player's creature, so it keeps its
+place, as does a sweep of only the opponents' creatures (#7103, owner
+decision). Evolve's counter is on its own source, the evolving creature,
+so it misses another source's own fight (#7130). The
 expert check behind these is
 in bot-testing.md, [Trigger prompts a player
 sees](bot-testing.md#trigger-prompts-a-player-sees-6720-s75).
@@ -2315,6 +2323,16 @@ every cast (as `OneShotCountersNotSinks` does for monstrosity). In game
 120200 Wizard Class's level 2, priced 2.40 for its draws, waited behind
 a 1.90 Ghirapur Orrery and a 0.50 Station activation. Both switches are
 off in `heuristic-noclasseffects`.
+
+`Config.PriceClassLevelCasts` (the third slice, `class_level_casts.go`).
+A level whose trigger fires on each spell the bot casts (`fires:
+you_cast`, narrowed by `cast_spells`, ADR 0241's amendment) is worth one
+firing for each spell of that kind in the bot's hand, at most two a turn
+over `engineTurns`. A firing is its tokens (at their declared body), its
+damage, its `team_counters` and its `impulse` (half a card each, lost
+unless played that turn). Stormchaser's Talent 3, Sorcerer Class 3,
+Leader's Talent 3 and Bard Class 3 declare it. Off in
+`heuristic-noclasscasts`.
 
 ### A symmetric damage engine is a race (#6793, S75)
 
