@@ -385,12 +385,28 @@ type Config struct {
 	// (commander_shield.go, #7116). On in DefaultConfig; off in BaselineConfig
 	// and the arena's `heuristic-shieldlifeonly`.
 	HoldCommanderShields bool
+	// MillsKeepLibrary refuses an optional mill of the bot's own library, a
+	// "you may mill" confirm (PendingChoiceView.AcceptMills) or a row whose
+	// effect mills it (Purpose.SelfMills), that would leave the library
+	// under the floor a mill cost keeps. Off, both are taken whatever the
+	// library holds (self_mill.go, #7175). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-millsfree`.
+	MillsKeepLibrary bool
 	// DeclaredRowsPayLife charges the life an activated row costs when the
 	// row's purpose already prices what it does, at the life the opposing
 	// board leaves. Off, the LifePayoff proxy is added on top of a declared
 	// draw (declared_life.go, #7117). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-lifeproxystack`.
 	DeclaredRowsPayLife bool
+	// RiderRowsPayLife counts an activated row whose purpose declares a
+	// rider (scry, populate, proliferate, ...) and nothing else priced as
+	// declared for DeclaredRowsPayLife: the rider is what the life buys, so
+	// the life is a cost, not the LifePayoff proxy (#7187, declared_life.go).
+	// Staff of Compleation's "{T}, Pay 3 life: Proliferate." with no counter
+	// on the table was +1.19, all of it the proxy for the life. Needs
+	// DeclaredRowsPayLife and PriceRiders. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-riderlifeproxy`.
+	RiderRowsPayLife bool
 	// PriceThreatens prices a clause that gains control of its pick until end
 	// of turn, untaps it and gives it haste by the swing the pick adds to the
 	// bot this turn, not as removal (#7118) (threaten.go, #7025). On in
@@ -439,6 +455,17 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-noattackersave`.
 	CreditAttackerRemoval bool
+	// FogBeforeRemoval credits a creature's own Fog (Spore Frog's
+	// "Sacrifice this creature: Prevent all combat damage that would be
+	// dealt this turn") with shieldLethalSave on an opponent's turn before
+	// its combat damage when the combat damage coming at the bot kills it
+	// once blocks are known, or when an opponent's item on the stack would
+	// remove the creature first and the attack that opponent can make
+	// this turn kills the bot (fog_removal.go, #7172). Off, the row is
+	// held as a defensive answer with nothing to answer. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nofogsave`.
+	FogBeforeRemoval bool
 	// EvasiveAttackSave reads the combat damage coming at the bot in an
 	// opponent's declare attackers step when the bot's untapped
 	// creatures can block none of the attackers (fliers against a
@@ -1864,6 +1891,13 @@ type Config struct {
 	// to it. Off (the baseline and the arena's
 	// `heuristic-nolibraryclock`) the draws are priced as before.
 	PriceLibraryClock bool
+	// DrawsKeepNextTurn refuses a draw the bot chooses that leaves its
+	// library fewer cards than the next turn of the library clock
+	// (library_next_turn.go, #7174), as a draw past the last
+	// card is. Needs PriceLibraryClock. Off (the baseline and
+	// the arena's `heuristic-drawspastnextturn`) such a draw is priced at
+	// nothing for the cards under the floor, as before.
+	DrawsKeepNextTurn bool
 	// PriceAttackerSweeps reads an "attacking creatures" sweep
 	// (Aetherize) as the creatures attacking now, which is none outside
 	// combat (#3615). Off, the arena's `heuristic-noattackersweeps`, it
@@ -2743,6 +2777,18 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-oldbottoms`.
 	OpeningBottom bool
+	// OpeningBottomSpells changes two of OpeningBottom's prices so a
+	// keep after a mulligan holds spells (opening_bottom.go, #3615
+	// mull1): a land past the wanted count keeps nothing beside fewer
+	// than two spells, with no discount for bottomed lands once the
+	// wanted ones are kept (seeds 155006 and 160005 kept five lands and
+	// one spell in six cards, 155019 four and one in five); and a colour
+	// the kept spells need that nothing kept makes costs the colour
+	// cover, where before each covered colour earned it (160008 kept an
+	// off-colour seven-drop over Talisman of Hierarchy). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-floodbottoms`.
+	OpeningBottomSpells bool
 	// CrackOneShots charges nothing for a permanent whose only use is a
 	// row that sacrifices it (Wayfarer's Bauble, a Clue) when that row
 	// is made in a leftover window, where its mana would otherwise go
@@ -3965,6 +4011,7 @@ func DefaultConfig() Config {
 		ProtectionEvasion: true,
 		// #6790: the library is a clock.
 		PriceLibraryClock: true,
+		DrawsKeepNextTurn: true,
 		// #3615: Aetherize answers an attack, not a board.
 		PriceAttackerSweeps:  true,
 		PricePowerSweeps:     true,
@@ -4239,8 +4286,12 @@ func DefaultConfig() Config {
 		// #7116: a shield is held against commander damage, and may be a flash
 		// creature.
 		HoldCommanderShields: true,
+		// #7175: an optional self-mill keeps the library's floor.
+		MillsKeepLibrary: true,
 		// #7117: a declared row's life is a cost, not a second payoff.
 		DeclaredRowsPayLife: true,
+		// #7187: so is a rider row's.
+		RiderRowsPayLife: true,
 		// #7025: a threatened creature is worth its attack this turn, not its
 		// removal.
 		PriceThreatens: true,
@@ -4259,6 +4310,9 @@ func DefaultConfig() Config {
 		// #7089: removal at an attacker is credited with the kill it stops.
 		CreditAttackerRemoval: true,
 		EvasiveAttackSave:     true,
+		// #7172: a Fog creature is sacrificed under removal before a
+		// lethal attack.
+		FogBeforeRemoval: true,
 		// #7087: a held draw's life gain is cast against lethal combat.
 		DrawSavesFromLethal: true,
 		// #7087: and against a burn spell or drain on the stack.
@@ -4310,7 +4364,8 @@ func DefaultConfig() Config {
 		LandfallPayoffBeforeRamp: true,
 		LandfallPayoffBySpend:    true,
 		// The London mulligan's bottom keeps the opening's ramp.
-		OpeningBottom: true,
+		OpeningBottom:       true,
+		OpeningBottomSpells: true,
 		// #6666: a one-shot permanent's cast keeps its card.
 		PriceOneShotCasts: true,
 		// #3615: a dead extra land is discarded before a spell.
@@ -4888,6 +4943,7 @@ func BaselineConfig() Config {
 	c.AnswerSymmetricDamage = false
 	c.ProtectionEvasion = false
 	c.PriceLibraryClock = false
+	c.DrawsKeepNextTurn = false
 	c.PriceAttackerSweeps = false
 	c.PricePowerSweeps = false
 	c.CastBeforeLoot = false
@@ -5026,7 +5082,9 @@ func BaselineConfig() Config {
 	c.InstantKeepsHeldX = false
 	c.HoldUpChargesSpecials = false
 	c.HoldCommanderShields = false
+	c.MillsKeepLibrary = false
 	c.DeclaredRowsPayLife = false
+	c.RiderRowsPayLife = false
 	c.PriceThreatens = false
 	c.PriceReplacedValue = false
 	c.PriceFreeActivations = false
@@ -5035,6 +5093,7 @@ func BaselineConfig() Config {
 	c.ClampKillsFirst = false
 	c.PricePlayerPickGains = false
 	c.CreditAttackerRemoval = false
+	c.FogBeforeRemoval = false
 	c.EvasiveAttackSave = false
 	c.DrawSavesFromLethal = false
 	c.LifeSaveReadsStack = false
@@ -5060,6 +5119,7 @@ func BaselineConfig() Config {
 	c.LandfallPayoffBeforeRamp = false
 	c.LandfallPayoffBySpend = false
 	c.OpeningBottom = false
+	c.OpeningBottomSpells = false
 	c.CrackOneShots = false
 	c.PriceOneShotCasts = false
 	c.ThreatWeightedAttacks = false

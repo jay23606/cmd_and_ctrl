@@ -10270,6 +10270,60 @@ missed, not for a win-rate change: goad is rare at the arena's tables.
 and the cases that still crack back: a goad by another seat, and the
 bot's goad with no other player to attack.
 
+## Leads the heuristic lost, again: draws into the last turn (#7174, S75)
+
+#3615's `closeout2` lane repeated closeout1's audit on develop `a27a19a08`
+(roll-up 25), 2026-12-22 UTC: 365 all-heuristic four-seat games on new
+mixed lineups (a curated or wide deck, a precon, a curated or wide deck and
+a precon, drawn with Go's `math/rand` seeded 152000 and 154400), seeds
+152000 + 100·*t* + *g* (24 tables × 10) and 154400–155605 (13 tables, the
+run stopped at 125 games), lockstep, turn budget 60, `BlockGrace` off, no
+stalls, 12.4 rounds a game.
+
+| definition | leads | won | lost |
+|---|---:|---|---|
+| closeout1's clear lead (two own turns in a row) | 61 | 59, 97% (89–99%) | 2 |
+| a looser one, written before it was read: one own turn, power 1.25× | 174 | 150, 86% (80–91%) | 24 |
+
+Of the 24 looser losses, 10 were opponents' wipes (Farewell, Austere
+Command, Toxic Deluge, Blasphemous Act, Kindred Dominance), 6 of them
+against selesnya-tokens, which commits its board; 4 were decking (2 the
+ramp and landfall drain of #7124, 1 Treasure Cruise into the last turn,
+below, 1 optional self-mill, #7175); 2 were all-out swings that two
+opponents' crack-back then killed (#6791); 1 commander damage behind a
+tap-down spent on the bot's own turn; 7 were not diagnosed.
+
+### A draw spell cast into the library's last turn (#7174)
+
+Seed 152706: esper-control on 55+ life at a group-hug table, its library
+losing three or more cards a turn, cast Ambition's Cost at 13 cards,
+Divination at 10 and Treasure Cruise at 4 (or, in another run of the same
+deal, at 2), and decked at its next draw step against an opponent on 3–20
+life. Two gaps let it: the library clock prices cards drawn under its floor
+at nothing, not as the turn they cost, and a draw past the last card,
+priced as the loss it is, was lifted back to `SpellFloor` as an untargeted
+spell (+0.10 after the card), so the turn plan cast it beside Feed the
+Swarm.
+
+`Config.DrawsKeepNextTurn` (`library_next_turn.go`,
+`heuristic-drawspastnextturn` without it): a draw the bot chooses that
+leaves its library fewer cards than the next turn's clock (rounded up, at
+least one) is refused like a draw past the last card, and a spell whose
+draw is refused is not lifted to the floor.
+
+| run | seeds | games | result | deal pairs won both ways |
+|---|---|---:|---|---|
+| head to head against `heuristic-drawspastnextturn`, 4 tables: esper-control with group-hug; group-hug with dsc-death-toll and jund-landfall; dsc-death-toll with jund-landfall and orzhov; simic-ramp with group-hug | 157000–157015 | 128 | 64 / 64, 50.0% (41.5–58.5), Elo +0 | 0 / 0, 64 split |
+| against the pin, the first two tables; develop `a27a19a08` on the same deals | 158000–158007 | 32 | 23 / 31 decided, 74.2% (56.8–86.3), Elo +183, 1 draw; develop the same, every game the same winner, 1 a turn later | 8 / 0, 7 split |
+| strength suite | | 1,233 positions | 1,085 on the branch and on develop; judged 720 / 868, no new misses | |
+
+The head to head is noise and changed no winner: the window is rare (on
+those tables the bot seldom casts a draw that close to the bottom). The
+switch is kept because it removes a clearly wrong decision, with no
+regression in games or the suite. #7175 (an optional "mill three?" at 3
+cards, and Skola Grovedancer's mill as a mana sink) needs a declaration on
+the prompt and the row first.
+
 ## A pick at what combat already kills (#7099, S75)
 
 `Config.PriceCombatDoom` (`combat_doom.go`, described in [bot.md](bot.md))
@@ -11012,3 +11066,125 @@ All 48 games against the pin had the same winner on the same turn on
 both builds. The head to heads are noise: a lethal attack into a held
 Take the Bait is rare. The change is kept because it removes a clearly
 wrong decision with no regression in games or the suite.
+
+## Mulligan audit (mull1): kept hands against the same hands thrown back (#3615, S75)
+
+`TestMulliganAudit` (botarena, opt in with `MULLAUDIT=1` and a dump)
+plays all-heuristic precon games, lockstep and rotated, then replays each
+deal with one seat forced the other way at one mulligan window: a
+mulligan it took is kept, and a marginal keep (two lands or fewer, five
+or more, or no spell its lands' colours cast by three mana) is
+mulliganed. The game before that window is the same, so each pair is one
+hand kept against the same hand thrown back.
+
+```
+MULLAUDIT=1 MULLAUDIT_GAMES=20 CMDCTRL_SCRYFALL_DUMP=<dump> MULLAUDIT_OUT=/tmp/audit.jsonl \
+  go test ./internal/botarena/ -run TestMulliganAudit -v -timeout 4h
+```
+
+Develop `a27a19a08`, the six precon tables, seeds 155000–155019 on
+table 0 up to 160000–160019 on table 5: 120 games (480 seat-games, 136
+mulligans) and 335 replays. Every game had a winner.
+
+| windows | pairs | bot's choice: wins | other choice: wins | won only with bot's / only with other | missed land drops, own turns 2–4 (bot / other) |
+|---|---:|---|---|---|---|
+| mulligans it took | 136 | 33, 24% (18–32) | 27, 20% (14–27) | 25 / 19 | 0.31 / 1.22 |
+| — one land | 81 | 19, 23% (16–34) | 16, 20% (13–30) | 15 / 12 | 0.26 / 1.33 |
+| — one that cost a card | 27 | 6, 22% (11–41) | 3, 11% (4–28) | 6 / 3 | 0.37 / 1.52 |
+| marginal keeps | 199 | 52, 26% (21–33) | 41, 21% (16–27) | 33 / 22 | 0.41 / 0.28 |
+| — two mana lands | 147 | 34, 23% (17–31) | 26, 18% (12–25) | 23 / 15 | 0.54 / 0.26 |
+| — two lands, one castable spell at 2 or less, no ramp (#6702's shape) | 34 | 6, 18% (8–34) | 5, 15% (6–30) | 4 / 3 | 0.47 / 0.26 |
+| — five lands or more | 25 | 8, 32% (17–52) | 7, 28% (14–48) | 5 / 4 | 0.00 / 0.24 |
+
+No keep or mulligan rule loses to the other choice. The London bottom
+had two wrong shapes in 105 picks, fixed by `Config.OpeningBottomSpells`
+(#7179, [bot.md](bot.md#which-cards-a-keep-puts-on-the-bottom-3615)): five
+lands and one spell kept in six (155006, 160005, 160012) or four and one
+in five (155019), and an off-colour seven-drop kept over Talisman of
+Hierarchy (160008).
+
+| measurement | result |
+|---|---|
+| the five windows replayed (`MULLAUDIT_JOBS`) | all five picks change: a land under, or Benthic Anomaly; wins 1 of 5 on, 2 of 5 off; casts by own turn 4, 12 on and 8 off |
+| head to head against `heuristic-floodbottoms`, precon, 161000–161011 | 72 / 72 of 144, 50.0% (41.9–58.1), Elo +0, pairs 0 / 0 / 72 |
+| on against the pin, precon, 161000–161007 | 57 / 39 of 96, 59.4% (49.4–68.7), Elo +66, pairs 15 / 6 / 27 |
+| off against the pin, same deals | identical: 57 / 39, pairs 15 / 6 / 27 |
+| strength suite | 1085 / 1233, no new misses |
+
+The shapes need two mulligans or more, so no deal of the head to head
+reached one; the switch is kept for the wrong picks it removes, with no
+regression.
+
+## Life a rider or a Harmful row pays (#7187, S75)
+
+Data24 (#3615) replayed the games roll-ups 23 and 24 and #7131 flipped
+toward the pin. In precon DSC 54404 B, dsc-jump-scare's Staff of
+Compleation paid 3 life on turns 3 and 4 to proliferate with no counter
+on the table (+1.19), because #7117 had charged the declared draw its life
+(+2.12 to +0.72) while the two rows that declare nothing priced kept the
+LifePayoff proxy. "Pay 1 life: Destroy target permanent you own" at its
+own Forest was +1.13.
+
+The catalog declares the proliferate row's `proliferate: 1` rider (#7041)
+and the destroy row's clause `Harmful`. `Config.RiderRowsPayLife`
+(`declared_life.go`, `heuristic-riderlifeproxy` without it) charges a
+rider-only row the life it pays and prices it at the rider alone, without
+`ActivateBase`, and charges a row that picks through a Harmful clause too.
+On that window the proliferate is −0.36, the destroy −0.17 and the draw
++0.72. Tests: `TestProliferateWithNoCounterIsNotPaidFor`,
+`TestProliferateIsPaidForWithCountersToGrow`,
+`TestDestroyingItsOwnLandIsNotPaidFor`.
+
+Measured 2026-12-22 UTC on the precon tables that hold the Staff (DSC, M3C,
+MKC), lockstep, rotation, both seatings of every deal, `BlockGrace` off,
+turn budget 60:
+
+| run | seeds | games | result | deal pairs won both ways |
+|---|---|---:|---|---|
+| head to head against `heuristic-riderlifeproxy` | 160000–160015 | 96 | 49 / 47, 51.0% (41.2–60.8), Elo +7 | 1 / 0, 47 split |
+| against the pin, with the change | 161000–161007 | 48 | 29 / 19, 60.4% (46.3–73.0), Elo +73 | 7 / 2, 15 split |
+| against the pin, `feat/bot-r11-design3-1` (the base), same deals | 161000–161007 | 48 | 28 / 20, 58.3% (44.3–71.2), Elo +58; 47 of 48 the same winner | 6 / 2, 16 split |
+| strength suite | | 1,233 positions | 1,080 on both (pin 489), no new misses | |
+
+The head to head is noise: one card in three decks. It is kept because it
+removes a clearly wrong decision with no regression. The m3c-tricky-terrain
+seat still proliferates a board of counters (+3.69 to +15.59, 54508 B).
+
+## A Fog creature against a lethal attack (#7172, S75)
+
+**The window.** Spore Frog's row ("Sacrifice this creature: Prevent all
+combat damage that would be dealt this turn") was held through a lethal
+attack: survive1's seed 153500 (round 14) group-hug let Ephara's
+Dispersal bounce it in the attacker's precombat main and died to 26
+flying power at 26 life, and a unit board shows the same row held in the
+declare blockers step with nothing on the stack and 14 unblocked at 10
+life. `Config.FogBeforeRemoval` (`fog_removal.go`); the rule is in
+[bot.md](bot.md). `TestSporeFrogIsSacrificedUnderTheBounceBeforeALethalAttack`
+and `TestSporeFrogIsSacrificedAgainstLethalOnceBlocksAreKnown` fail with
+the switch off; six more tests pin the cases that keep today's price (an
+attack far from lethal, blockers at home, creatures that can't attack,
+after combat, an attack at another seat, a Fog already on the stack).
+
+**Measured** on develop `a27a19a08` plus the change (the branch is rebased on `455ec7d47`, a test-only change); decks from the
+`work/s82-cards` dump with its 35 `reversible_card` printings flattened;
+lockstep, rotation, `BlockGrace` off, turn budget 60. group-hug is the
+only arena deck with Spore Frog, so the head to head is on two of
+survive1's tables that hold it.
+
+| run | tables | seeds | games | result | deals won both seatings (on / off / split) |
+|---|---|---|---:|---|---|
+| head to head against `heuristic-nofogsave` | jund-landfall, mkc-deep-clue-sea, group-hug, dsc-death-toll | 163000–163015 | 32 | 15 / 32 | 0 / 1 / 15 |
+| the same | mono-white-weenie, m3c-tricky-terrain, group-hug, dsc-endless-punishment | 163100–163115 | 32 | 16 / 32 | 0 / 0 / 16 |
+| head to head, both tables | | | 64 | 31 / 64, 48.4% (36.6–60.4), Elo −11 | 0 / 1 / 31 |
+| `boteval strength --seeds 8` against the pin | curated | 153700–153707 | 48 | 27 / 21, 56.2% (42.3–69.3), Elo +44 | 5 / 2 / 17 |
+| strength suite | | | 1,233 positions | 1085 (develop 1085), the pin 489, no new miss | |
+
+Against the pin all 48 games had the same winner on the same turn as
+develop on the same seeds. Sixteen all-heuristic games on the two tables
+with every decision logged offered the Frog's row 339 times; none was a
+removal at the Frog, and no declare blockers window was lethal, so the
+rule did not fire. The one deal the switch-off side won in both seatings
+(163002) did not reach it either: the same deal went the other way in an
+earlier run of the same pair, so it is run-to-run variance. The change is
+kept because it removes a clearly wrong decision with no regression in
+games or the suite.
