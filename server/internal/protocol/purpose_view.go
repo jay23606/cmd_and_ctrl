@@ -114,6 +114,10 @@ type PurposeView struct {
 	// SurviveNeedsGift: its `survive` answer holds only when its gift
 	// was promised (#6789, Dawn's Truce).
 	SurviveNeedsGift bool `json:"survive_needs_gift,omitempty"`
+	// RemovesByBounce: its removal of its target permanent returns it to
+	// its owner's hand (#7088, Into the Roil), which indestructible does
+	// not answer.
+	RemovesByBounce bool `json:"removes_by_bounce,omitempty"`
 	// Discards is the cards its controller discards on resolution.
 	Discards int `json:"discards,omitempty"`
 	// Lands is the land cards it puts onto the battlefield.
@@ -122,6 +126,10 @@ type PurposeView struct {
 	// mana is there the turn it resolves (ADR 0136 §2). Never more than
 	// Lands.
 	LandsUntapped int `json:"lands_untapped,omitempty"`
+	// TutorsOntoBattlefield is how many of Tutors it puts onto the
+	// battlefield rather than into the hand (#6665): Kuldotha
+	// Forgemaster 1.
+	TutorsOntoBattlefield int `json:"tutors_onto_battlefield,omitempty"`
 	// Tutors is the cards it searches out to hand or to the top of the
 	// library.
 	Tutors int `json:"tutors,omitempty"`
@@ -349,6 +357,10 @@ type PurposeView struct {
 	// EachOpponentDiscards is how many cards each opponent discards, on
 	// an activated row of the controller's own (#6665): Tinybones 1.
 	EachOpponentDiscards int `json:"each_opponent_discards,omitempty"`
+	// NextSpellForLife: an activated row of the controller's own lets
+	// them pay life equal to the next spell's mana value this turn
+	// rather than its mana cost (#6665): Marshland Bloodcaster.
+	NextSpellForLife bool `json:"next_spell_for_life,omitempty"`
 	// TeamBaseX: an activated row of the controller's own sets each
 	// creature its controller controls to base power and toughness X/X
 	// until end of turn, X the activation's X (#6693): Mirror Entity.
@@ -493,6 +505,9 @@ func (p *PurposeView) Priced() bool {
 	q.ReturnsSource = ""
 	// And the opponents' discards (opponent_discard.go, #6665).
 	q.EachOpponentDiscards = 0
+	// And the life a next spell may be paid in (next_spell_life.go,
+	// #6665).
+	q.NextSpellForLife = false
 	// So is a team's X/X (team_base_x.go).
 	q.TeamBaseX, q.TeamBaseXHand = false, false
 	// Whose creatures a death payoff sees widens DeathPayoff.
@@ -519,7 +534,7 @@ func (p *PurposeView) Priced() bool {
 	q.PowerCountsCreatures = false
 	// How a removal removes and when a survive holds qualify Answers
 	// (#6789).
-	q.RemovesByExile, q.SurviveNeedsGift = false, false
+	q.RemovesByExile, q.SurviveNeedsGift, q.RemovesByBounce = false, false, false
 	// And a ping for each attacker, by the swing it adds to (#6724,
 	// attack_pings.go): the card's cast is priced as before.
 	q.DamageDefender = 0
@@ -877,9 +892,11 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		PowerCountsCreatures:        p.PowerCountsCreatures,
 		RemovesByExile:              p.RemovesByExile,
 		SurviveNeedsGift:            p.SurviveNeedsGift,
+		RemovesByBounce:             p.RemovesByBounce,
 		Discards:                    p.Discards,
 		Lands:                       p.Lands,
 		LandsUntapped:               p.LandsUntapped,
+		TutorsOntoBattlefield:       p.TutorsOntoBattlefield,
 		Tutors:                      p.Tutors,
 		SelfMillTutor:               p.SelfMillTutor,
 		Tokens:                      p.Tokens,
@@ -925,6 +942,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		LandsFromGraveyard:          p.LandsFromGraveyard,
 		ReturnsSource:               p.ReturnsSource,
 		EachOpponentDiscards:        p.EachOpponentDiscards,
+		NextSpellForLife:            p.NextSpellForLife,
 		TeamBaseX:                   p.TeamBaseX,
 		TeamBaseXHand:               p.TeamBaseXHand,
 		Scry:                        p.Scry,

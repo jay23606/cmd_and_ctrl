@@ -316,6 +316,15 @@ const VariantNoExileIndestructible = "noexileindestructible"
 // NoExileIndestructibleContestant is an arena name only.
 const NoExileIndestructibleContestant = string(tiers.Heuristic) + "-" + VariantNoExileIndestructible
 
+// VariantNoBounceIndestructible prices a bounce's pick of an
+// indestructible permanent like a destroy's, as before #7088's bounce
+// half (Config.BounceIgnoresIndestructible false), seated as
+// `heuristic-nobounceindestructible`.
+const VariantNoBounceIndestructible = "nobounceindestructible"
+
+// NoBounceIndestructibleContestant is an arena name only.
+const NoBounceIndestructibleContestant = string(tiers.Heuristic) + "-" + VariantNoBounceIndestructible
+
 // VariantNoStackShrinks prices each of a move's shrinks on one creature
 // on its own, as before #7086 (Config.StackShrinkPicks false), seated
 // as `heuristic-nostackshrinks`.
@@ -668,6 +677,15 @@ const VariantNoTapPicks = "notappicks"
 // NoTapPicksContestant is an arena name only.
 const NoTapPicksContestant = string(tiers.Heuristic) + "-" + VariantNoTapPicks
 
+// VariantLandAuraShare prices a buff Aura on the bot's own land at
+// ShareAuraBenefit's quarter of the host, as before #7137
+// (Config.WholeLandAuraBenefit false), seated as
+// `heuristic-landaurashare`.
+const VariantLandAuraShare = "landaurashare"
+
+// LandAuraShareContestant is an arena name only.
+const LandAuraShareContestant = string(tiers.Heuristic) + "-" + VariantLandAuraShare
+
 // VariantHoldThroughCleanup holds an instant through the bot's own end
 // step even when the cleanup then discards it, as before #6969
 // (Config.ReleaseBeforeCleanup false), seated as
@@ -754,6 +772,24 @@ const VariantNoAdapt = "noadapt"
 
 // NoAdaptContestant is an arena name only.
 const NoAdaptContestant = string(tiers.Heuristic) + "-" + VariantNoAdapt
+
+// VariantNoNextLife prices a row that lets the next spell be paid in life
+// at the flat activation price, as before #6665's Marshland Bloodcaster
+// half (Config.PriceNextSpellLife false), seated as
+// `heuristic-nonextlife`.
+const VariantNoNextLife = "nonextlife"
+
+// NoNextLifeContestant is an arena name only.
+const NoNextLifeContestant = string(tiers.Heuristic) + "-" + VariantNoNextLife
+
+// VariantNoFieldTutors prices a card searched out onto the battlefield as
+// one searched out to hand, as before #6665's Kuldotha Forgemaster half
+// (Config.PriceBattlefieldTutors false), seated as
+// `heuristic-nofieldtutors`.
+const VariantNoFieldTutors = "nofieldtutors"
+
+// NoFieldTutorsContestant is an arena name only.
+const NoFieldTutorsContestant = string(tiers.Heuristic) + "-" + VariantNoFieldTutors
 
 // VariantNoStackRemoval reads only declared damage and exiles on the
 // stack as removal on removal (Config.PriceStackRemoval false), seated
@@ -2392,6 +2428,39 @@ const VariantNoHalvingHits = "nohalvinghits"
 // NoHalvingHitsContestant is an arena name only.
 const NoHalvingHitsContestant = string(tiers.Heuristic) + "-" + VariantNoHalvingHits
 
+// VariantChumpUnderFog is today's heuristic chumping lethal damage that
+// a Fog it holds would prevent (Config.BlockHeldFog false), seated as
+// `heuristic-chumpunderfog` (#3615 blocks1).
+const VariantChumpUnderFog = "chumpunderfog"
+
+// ChumpUnderFogContestant is an arena name only.
+const ChumpUnderFogContestant = string(tiers.Heuristic) + "-" + VariantChumpUnderFog
+
+// VariantBlockOneHit is today's heuristic counting a double striker's
+// damage once when it blocks (Config.BlockDoubleStrike false), seated as
+// `heuristic-blockonehit` (#3615 blocks1).
+const VariantBlockOneHit = "blockonehit"
+
+// BlockOneHitContestant is an arena name only.
+const BlockOneHitContestant = string(tiers.Heuristic) + "-" + VariantBlockOneHit
+
+// VariantBlockIgnoresPoison is today's heuristic pricing a block in life
+// only, blind to the toxic and infect poison it stops
+// (Config.BlockToxicPoison false), seated as
+// `heuristic-blockignorespoison` (#7142).
+const VariantBlockIgnoresPoison = "blockignorespoison"
+
+// BlockIgnoresPoisonContestant is an arena name only.
+const BlockIgnoresPoisonContestant = string(tiers.Heuristic) + "-" + VariantBlockIgnoresPoison
+
+// VariantBlockExactKills is today's heuristic leaving a gang kill with
+// no damage to spare as it is (Config.BlockSpareKill false), seated as
+// `heuristic-blockexactkills` (#7142).
+const VariantBlockExactKills = "blockexactkills"
+
+// BlockExactKillsContestant is an arena name only.
+const BlockExactKillsContestant = string(tiers.Heuristic) + "-" + VariantBlockExactKills
+
 // VariantNoCombatGrants is today's heuristic pricing a protection grant
 // only against the stack, as before #6637 (Config.GrantCombatSaves
 // false), seated as `heuristic-nocombatgrants`.
@@ -2905,6 +2974,9 @@ const PinnedContestant = pinned.Name
 // `heuristic-noblockcosts` (#6797) and `heuristic-noblockcredits` (#6796) are too.
 // `heuristic-nonextattack` (#6791) is one too.
 // `heuristic-nohalvinghits` (#6791) is one too.
+// `heuristic-chumpunderfog` (#3615 blocks1) is one too.
+// `heuristic-blockonehit` (#3615 blocks1) is one too.
+// `heuristic-blockignorespoison` and `heuristic-blockexactkills` (#7142) are too.
 // `heuristic-nocombatgrants` (#6637) is one too.
 // `heuristic-noblockpick` (#6899) is one too.
 // `heuristic-notapkeep` (#6791) is one too.
@@ -3008,6 +3080,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoAttackerSweeps}, nil
 	case NoExileIndestructibleContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoExileIndestructible}, nil
+	case NoBounceIndestructibleContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoBounceIndestructible}, nil
 	case NoStackShrinksContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoStackShrinks}, nil
 	case NoFlickersContestant:
@@ -3060,6 +3134,10 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoPassingKeep}, nil
 	case NoAdaptContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoAdapt}, nil
+	case NoNextLifeContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoNextLife}, nil
+	case NoFieldTutorsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoFieldTutors}, nil
 	case NoFreeChoiceValueContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoFreeChoiceValue}, nil
 	case NoMassReturnsContestant:
@@ -3110,6 +3188,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoShrinkPicks}, nil
 	case NoTapPicksContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoTapPicks}, nil
+	case LandAuraShareContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantLandAuraShare}, nil
 	case HoldThroughCleanupContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantHoldThroughCleanup}, nil
 	case NoKillMarginContestant:
@@ -3504,6 +3584,14 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoNextAttack}, nil
 	case NoHalvingHitsContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoHalvingHits}, nil
+	case ChumpUnderFogContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantChumpUnderFog}, nil
+	case BlockOneHitContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantBlockOneHit}, nil
+	case BlockIgnoresPoisonContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantBlockIgnoresPoison}, nil
+	case BlockExactKillsContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantBlockExactKills}, nil
 	case NoCombatGrantsContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoCombatGrants}, nil
 	case NoBlockPickContestant:
@@ -3847,7 +3935,7 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNoFreeFaceUp, VariantFlatRedirects, VariantNoPlayFree:
 		return true
-	case VariantNoExileIndestructible:
+	case VariantNoExileIndestructible, VariantNoBounceIndestructible:
 		return true
 	case VariantNoStackShrinks:
 		return true
@@ -3867,7 +3955,7 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNoWastedTargets, VariantNoStackRemoval, VariantTutorWeight1, VariantNoThreatDamage:
 		return true
-	case VariantNoOwnRemoval, VariantNoTokenRemoval, VariantNoBeneficialPicks, VariantNoDestroyIndestructible, VariantNoBeneficialRows, VariantNoRummageDraws, VariantNoFreeChoiceValue, VariantNoTargetOutcomes, VariantNoShrinkPicks, VariantNoTapPicks, VariantHoldThroughCleanup, VariantNoKillMargin:
+	case VariantNoOwnRemoval, VariantNoTokenRemoval, VariantNoBeneficialPicks, VariantNoDestroyIndestructible, VariantNoBeneficialRows, VariantNoRummageDraws, VariantNoFreeChoiceValue, VariantNoTargetOutcomes, VariantNoShrinkPicks, VariantNoTapPicks, VariantHoldThroughCleanup, VariantNoKillMargin, VariantLandAuraShare:
 		return true
 	case VariantNoKillMana, VariantNoSurplusRocks, VariantNoEnteredCounters, VariantNoIdleEquipment:
 		return true
@@ -3908,6 +3996,10 @@ func knownVariant(v string) bool {
 	case VariantNoPassingKeep:
 		return true
 	case VariantNoAdapt:
+		return true
+	case VariantNoNextLife:
+		return true
+	case VariantNoFieldTutors:
 		return true
 	case VariantNoSurveil:
 		return true
@@ -4093,7 +4185,9 @@ func knownVariant(v string) bool {
 		return true
 	case VariantFlatCounters:
 		return true
-	case VariantNoPairBlocks, VariantNoBlockPunish, VariantNoBlockCosts, VariantNoBlockCredits, VariantNoNextAttack, VariantNoCombatGrants, VariantNoTapKeep, VariantNoHalvingHits:
+	case VariantNoPairBlocks, VariantNoBlockPunish, VariantNoBlockCosts, VariantNoBlockCredits, VariantNoNextAttack, VariantNoCombatGrants, VariantNoTapKeep, VariantNoHalvingHits, VariantChumpUnderFog, VariantBlockOneHit:
+		return true
+	case VariantBlockIgnoresPoison, VariantBlockExactKills:
 		return true
 	case VariantNoBlockPick, VariantNoBlockSaves, VariantNoDrawLadder, VariantNoEOTDrawRoom, VariantNoAttackBounceHold, VariantNoKillGuard, VariantRocksNoLand, VariantNoEdictEngines:
 		return true
@@ -4788,6 +4882,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.ExileIgnoresIndestructible = false
 		opt.Heuristic = &h
+	case VariantNoBounceIndestructible:
+		h := heuristic.DefaultConfig()
+		h.BounceIgnoresIndestructible = false
+		opt.Heuristic = &h
 	case VariantNoStackShrinks:
 		h := heuristic.DefaultConfig()
 		h.StackShrinkPicks = false
@@ -4897,6 +4995,14 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.PriceAdapt = false
 		opt.Heuristic = &h
+	case VariantNoNextLife:
+		h := heuristic.DefaultConfig()
+		h.PriceNextSpellLife = false
+		opt.Heuristic = &h
+	case VariantNoFieldTutors:
+		h := heuristic.DefaultConfig()
+		h.PriceBattlefieldTutors = false
+		opt.Heuristic = &h
 	case VariantNoFreeChoiceValue:
 		h := heuristic.DefaultConfig()
 		h.PriceFreeChoiceValue = false
@@ -4985,6 +5091,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoTapPicks:
 		h := heuristic.DefaultConfig()
 		h.PriceTapPicks = false
+		opt.Heuristic = &h
+	case VariantLandAuraShare:
+		h := heuristic.DefaultConfig()
+		h.WholeLandAuraBenefit = false
 		opt.Heuristic = &h
 	case VariantHoldThroughCleanup:
 		h := heuristic.DefaultConfig()
@@ -5704,6 +5814,22 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNoHalvingHits:
 		h := heuristic.DefaultConfig()
 		h.BlockHalvingHits = false
+		opt.Heuristic = &h
+	case VariantChumpUnderFog:
+		h := heuristic.DefaultConfig()
+		h.BlockHeldFog = false
+		opt.Heuristic = &h
+	case VariantBlockOneHit:
+		h := heuristic.DefaultConfig()
+		h.BlockDoubleStrike = false
+		opt.Heuristic = &h
+	case VariantBlockIgnoresPoison:
+		h := heuristic.DefaultConfig()
+		h.BlockToxicPoison = false
+		opt.Heuristic = &h
+	case VariantBlockExactKills:
+		h := heuristic.DefaultConfig()
+		h.BlockSpareKill = false
 		opt.Heuristic = &h
 	case VariantNoNextAttack:
 		h := heuristic.DefaultConfig()

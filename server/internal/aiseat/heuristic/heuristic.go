@@ -703,6 +703,16 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-fullaurahost`.
 	ShareAuraBenefit bool
+	// WholeLandAuraBenefit prices a buff Aura on the bot's own
+	// noncreature permanent (Wild Growth or Utopia Sprawl on a Forest,
+	// Wolfwillow Haven, Weirding Wood) at the host's whole worth, as
+	// before ShareAuraBenefit. The share is for a creature host, whose
+	// Aura's own card value carries what it adds; nothing else prices a
+	// land Aura's mana, so at a quarter of a Forest (+0.20) it fell under
+	// the cast floor and was never cast (#7137, 52114 A turn 2).
+	// On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-landaurashare`.
+	WholeLandAuraBenefit bool
 	// HoldFlashSacrifice holds an instant-speed cast of a card that
 	// prints the "flash, but sacrificed at cleanup" rider (Necromancy,
 	// Lightning Reflexes; #3712, flash_sacrifice.go) for the bot's own
@@ -1195,6 +1205,25 @@ type Config struct {
 	// opponent with a card in hand (#6665, opponent_discard.go). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-noengines8`.
 	PriceOpponentDiscards bool
+	// PriceNextSpellLife prices a row that lets the bot pay life rather
+	// than the mana cost of its next spell this turn
+	// (`next_spell_for_life`, #6665, next_spell_life.go: Marshland
+	// Bloodcaster) by the best card in hand it lets the bot cast now and
+	// could not otherwise, at NextSpellLifeShare of its worth, less the
+	// life. Off, the arena's `heuristic-nonextlife`, the row keeps the
+	// flat ActivateBase.
+	PriceNextSpellLife bool
+	// PriceBattlefieldTutors adds BattlefieldTutorWeight hands for each
+	// card a purpose searches out onto the battlefield rather than into
+	// the hand (`tutors_onto_battlefield`, #6665: Kuldotha Forgemaster),
+	// the cast it skips. Off, the arena's `heuristic-nofieldtutors`, such
+	// a card is priced as a tutor to hand.
+	PriceBattlefieldTutors bool
+	// BattlefieldTutorWeight is that extra, in hands (purpose.go).
+	BattlefieldTutorWeight float64
+	// NextSpellLifeShare is the share of a card's worth that casting it
+	// this turn, for life, is worth (next_spell_life.go).
+	NextSpellLifeShare float64
 	// PriceTeamPumps prices an activated row of the bot's own that
 	// declares a team pump until end of turn (Purpose.TeamPump, #4320,
 	// team_pump.go): Purphoros, God of the Forge's "{2}{R}: Creatures you
@@ -1843,6 +1872,12 @@ type Config struct {
 	// not. On in DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-noexileindestructible`.
 	ExileIgnoresIndestructible bool
+	// BounceIgnoresIndestructible does the same for a cast whose purpose
+	// declares RemovesByBounce (wasted_targets.go, #7088): Into the Roil
+	// returns an indestructible Purphoros to its owner's hand. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-nobounceindestructible`.
+	BounceIgnoresIndestructible bool
 	// StackShrinkPicks sums the toughness that several picks of one move
 	// take from the same opposing creature until end of turn, and prices
 	// the creature once, as removed when the sum kills it
@@ -3263,6 +3298,30 @@ type Config struct {
 	// On in DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-noblocksaves`.
 	BlockKillSaves bool
+	// BlockHeldFog prices a block at no life saved when the damage the
+	// declaration lets through is lethal and the bot holds a shield that
+	// declares `prevent` (Riot Control, Holy Day) it can cast now, which
+	// shieldSave then casts; a block that would end the lethal is not
+	// taken (block_fog.go, #3615 blocks1). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-chumpunderfog`.
+	BlockHeldFog bool
+	// BlockDoubleStrike counts a double striker's two hits in the damage
+	// a block reads as coming at the bot and as saved (block_double_strike.go,
+	// #3615 blocks1). On in DefaultConfig; off in BaselineConfig and the
+	// arena's `heuristic-blockonehit`.
+	BlockDoubleStrike bool
+	// BlockToxicPoison prices the poison counters a block keeps off the
+	// bot (toxic, and infect's damage, which takes no life) on the
+	// poison track, from the bot's counters plus the other attackers'
+	// (block_poison.go, #7142). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-blockignorespoison`.
+	BlockToxicPoison bool
+	// BlockSpareKill adds a blocker to a gang that kills its attacker
+	// with under two toughness to spare when the attacker's controller
+	// has mana open and a card in hand (block_poison.go, #7142). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-blockexactkills`.
+	BlockSpareKill bool
 	// LethalBonus is the value of a line that would finish a seat
 	// outright — an alpha strike the defender cannot absorb, or a
 	// spell pointed at a player already inside FinishLife.
@@ -3576,7 +3635,11 @@ func DefaultConfig() Config {
 		// #6809: Aftermath Analyst's lands, counted in the graveyard.
 		PriceGraveyardLands: true,
 		// #6665: Tinybones' discard.
-		PriceOpponentDiscards: true,
+		PriceOpponentDiscards:  true,
+		PriceNextSpellLife:     true,
+		PriceBattlefieldTutors: true,
+		BattlefieldTutorWeight: 1.0,
+		NextSpellLifeShare:     0.5,
 		// #4320: a team pump priced by the attack it adds this turn.
 		PriceTeamPumps: true,
 		// #6594: Overrun and Craterhoof are priced by the kill they make.
@@ -3737,6 +3800,8 @@ func DefaultConfig() Config {
 		PriceWastedTargets: true,
 		// #7088: exile answers an indestructible permanent.
 		ExileIgnoresIndestructible: true,
+		// #7088: so does a bounce.
+		BounceIgnoresIndestructible: true,
 		// #7086: shrinks on one creature add up.
 		StackShrinkPicks: true,
 		// #7086: a flicker removes only a token.
@@ -3830,6 +3895,8 @@ func DefaultConfig() Config {
 		PriceShrinkPicks: true,
 		// #6968: a tap is worth what it stops.
 		PriceTapPicks: true,
+		// #7137: a land Aura's mana is priced at its whole host.
+		WholeLandAuraBenefit: true,
 		// #6969: no instant held into the cleanup's discard.
 		ReleaseBeforeCleanup: true,
 		// #6970: an answerable kill keeps its spare attackers.
@@ -4202,6 +4269,13 @@ func DefaultConfig() Config {
 		BlockPairLeadsBest: true,
 		// #6701: a kill its controller can undo for free.
 		BlockKillSaves: true,
+		// blocks1: no chump under a held Fog.
+		BlockHeldFog: true,
+		// blocks1: a double striker's second hit in a block.
+		BlockDoubleStrike: true,
+		// #7142: toxic poison, and a kill with damage to spare.
+		BlockToxicPoison: true,
+		BlockSpareKill:   true,
 
 		LandsWanted:  5,
 		KeepMinLands: 2,
@@ -4424,6 +4498,10 @@ func BaselineConfig() Config {
 	c.BlockSavesWalkers = false
 	c.BlockPairLeadsBest = false
 	c.BlockKillSaves = false
+	c.BlockHeldFog = false
+	c.BlockDoubleStrike = false
+	c.BlockToxicPoison = false
+	c.BlockSpareKill = false
 	c.TapKeepsBlockers = false
 	// #2677 and #2691: land searches by colour, discards by distance.
 	c.LandColorNeed = 0
@@ -4497,6 +4575,10 @@ func BaselineConfig() Config {
 	c.PriceSorcerySourceCounters = false
 	c.PriceGraveyardLands = false
 	c.PriceOpponentDiscards = false
+	c.PriceNextSpellLife = false
+	c.PriceBattlefieldTutors = false
+	c.BattlefieldTutorWeight = 0
+	c.NextSpellLifeShare = 0
 	// #4320: a team pump was the flat ActivateBase in every window.
 	c.PriceTeamPumps = false
 	c.PriceFinishers = false
@@ -4585,6 +4667,7 @@ func BaselineConfig() Config {
 	c.NinjutsuPassBar = false
 	c.PriceWastedTargets = false
 	c.ExileIgnoresIndestructible = false
+	c.BounceIgnoresIndestructible = false
 	c.StackShrinkPicks = false
 	c.PriceFlickers = false
 	c.PriceForeignPermanentPicks = false
@@ -4633,6 +4716,7 @@ func BaselineConfig() Config {
 	c.PriceEnteredCounters = false
 	c.PriceShrinkPicks = false
 	c.PriceTapPicks = false
+	c.WholeLandAuraBenefit = false
 	c.ReleaseBeforeCleanup = false
 	c.MarginAtAnswerableKill = false
 	c.PriceBeneficialRows = false

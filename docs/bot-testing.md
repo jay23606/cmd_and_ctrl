@@ -10256,3 +10256,108 @@ the switches above. Against the pin on the wide jund-landfall table,
 seeds 145000–145011, 24 games: 14 / 23 decided (60.9%, 40.8–77.8, Elo
 +77) with it and the same without it; 20 of 24 games the same winner and
 turn, two flips each way. Suite 1076 / 1233 both ways.
+
+## Blocks, judged blind (blocks1): a held Fog and a double striker's second hit (#3615, S75)
+
+**Games.** 240 all-heuristic four-seat games on develop `2fa3864fc`
+(roll-up 22), 20 lineups drawn with Python's `random.Random(141000)`:
+ten with two curated or wide decks and two precons from different sets,
+five with three and one, five with one and three. Table *t* played 12
+games at seeds 141000 + 100·*t* + *g*, `boteval arena --rotate
+--lockstep --block-grace 0`, turn budget 60, decision logs on, decks
+from the `work/s82-cards` dump with its 35 `reversible_card` printings
+flattened. 0 stalls. They held 2,065 block declarations, 1,254 with a
+block in them.
+
+**Judged.** 12 declarations per table (240), at most two per game,
+weighted towards several attackers or blockers, an attack worth 40% of
+the bot's life, a commander attacking, and deathtouch, first strike or
+double strike in the combat. Ten blind judges each saw 24 sheets (the
+board with seats renamed, life, commander damage, poison, hands, the
+last 25 log lines, the oracle text in view, and which creature can block
+which attacker) and named the best whole declaration. A second reviewer
+re-derived every clear disagreement with both declarations shown in
+random order.
+
+| | windows | the bot agrees | misses after review |
+|---|---:|---:|---:|
+| clear | 114 | 87 | 16 |
+| arguable | 73 | (accepted) | 0 |
+| trivial | 53 | (accepted) | 0 |
+| **all** | **240** | **224 (93%, 89–96)** | **16 (6.7%, 4.1–10.6)** |
+
+Eleven clear disagreements the review called close. The 16 misses by
+cause: a held Fog (3, fixed here), a double striker counted once (1,
+fixed here), a planeswalker left undefended (2, #7139), the costlier
+blocker chosen (3, #7140), what a card does beyond its body (4, #7141),
+toxic poison and a kill with nothing to spare (2, #7142), and no chump of
+12 at 34 (1, the kind #6791 tracks).
+
+**The changes.** `Config.BlockHeldFog` (`block_fog.go`) and
+`Config.BlockDoubleStrike` (`block_double_strike.go`); the rules are in
+[bot.md](bot.md#no-chump-under-a-held-fog-3615-blocks1-s75). Four
+strength positions, each failing on develop and passing with the change:
+`judged-84297617-2894-s2`, `judged-f372d3b3-1994-s2` and
+`judged-3fae0bef-2446-s1` (Riot Control held; tagged `held-fog`), and
+`judged-02f1bdf9-1326-s3` (Aurelia's double strike; `double-strike`).
+On develop `42a4048f4` the suite goes from 1016 to 1020 of 1147, with
+no other position changed; the pin passes 479. `block_fog_test.go` and
+`block_double_strike_test.go` fail with their switch off.
+
+| run | tables | seeds | games | result | deals won both seatings |
+|---|---|---|---:|---|---|
+| head to head against `heuristic-chumpunderfog` | precon BLC, wide E, and the audit's tables 10 and 14 (each holds Riot Control or Fog) | 143000–143025 | 208 | 104 / 104, 50.0% (43.3–56.7), Elo +0 | 0 / 0, 104 split |
+| head to head against `heuristic-blockonehit` | the four tables below, each with boros-voltron (Aurelia) | 143100–143125 | 208 | 103 / 105, 49.5% (42.8–56.3), Elo −3 | 0 / 1, 103 split |
+| `boteval strength --seeds 12` against the pin, with both | curated | 143200–143211 | 72 | 45 / 27, 62.5% (51.0–72.8), Elo +89 | 13 / 4, 19 split |
+| the same, develop `2fa3864fc` | curated | 143200–143211 | 72 | 44 / 28, 61.1% (49.6–71.5), Elo +79 | 13 / 5, 18 split |
+
+The double strike tables were curated 2, the audit's table 8, table 15,
+and mono-red-aggro, boros-voltron, dsc-death-toll, selesnya-tokens.
+Against the pin, 71 of 72 games have the same winner on both builds;
+the flip (seed 143207, second seating) went to the change. Neither
+window is common enough for the games to tell. The changes are kept
+because they remove clearly wrong decisions, with no regression in the
+games or the suite.
+
+## Blocks, judged blind (blocks2): toxic poison and a kill with no damage to spare (#7142, S75)
+
+**Windows.** Both of #7142's windows from blocks1's blind audit (above):
+t17w09 (seed 142701, round 6, seat 1), no block of Bloodroot Apothecary
+(3/3, toxic 2) at 4 poison, and t15w04 (seed 142510, round 11, seat 1),
+two Elephants on a 5/5 Psychosis Crawler with four blue mana open and
+the Elemental left home. blocks1's lineups and decision logs were not
+kept, so the frozen views could not be re-captured. Each window is a
+hand-built `judged` / `block` position cut down to the facts the review
+gave: `blocks2-toxic-apothecary-s0` and `blocks2-spare-kill-crawler-s0`.
+Both fail on `feat/bot-r11-blocks1-1` (`47a347a6c`) and pass with the
+change, and `TestBlocks7142Positions` holds each to its switch. The
+suite goes from 1020 to 1022 of 1149, with no other position changed;
+the pin passes 479 (it misses both).
+
+**The changes.** `Config.BlockToxicPoison` and `Config.BlockSpareKill`
+(`block_poison.go`); the rules are in
+[bot.md](bot.md#toxic-poison-and-a-kill-with-damage-to-spare-7142-blocks2-s75).
+`block_poison_test.go` fails with each switch off.
+
+**Games.** Decks from the `work/s82-cards` dump with its 35
+`reversible_card` printings flattened, lockstep, rotation, turn budget
+60, Wilson 95% intervals, no stalls. The two head-to-head tables hold
+every arena deck with Bloodroot Apothecary or Psychosis Crawler:
+blc-animated-army, blc-squirreled-away, atraxa-superfriends,
+azorius-counters; and blc-peace-offering, mkc-blame-game,
+mkc-deep-clue-sea, dsc-endless-punishment.
+
+| run | tables | seeds | games | result | deals won both seatings |
+|---|---|---|---:|---|---|
+| head to head against `heuristic-blockignorespoison` | the two above | 160000–160015 | 64 | 32 / 32, 50.0% (38.1–61.9), Elo +0 | 0 / 0, 32 split |
+| head to head against `heuristic-blockexactkills` | the two above | 160100–160115 | 64 | 32 / 32, 50.0% (38.1–61.9), Elo +0 | 0 / 0, 32 split |
+| `boteval strength --seeds 8` against the pin, with the change | curated | 160200–160207 | 48 | 28 / 20, 58.3% (44.3–71.2), Elo +58 | 7 / 3, 14 split |
+| the same, `feat/bot-r11-blocks1-1` | curated | 160200–160207 | 48 | 29 / 19, 60.4% (46.3–73.0), Elo +73 | 8 / 3, 13 split |
+
+Against the pin, 45 of 48 games have the same winner on both builds; of
+the three flips, two went to the build without the change. In 8
+all-heuristic games with decision logs on the two tables (seeds
+162000–162003), 62 block declarations held a block, and neither rule
+decided one. The windows are too rare for the games to tell. The
+changes are kept because each removes a clearly wrong decision, with no
+regression in the games or the suite.
