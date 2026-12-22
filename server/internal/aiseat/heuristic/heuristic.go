@@ -800,6 +800,13 @@ type Config struct {
 	// leaves the game with its owner (CR 800.4a; owner_leaves.go,
 	// #7022). On in DefaultConfig.
 	ReanimateLeavesWithOwner bool
+	// PriceGraveyardToHand prices a graveyard pick whose clause puts the
+	// card, or a duplicate of it, into the bot's hand
+	// (TargetPurpose.ToHand, #7071, graveyard_to_hand.go) at what the
+	// card is worth in hand, whoever owns the graveyard. Off, an
+	// opponent's card keeps the flat OwnPermanentTarget. On in
+	// DefaultConfig.
+	PriceGraveyardToHand bool
 	// PriceGraveyardExile prices a graveyard target a row or spell
 	// declares it exiles (TargetPurpose.Exiles, #4559, mana_sink.go) by
 	// what the exile takes away, plus the +1/+1 counter ExileGrows puts on
@@ -1291,6 +1298,14 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-sweepsfreesaves`.
 	SweepSeesFreeSaves bool
+	// KillWipeLast casts a kill line's sweep of the bot's own creatures
+	// after its other spells, and counts no cast payoff of a creature it
+	// removes for a spell after it (lethal_search.go, #6610: closeout1's
+	// seed 124402, "Damnation, then Austere Command" counted Y'shtola's
+	// trigger for both, and Damnation killed Y'shtola first). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-killwipefirst`.
+	KillWipeLast bool
 	// DevelopAfterKill keeps a cast that is no piece of any kill line
 	// (killPieceOf nil: a creature without haste, a draw or ramp spell)
 	// for the second main phase when the bot's all-in swing already
@@ -1924,6 +1939,13 @@ type Config struct {
 	// every payoff counts its own death, as before. On in DefaultConfig;
 	// off in BaselineConfig.
 	DrainOthersOnly bool
+	// DrainBeforeSwing starts a drain kill from the fodder's deaths
+	// alone (creatures with no drain row, not the commander) when it
+	// kills at least one seat and as many as the all-in swing alone,
+	// rather than only when it kills more (death_drain.go,
+	// fodderDrainKill, #6724). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-swingbeforedrain`.
+	DrainBeforeSwing bool
 	// PriceOwnPickGain prices a trigger's pick among the bot's own
 	// creatures by what the effect adds to each (own_pick_gain.go,
 	// #6895): nothing on a Saga creature past its last chapter, for a
@@ -2384,6 +2406,16 @@ type Config struct {
 	// Explorer's mill took the last two cards. On in DefaultConfig; off
 	// in BaselineConfig and the arena's `heuristic-landfalldecks`.
 	LandfallKeepsLibrary bool
+	// DrawsKeepHorizon prices a card the bot draws past its hand room as
+	// a card of its library, not a quarter of a card, once the library
+	// left would last fewer than libraryHorizonTurns turns of the
+	// library clock; a land it puts onto the battlefield is charged the
+	// same for its declared landfall draws (library_horizon.go, #7124:
+	// Shamanic Revelation for 20 into a 56-card library, Tatyova's draws
+	// on every extra land). Needs PriceLibraryClock and PriceDrawRoom.
+	// On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-drawspasthorizon`.
+	DrawsKeepHorizon bool
 	// SearchKeepsLibrary prices a cast or activation that puts lands
 	// from the library onto the battlefield as a loss when the cards it
 	// searches out, plus the bot's own declared landfall draws and mills
@@ -2504,6 +2536,20 @@ type Config struct {
 	// land triggers it (landfall_first.go, #6765). On in DefaultConfig;
 	// off in BaselineConfig and the arena's `heuristic-landbeforepayoff`.
 	LandfallPayoffFirst bool
+	// LandfallPayoffBeforeRamp casts a permanent with a declared landfall
+	// row before the bot's own spell that puts lands onto the battlefield
+	// (Three Visits before Tatyova, Benthic Druid), when the turn's mana
+	// still pays for that spell after it (landfall_first.go, #6765). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-oldpayofforder`.
+	LandfallPayoffBeforeRamp bool
+	// LandfallPayoffBySpend lets LandfallPayoffFirst cast the payoff
+	// before the land drop whenever the turn still casts as much mana
+	// value after it, by the land drop's spend search, in place of asking
+	// that the mana left pay for the biggest other card the turn could
+	// cast (landfall_first.go, #6765). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-oldpayofforder`.
+	LandfallPayoffBySpend bool
 	// OpeningBottom prices the London mulligan's bottom pick (CR 103.5)
 	// by the hand it keeps as a whole: the lands it wants, the colours
 	// its spells need, and its ramp kept as a land drop
@@ -3558,6 +3604,8 @@ func DefaultConfig() Config {
 		// #7123: Selfless Spirit keeps its controller's board through
 		// the bot's wipe.
 		SweepSeesFreeSaves: true,
+		// #6610: a kill line's own wipe goes last.
+		KillWipeLast: true,
 		// #6724: so does a cast that adds nothing to it.
 		DevelopAfterKill: true,
 		// #6724: and the land drop goes before a kill line's cast.
@@ -3713,6 +3761,8 @@ func DefaultConfig() Config {
 		StopOptionalLoops: true,
 		// #6918: Syr Konrad does not see his own death.
 		DrainOthersOnly: true,
+		// #6724: a fodder drain kill comes before the swing.
+		DrainBeforeSwing: true,
 		// #6895: and to the creature it helps most.
 		PriceOwnPickGain: true,
 		// #7098: an undeclared +1/+1 counter pick goes to its own.
@@ -3848,6 +3898,8 @@ func DefaultConfig() Config {
 		PriceBites: true,
 		// #6696: a land drop that decks the bot.
 		LandfallKeepsLibrary: true,
+		// #7124: a draw past the hand under the library horizon.
+		DrawsKeepHorizon: true,
 		// #6696: a search for lands that decks the bot.
 		SearchKeepsLibrary: true,
 		// #6700: a blocker sacrificed before damage pumps the attackers.
@@ -3969,7 +4021,9 @@ func DefaultConfig() Config {
 		// #6655, #6625: ramp first on turns 2 and 3.
 		RampFirstEarly: true,
 		// #6765: a landfall payoff before the land drop.
-		LandfallPayoffFirst: true,
+		LandfallPayoffFirst:      true,
+		LandfallPayoffBeforeRamp: true,
+		LandfallPayoffBySpend:    true,
 		// The London mulligan's bottom keeps the opening's ramp.
 		OpeningBottom: true,
 		// #6666: a one-shot permanent's cast keeps its card.
@@ -4181,6 +4235,8 @@ func DefaultConfig() Config {
 
 		// #7022: not a card that leaves with the owner the bot kills.
 		ReanimateLeavesWithOwner: true,
+		// #7071: an opponent's graveyard card coming to the bot's hand.
+		PriceGraveyardToHand: true,
 	}
 }
 
@@ -4264,6 +4320,7 @@ func BaselineConfig() Config {
 	// #3161: a reanimation target priced as the permanent it becomes.
 	c.PriceReanimation = false
 	c.ReanimateLeavesWithOwner = false
+	c.PriceGraveyardToHand = false
 	c.DamageByLethality = false
 	c.DamageChip = 0
 	// #2679: removal net of what its target's controller gets back.
@@ -4454,6 +4511,7 @@ func BaselineConfig() Config {
 	c.KillCountsRemovalLife = false
 	c.SweepAfterKill = false
 	c.SweepSeesFreeSaves = false
+	c.KillWipeLast = false
 	c.DevelopAfterKill = false
 	c.LandBeforeKill = false
 	c.DeadAnywayAttacks = false
@@ -4539,6 +4597,7 @@ func BaselineConfig() Config {
 	c.PriceBeneficialPicks = false
 	c.StopOptionalLoops = false
 	c.DrainOthersOnly = false
+	c.DrainBeforeSwing = false
 	c.PriceOwnPickGain = false
 	c.PriceUndeclaredCounterPicks = false
 	c.BeneficialLandsSkipCreatures = false
@@ -4607,6 +4666,7 @@ func BaselineConfig() Config {
 	c.BenefitsNoThreat = false
 	c.PriceBites = false
 	c.LandfallKeepsLibrary = false
+	c.DrawsKeepHorizon = false
 	c.SearchKeepsLibrary = false
 	c.EarlyDeathGrowth = false
 	c.PricePlaneswalkerLoyalty = false
@@ -4664,6 +4724,8 @@ func BaselineConfig() Config {
 	c.LandBeforeX = false
 	c.RampFirstEarly = false
 	c.LandfallPayoffFirst = false
+	c.LandfallPayoffBeforeRamp = false
+	c.LandfallPayoffBySpend = false
 	c.OpeningBottom = false
 	c.CrackOneShots = false
 	c.PriceOneShotCasts = false
@@ -5252,6 +5314,9 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 		d, plan = d2, nil
 	} else if d2, ok := p.landfallPayoffFirst(st, in.Moves, d); ok {
 		// #6765 (landfall_first.go): the land triggers the payoff.
+		d, plan = d2, nil
+	} else if d2, ok := p.landfallPayoffBeforeRamp(st, in.Moves, d); ok {
+		// #6765 (landfall_first.go): so does a land spell's land.
 		d, plan = d2, nil
 	}
 	if d2, ok := p.freeBeforeHold(st, in.Moves, d); ok {
