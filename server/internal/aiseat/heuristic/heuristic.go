@@ -294,6 +294,13 @@ type Config struct {
 	// KillGuardValue is what a counterspell guarding that kill is worth
 	// when it is cast (CounterGuardsKill).
 	KillGuardValue float64
+	// PriceEdictEngines prices a counter at an opponent's permanent
+	// spell whose triggered rows make the bot sacrifice a creature for
+	// each death on its caster's side (Grave Pact, Dictate of Erebos) by
+	// the creatures those edicts take from the bot (edict_engine.go,
+	// #6696). On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noedictengines`.
+	PriceEdictEngines bool
 	// HoldSelectionForEndStep extends HoldDrawsForEndStep to an instant
 	// that puts chosen cards into the bot's hand (a declared Tutors: Dig
 	// Through Time, Mystical Teachings), delve paid or not (eot_draws.go,
@@ -350,6 +357,43 @@ type Config struct {
 	// (held_spend.go, #7084). On in DefaultConfig; off in BaselineConfig
 	// and the arena's `heuristic-instantspendsheld`.
 	InstantKeepsHeldMana bool
+	// HoldUpChargesSpecials charges a CR 116.2 special action (foretell, turn
+	// face up) its mana in holdUp's line and against held removal. Off, a
+	// special action taps out under a held answer (hold_specials.go, #7115).
+	// On in DefaultConfig; off in BaselineConfig and the arena's `heuristic-
+	// freespecials`.
+	HoldUpChargesSpecials bool
+	// HoldCommanderShields holds a shield against an opposing commander one
+	// hit from lethal commander damage, and counts a flash permanent that
+	// declares prevent or survive as a shield. Off, a shield is held against
+	// lethal life damage alone, and only an instant is one
+	// (commander_shield.go, #7116). On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-shieldlifeonly`.
+	HoldCommanderShields bool
+	// DeclaredRowsPayLife charges the life an activated row costs when the
+	// row's purpose already prices what it does, at the life the opposing
+	// board leaves. Off, the LifePayoff proxy is added on top of a declared
+	// draw (declared_life.go, #7117). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-lifeproxystack`.
+	DeclaredRowsPayLife bool
+	// PriceThreatens prices a clause that gains control of its pick until end
+	// of turn, untaps it and gives it haste by the swing the pick adds to the
+	// bot this turn, not as removal (#7118) (threaten.go, #7025). On in
+	// DefaultConfig; off in BaselineConfig and the arena's `heuristic-
+	// threatenremoval`.
+	PriceThreatens bool
+	// PriceReplacedValue prices an offer against what it replaces: a free cast
+	// at X=0 against the card in hand, a dredge for lands against the draw
+	// with the hand full of them, a new imprint against the old one
+	// (replaced_value.go, #7119). On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-blindswap`.
+	PriceReplacedValue bool
+	// PriceFreeActivations prices a tap row in the last window before the bot
+	// untaps by the counters it puts, and a sacrifice whose creature comes
+	// back at the end step without the body (free_activation.go, #7120). On in
+	// DefaultConfig; off in BaselineConfig and the arena's `heuristic-
+	// idlefree`.
+	PriceFreeActivations bool
 	// CreditAttackerRemoval credits removal at an attacker with
 	// shieldLethalSave when the combat damage coming at the bot kills it
 	// and, without that attacker, no longer does (attacker_save.go,
@@ -357,6 +401,14 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-noattackersave`.
 	CreditAttackerRemoval bool
+	// EvasiveAttackSave reads the combat damage coming at the bot in an
+	// opponent's declare attackers step when the bot's untapped
+	// creatures can block none of the attackers (fliers against a
+	// ground team), for CreditAttackerRemoval and DrawSavesFromLethal
+	// (attacker_save.go, #7089). Off, an untapped creature of any kind
+	// leaves that step unread. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-noevasivesave`.
+	EvasiveAttackSave bool
 	// DrawSavesFromLethal releases a draw instant held for the end step
 	// when its declared X life gain (Purpose.GainLifeX, Sphinx's
 	// Revelation) keeps the bot alive through the combat damage coming
@@ -1177,6 +1229,13 @@ type Config struct {
 	// protection from a blocker's colours. On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-nolethalsearch`.
 	SearchLethal bool
+	// KillPaysAttackTax counts, in an all-in swing at a seat with an
+	// attack tax (Propaganda, Ghostly Prison, Sphere of Safety), only the
+	// attackers the bot's mana pays the tax for: lethalPush and the kill
+	// search's swing, which counts the mana its line leaves (kill_tax.go,
+	// #7121). On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-killfreetax`.
+	KillPaysAttackTax bool
 	// PingKills counts the bot's free ping rows (Walking Ballista's
 	// counters, a tap pinger, an outlet that pings) as damage toward a
 	// kill: it pings an opponent its pings finish now, the kill search
@@ -1225,6 +1284,13 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-sweepfirst`.
 	SweepAfterKill bool
+	// SweepSeesFreeSaves prices a destroy or damage sweep the bot casts
+	// without the opponents' permanents their controller saves for free:
+	// Selfless Spirit's indestructible, a declared `survive` row with a
+	// Saves class and no mana cost (sweep_saves.go, #7123). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-sweepsfreesaves`.
+	SweepSeesFreeSaves bool
 	// DevelopAfterKill keeps a cast that is no piece of any kill line
 	// (killPieceOf nil: a creature without haste, a draw or ramp spell)
 	// for the second main phase when the bot's all-in swing already
@@ -1280,6 +1346,14 @@ type Config struct {
 	// On in DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-noclasseffects`.
 	PriceClassLevelEffects bool
+	// PriceClassLevelCasts adds to a level-up's price a level row that
+	// fires on each spell the bot casts (Fires you_cast: Stormchaser's
+	// Talent 3's Otters, Sorcerer Class 3's damage, Leader's Talent 3's
+	// team counters, Bard Class 3's impulse), once per qualifying spell
+	// in hand over engineTurns (class_level_casts.go, #7080). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-noclasscasts`.
+	PriceClassLevelCasts bool
 	// ClassLevelsNotSinks keeps a Class's level-up row whose level_adds
 	// declare what it buys from being taken last as SinkManaLast takes
 	// a mana sink (class_level.go, classLevelOneShot): each level is
@@ -1892,6 +1966,20 @@ type Config struct {
 	// the pick is priced as a plain target, as before. On in
 	// DefaultConfig; off in BaselineConfig.
 	PriceCopyRetargets bool
+	// PriceCombatDoom prices a removal or damage pick at an opposing
+	// creature that this combat's damage still to come from the bot's
+	// creatures already kills at nothing (combat_doom.go, #7099): Boros
+	// Reckoner's damage at the Kellogg that Ainok Survivalist's regular
+	// damage is about to kill. Off, the arena's `heuristic-nocombatdoom`,
+	// the pick is priced as removal of the creature, as before. On in
+	// DefaultConfig; off in BaselineConfig.
+	PriceCombatDoom bool
+	// PriceSagaChapters prices removal at an opposing noncreature Saga by
+	// the share of its chapters still to come (saga_chapters.go, #6719):
+	// The Mending of Dominaria at lore 1 of 3 at two thirds. Off, the
+	// arena's `heuristic-wholesagas`, it is priced as a whole permanent,
+	// as before. On in DefaultConfig; off in BaselineConfig.
+	PriceSagaChapters bool
 	// PriceUnpaidWard prices a trigger's pick of an opponent's permanent
 	// whose ward the bot cannot pay now (mana, life or a card) as no pick
 	// (ward_targets.go, #6896): ward counters the ability (CR 702.21a).
@@ -2370,6 +2458,14 @@ type Config struct {
 	// worst tap, and Sol Ring was held in hand beside Mortify and
 	// discarded at cleanup. On in DefaultConfig; off in BaselineConfig.
 	HoldKeepsColours bool
+	// RockBeforeAnyHold extends HoldKeepsColours' rockBeforeHold past
+	// the cleanup discard: a hold's pass in the turn's last main phase
+	// casts first a late mana rock whose own mana keeps the held card
+	// payable, whether or not the cleanup would discard it
+	// (hold_keeps_colours.go, #7061; judged17's Talisman of Indulgence
+	// beside a held Ulamog's Nullifier). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-rockwaitsforhold`.
+	RockBeforeAnyHold bool
 	// DiscardBySources prices a land the bot might discard (the cleanup
 	// discard, a loot, a rummage) by its mana sources, tapped or not,
 	// rather than its untapped mana (card_choices.go, #3615): tapped out
@@ -3443,7 +3539,9 @@ func DefaultConfig() Config {
 		DevotionDrains: true,
 		// #6610: a kill this turn across several cards and combat.
 		SearchLethal: true,
-		PingKills:    true,
+		// #7121: the swing at a taxed seat is what the mana pays for.
+		KillPaysAttackTax: true,
+		PingKills:         true,
 		// #6762: a locked life total and protection from everything.
 		ReadLockedLife: true,
 		// #6727: a lifelink blocker's gain counts against a kill.
@@ -3457,6 +3555,9 @@ func DefaultConfig() Config {
 		KillCountsRemovalLife: true,
 		// #6724: the swing that kills goes before a sweep.
 		SweepAfterKill: true,
+		// #7123: Selfless Spirit keeps its controller's board through
+		// the bot's wipe.
+		SweepSeesFreeSaves: true,
 		// #6724: so does a cast that adds nothing to it.
 		DevelopAfterKill: true,
 		// #6724: and the land drop goes before a kill line's cast.
@@ -3472,6 +3573,7 @@ func DefaultConfig() Config {
 		// #7080: a Class's level is priced by what it adds.
 		PriceClassLevels:       true,
 		PriceClassLevelEffects: true,
+		PriceClassLevelCasts:   true,
 		ClassLevelsNotSinks:    true,
 		// #6724: Hellrider's pings count in the bot's own swing.
 		AttackPings: true,
@@ -3621,6 +3723,10 @@ func DefaultConfig() Config {
 		StunSkipsStunned: true,
 		// #7099: a copy's new target by what the copy does.
 		PriceCopyRetargets: true,
+		// #7099: and no pick at what this combat already kills.
+		PriceCombatDoom: true,
+		// #6719: a Saga is worth the chapters it has left.
+		PriceSagaChapters: true,
 		// #6896: no trigger at a ward it cannot pay.
 		PriceUnpaidWard: true,
 		// #6897: a planeswalker near its ultimate, and no focus bonus
@@ -3783,6 +3889,8 @@ func DefaultConfig() Config {
 		// #6770: a counterspell guards a kill set up for next turn.
 		CounterGuardsKill: true,
 		KillGuardValue:    8.0,
+		// #6696: a counter at Grave Pact by the creatures it takes.
+		PriceEdictEngines: true,
 		// #6593 round 13: card selection waits for the end step too, and
 		// Fact or Fiction's kept pile is half of what it reveals.
 		HoldSelectionForEndStep: true,
@@ -3797,8 +3905,23 @@ func DefaultConfig() Config {
 		HoldUpChargesRows: true,
 		// #7084: an instant-speed spend keeps a held card's mana.
 		InstantKeepsHeldMana: true,
+		// #7115: a special action does not spend a held answer's mana.
+		HoldUpChargesSpecials: true,
+		// #7116: a shield is held against commander damage, and may be a flash
+		// creature.
+		HoldCommanderShields: true,
+		// #7117: a declared row's life is a cost, not a second payoff.
+		DeclaredRowsPayLife: true,
+		// #7025: a threatened creature is worth its attack this turn, not its
+		// removal.
+		PriceThreatens: true,
+		// #7119: an offer is weighed against what it replaces.
+		PriceReplacedValue: true,
+		// #7120: an activation that costs nothing is taken.
+		PriceFreeActivations: true,
 		// #7089: removal at an attacker is credited with the kill it stops.
 		CreditAttackerRemoval: true,
+		EvasiveAttackSave:     true,
 		// #7087: a held draw's life gain is cast against lethal combat.
 		DrawSavesFromLethal: true,
 		// #7087: and against a burn spell or drain on the stack.
@@ -3832,6 +3955,8 @@ func DefaultConfig() Config {
 		KeepManaSources: true,
 		// #7061: a rock beside a held instant, its colours kept.
 		HoldKeepsColours: true,
+		// #7061: and a rock whose mana keeps the hold payable is cast.
+		RockBeforeAnyHold: true,
 		// #6612: a buff Aura is worth a share of its host.
 		ShareAuraBenefit: true,
 		// #6787: the land drop before a hold.
@@ -4320,6 +4445,7 @@ func BaselineConfig() Config {
 	c.PriceFinishers = false
 	c.DevotionDrains = false
 	c.SearchLethal = false
+	c.KillPaysAttackTax = false
 	c.PingKills = false
 	c.LifelinkBlocks = false
 	c.DamageAmplifiers = false
@@ -4327,6 +4453,7 @@ func BaselineConfig() Config {
 	c.KillRemovesBlockers = false
 	c.KillCountsRemovalLife = false
 	c.SweepAfterKill = false
+	c.SweepSeesFreeSaves = false
 	c.DevelopAfterKill = false
 	c.LandBeforeKill = false
 	c.DeadAnywayAttacks = false
@@ -4335,6 +4462,7 @@ func BaselineConfig() Config {
 	c.ActivatedPumpsInKill = false
 	c.PriceClassLevels = false
 	c.PriceClassLevelEffects = false
+	c.PriceClassLevelCasts = false
 	c.ClassLevelsNotSinks = false
 	c.AttackPings = false
 	c.SelfAttackDamage = false
@@ -4416,6 +4544,8 @@ func BaselineConfig() Config {
 	c.BeneficialLandsSkipCreatures = false
 	c.StunSkipsStunned = false
 	c.PriceCopyRetargets = false
+	c.PriceCombatDoom = false
+	c.PriceSagaChapters = false
 	c.PriceUnpaidWard = false
 	c.AttackUltimates = false
 	c.UntaxedFocus = false
@@ -4496,6 +4626,7 @@ func BaselineConfig() Config {
 	c.EndStepDrawRoom = false
 	c.HoldAttackBounce = false
 	c.CounterGuardsKill = false
+	c.PriceEdictEngines = false
 	c.HoldSelectionForEndStep = false
 	c.EndStepDrawEdge = 0
 	c.PricePileHalf = false
@@ -4504,7 +4635,14 @@ func BaselineConfig() Config {
 	c.SinkKeepsHeldMana = false
 	c.HoldUpChargesRows = false
 	c.InstantKeepsHeldMana = false
+	c.HoldUpChargesSpecials = false
+	c.HoldCommanderShields = false
+	c.DeclaredRowsPayLife = false
+	c.PriceThreatens = false
+	c.PriceReplacedValue = false
+	c.PriceFreeActivations = false
 	c.CreditAttackerRemoval = false
+	c.EvasiveAttackSave = false
 	c.DrawSavesFromLethal = false
 	c.LifeSaveReadsStack = false
 	c.CastWaitsForOwnStack = false
@@ -4519,6 +4657,7 @@ func BaselineConfig() Config {
 	c.OrderDiscards = false
 	c.KeepManaSources = false
 	c.HoldKeepsColours = false
+	c.RockBeforeAnyHold = false
 	c.DiscardBySources = false
 	c.LandBeforeHold = false
 	c.FetchBeforeCasts = false
@@ -4681,6 +4820,10 @@ type state struct {
 	threat *TableThreat
 	// leaderMemo is runawayLeader's answer for this decision (#6985).
 	leaderMemo *string
+	// attackOffers is, in a window that offers attacks, the creatures
+	// each seat may be attacked by, from the moves (kill_tax.go, #7121).
+	// Nil outside such a window.
+	attackOffers map[string]map[string]bool
 
 	// bf, mine, stack, graveyard, exile index the view by instance ID.
 	// `mine` is the bot's own hand and command zone — the only

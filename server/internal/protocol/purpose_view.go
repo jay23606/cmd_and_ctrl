@@ -82,6 +82,13 @@ type PurposeView struct {
 	// UntapsLands: an activated row that untaps every land its
 	// controller controls (#6713, Beledros Witherbloom).
 	UntapsLands bool `json:"untaps_lands,omitempty"`
+	// ShieldsController: a flash permanent that keeps combat damage from
+	// killing its controller the turn it enters (#7116, Selfless Squire).
+	ShieldsController bool `json:"shields_controller,omitempty"`
+	// StripsProtection: an activated row that takes hexproof,
+	// indestructible or shroud from the opponents' permanents until end
+	// of turn (#7112, Shadowspear).
+	StripsProtection bool `json:"strips_protection,omitempty"`
 	// LosesLifeTargetManaValue: its controller loses life equal to its
 	// target's mana value (#6713, Feed the Swarm).
 	LosesLifeTargetManaValue bool `json:"loses_life_target_mana_value,omitempty"`
@@ -202,7 +209,8 @@ type PurposeView struct {
 	// "life_gain", "self_attacks" (#6608), "you_attack" (#6659),
 	// "self_dies" (#6712), "creature_attacks" (#6724), "saddled_attacks"
 	// (#6851), "player_attacks" (#6922), "your_combat" (#6809) or
-	// "becomes_level" (#7080, once), once per event. The row's other amounts are what one
+	// "becomes_level" (#7080, once) or "you_cast" (#7080, each spell of
+	// CastSpells' kind its controller casts), once per event. The row's other amounts are what one
 	// firing does. Not an amount: Priced ignores it.
 	Fires string `json:"fires,omitempty"`
 	// AttackersAtLeast: a "player_attacks" row fires when any player
@@ -235,6 +243,10 @@ type PurposeView struct {
 	// SacrificedNoncreatureToken: an opponent_sacrifice row fires only
 	// for a noncreature token (#7023).
 	SacrificedNoncreatureToken bool `json:"sacrificed_noncreature_token,omitempty"`
+	// CastSpells narrows a "you_cast" row to "instant_or_sorcery",
+	// "noncreature" or "legendary" spells; empty is any spell (#7080).
+	// Not an amount: Priced ignores it.
+	CastSpells string `json:"cast_spells,omitempty"`
 	// DoublesPlusOneCounters: on a card, +1/+1 counters put on its
 	// controller's creatures are doubled (#6595).
 	DoublesPlusOneCounters bool `json:"doubles_plus_one_counters,omitempty"`
@@ -468,7 +480,7 @@ func (p *PurposeView) Priced() bool {
 	// How often a row fires is not what it does, and a card's counter
 	// statics are read by the permanent's cast price alone (#6595).
 	q.Fires, q.DoublesPlusOneCounters, q.CreatureEntryCounters = "", false, 0
-	q.AttackersAtLeast, q.OncePerTurn = 0, false
+	q.AttackersAtLeast, q.OncePerTurn, q.CastSpells = 0, false, ""
 	// A team counter doubling is read by its own price, which a Config
 	// may leave off (team_counters.go).
 	q.DoublesTeamCounters = false
@@ -493,6 +505,10 @@ func (p *PurposeView) Priced() bool {
 	// A row's untap and a spell's life loss are read by their own price
 	// (#6713, life_buys.go).
 	q.UntapsLands, q.LosesLifeTargetManaValue = false, false
+	// A strip of the opponents' protection only opens the way (#7112).
+	q.StripsProtection = false
+	// Nor does a shield on a creature price its body (#7116).
+	q.ShieldsController = false
 	// And the damage a spell deals its own controller (#7056).
 	q.DamagesController = 0
 	// And an enters trigger's removal (#7040, enter_removal.go).
@@ -583,7 +599,9 @@ type TargetPurposeView struct {
 	// Redirects: the clause changes the targets of the picked spell or
 	// ability on the stack (CR 115.7, #6764).
 	Redirects bool `json:"redirects,omitempty"`
-	// Copies: the clause copies the picked spell or ability on the stack
+	// Threatens: the row's controller gains control of the picked
+	// permanent until end of turn, untaps it and gives it haste (#7025).
+	Threatens bool `json:"threatens,omitempty"`
 	// ExileGrows: the card type ("permanent" or "creature") an exiled
 	// pick must have for the effect to put a +1/+1 counter on its
 	// source (#4559). Absent when the exile grows nothing.
@@ -847,6 +865,8 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		EachPlayerDrawsX:            p.EachPlayerDrawsX,
 		ControllerLosesLife:         p.ControllerLosesLife,
 		UntapsLands:                 p.UntapsLands,
+		ShieldsController:           p.ShieldsController,
+		StripsProtection:            p.StripsProtection,
 		LosesLifeTargetManaValue:    p.LosesLifeTargetManaValue,
 		DamagesController:           p.DamagesController,
 		EntersRemovesCreature:       p.EntersRemovesCreature,
@@ -921,6 +941,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		DrawerLosesLife:             p.DrawerLosesLife,
 		SacrificerPoison:            p.SacrificerPoison,
 		SacrificedNoncreatureToken:  p.SacrificedNoncreatureToken,
+		CastSpells:                  p.CastSpells,
 		DoublesPlusOneCounters:      p.DoublesPlusOneCounters,
 		CreatureEntryCounters:       p.CreatureEntryCounters,
 	}
@@ -1000,6 +1021,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 				UntilEndOfTurn: string(t.UntilEndOfTurn), Lasting: string(t.Lasting), Bites: t.Bites,
 				PhasesOut: t.PhasesOut, // #6788
 				Flickers:  t.Flickers,  // #7086
+				Threatens: t.Threatens, // #7025
 				Copies:    t.Copies,    // #6758
 				Animates:  t.Animates,  // #6665
 				Redirects: t.Redirects, // #6764

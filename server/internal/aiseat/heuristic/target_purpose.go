@@ -331,6 +331,13 @@ func (p *Policy) pricedTargetsGross(st *state, targets []targetRef, entryOf func
 				priced = true
 				continue
 			}
+			// #7025, #7118: a threaten, by the swing its pick adds
+			// (threaten.go).
+			if v, ok := p.threatenValue(st, t, e); ok {
+				cards += v
+				priced = true
+				continue
+			}
 			// #6788: a phase-out, by the turns its pick is gone
 			// (phase_out.go).
 			if v, ok := p.phaseOutValue(st, t, e); ok {
@@ -480,6 +487,10 @@ func (p *Policy) damageCardValue(st *state, id string, dmg int, source *protocol
 			// already kills is worth nothing more, and damage already on
 			// its way counts toward this pick's kill.
 			if st.doomedOnStack(c, p.cfg.PriceStackRemoval, p.cfg.AbilitiesOnStack) {
+				return 0, true
+			}
+			if p.cfg.PriceCombatDoom && st.combatDoomed(c) {
+				// #7099 (combat_doom.go): this combat already kills it.
 				return 0, true
 			}
 			if h, ok := st.stackHarmTo(c, p.cfg.PriceStackRemoval, p.cfg.AbilitiesOnStack); ok {
