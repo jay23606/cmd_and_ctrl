@@ -346,6 +346,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if cp.Target != nil {
 			targets = append(append([]targetRef(nil), targets...), *cp.Target)
 		}
+		// A target the bot already picked for this prompt optionalLoopCap
+		// times this turn is a loop it has to stop itself (target_loop.go).
+		if p.targetLoopSpent(st, ch, targets) {
+			return loopPickPrice, "pick target: stop the loop, picked too often this turn"
+		}
 		// #7025 (spread_triggers.go): a pick one of the bot's own items
 		// already takes is worth nothing more.
 		if rest, n := p.dropOwnRepeatedPicks(st, ch, targets); n > 0 {
@@ -477,6 +482,16 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 				// #3615: what giving it up for good costs
 				// (sacrifice_loss.go).
 				v -= st.sacrificeLoss(p.cfg, c)
+			}
+		}
+		// #7401: what an engine makes goes with it (sacrifice_engine.go).
+		if p.cfg.SacrificeKeepsEngines {
+			gone := make(map[string]bool, len(cp.CardIDs))
+			for _, id := range cp.CardIDs {
+				gone[id] = true
+			}
+			for _, id := range cp.CardIDs {
+				v -= p.engineLoss(st, lookup(id), gone)
 			}
 		}
 		// #7241: the death payoffs it keeps fire (sacrifice_pick.go).
@@ -612,6 +627,10 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 				} else {
 					v += 0.1 * st.cardValue(p.cfg, c)
 				}
+			} else if c != nil && p.cfg.OpponentTopWorst {
+				// judged38: an opponent's next draw is their weakest
+				// card (opp_library_top.go).
+				v -= 0.1 * st.opponentTopCost(p.cfg, c)
 			}
 		}
 		for _, id := range cp.Bottom {
@@ -1289,6 +1308,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		// copy" copies the best (foreign_picks.go).
 		if v, ok := p.chosenCopyValue(st, ch, cp.CardIDs); ok {
 			return v, "copy the best"
+		}
+		// #7401: "choose a creature to keep; sacrifice the rest" names
+		// what stays (sacrifice_engine.go).
+		if v, ok := p.keepPickValue(st, ch, cp.CardIDs); ok {
+			return v, "keep the most; sacrifice the rest"
 		}
 		// #2680: a karoo's return, Lotus Field's sacrifice — give up
 		// the permanent worth least (puts.go).
