@@ -501,6 +501,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		if p.cfg.RefuseEmptyActivations && !across && zeroXGivesUpSource(src, rowAt(src, cp.AbilityIndex)) {
 			return emptyActivation, "activate: X is 0, so it only gives up its source"
 		}
+		// #7439: a copy of a card exiled with the source, and none is
+		// (empty_copy_rows.go).
+		if p.cfg.RefuseEmptyCopyRows && !across && st.copiesNothingExiled(src, rowAt(src, cp.AbilityIndex)) {
+			return emptyActivation, "activate: nothing is exiled with it to copy"
+		}
 		// #7362: a counter ping at a player that kills no one, from a
 		// creature that is not dying (ping_body.go).
 		if !across && p.pingKeepsBody(st, src, cp.AbilityIndex, cp.Targets) {
@@ -575,6 +580,13 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		if p.cfg.PriceDestroyIndestructible && !across && src != nil {
 			if row := rowAt(src, cp.AbilityIndex); row != nil && destroyOnlyLabel(p.cfg, row.Label) {
 				rowTargets = st.dropIndestructible(rowTargets)
+			}
+		}
+		// #7253: a goad at a creature the bot already goaded does
+		// nothing (goad_regoad.go).
+		if p.cfg.GoadSkipsGoaded && !across && src != nil {
+			if row := rowAt(src, cp.AbilityIndex); row != nil && goadOnlyLabel(row.Label) {
+				rowTargets = st.dropRegoads(rowTargets)
 			}
 		}
 		// #7022: a steal from the opponent the attack kills this turn
@@ -903,6 +915,14 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 				}
 			}
 			v += rider
+			// #7080 (food_life.go): what eating a Food pays the bot's
+			// life-gain payoffs, or the wait for the next once-a-turn one.
+			if fv, waits := p.foodPayoff(st, src, row); waits {
+				return valueInResponse, "food: its payoff has fired this turn"
+			} else if fv > 0 {
+				v += fv
+				reason = "activate (food for a life-gain payoff)"
+			}
 			// #3027: a targeted row also pays for sacrificing its source.
 			// Its target value cannot justify treating the source as free:
 			// Strip Mine targeting itself would otherwise beat passing.
@@ -1277,6 +1297,9 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	// #7347: a modal +1/+1 counter bullet is a gift at an opponent's
 	// creature, not removal (counter_bullets.go).
 	targetV += p.counterBulletDelta(st, card, cp, targets, castEntry)
+	// #7456: a modal fight bullet is priced by who survives the fight
+	// (fight_bullets.go).
+	targetV += p.fightBulletDelta(st, card, cp, targets, castEntry)
 	// #6568: one-for-one removal at a token (token_removal.go).
 	targetV -= p.tokenRemovalWaste(st, card, cp, targets, castEntry)
 	// #4977: an "up to" can't-block cast that names no creature is

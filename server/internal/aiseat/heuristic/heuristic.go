@@ -521,6 +521,14 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-playerpickharm`.
 	PricePlayerPickGains bool
+	// PricePlayerDrawPicks reads an undeclared "target player draws N
+	// cards" pick (Dire Undercurrents, Bloodgift Demon) as the bot's own
+	// card draw: its own pick is worth the cards, less the life the clause
+	// costs, an opponent's a little below nothing, and an opponent the
+	// draw or the loss kills is the pick (draw_pick.go, #7472). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-drawpickharm`.
+	PricePlayerDrawPicks bool
 	// StealLeavesWithOwner prices a steal of a permanent whose owner the
 	// attack kills this turn at nothing (owner_leaves.go, #7022). On in
 	// DefaultConfig; off in BaselineConfig and the arena's `heuristic-
@@ -1356,6 +1364,13 @@ type Config struct {
 	// arena's `heuristic-searchentryraw`) reads the land's own land_entry
 	// only, so such a land is priced as if it entered untapped.
 	SearchEntryByBoard bool
+	// SearchLaterLandfall (#7224, search_landfall.go) adds to a searched
+	// land what the bot's landfall payoffs will pay for a land it brings
+	// after itself: the one a fetch land fetches, less the life that
+	// costs, or the one a bounce land returns for this turn's land drop.
+	// Off (the baseline and the arena's `heuristic-searchlandfallblind`)
+	// neither landfall is counted, and a fetch is a colourless land.
+	SearchLaterLandfall bool
 	// DiscardByDistance prices a card the bot discards from its own
 	// hand by how far it is from castable (#2691, card_choices.go
 	// handKeepValue): DistanceDiscount per mana it is short, counting
@@ -1841,6 +1856,14 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-spendsbeforetax`.
 	HoldTaxedKillMana bool
+	// HoldTaxedSwingMana keeps, in the bot's precombat main phase, a cast
+	// or activation whose mana pays the attack tax of the last opponent
+	// left, when attacking first and casting with what is left is worth
+	// more than spending first, though the swing does not kill
+	// (taxed_swing_hold.go, #7210). Needs KillPaysAttackTax. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-spendsbeforeswing`.
+	HoldTaxedSwingMana bool
 	// LandBeforeKill plays the turn's untapped land drop before a kill
 	// line's cast (develop_after_kill.go, #6724): the line made its
 	// first move before any land-drop rule ran. On in DefaultConfig; off
@@ -2751,6 +2774,12 @@ type Config struct {
 	SacrificeDiesCredit bool
 	DamageByKills       bool
 	FoodByLife          bool
+	// FoodReadsThreat prices FoodByLife's Food at the life the bot would
+	// be on after the biggest opposing board's next swing, not at its
+	// life now (food_treasure.go, #7475). Needs FoodByLife. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-foodlifenow`.
+	FoodReadsThreat bool
 	// CommanderKillByRecast prices an opposing commander that a division
 	// of the bot's combat damage kills by what the death costs its owner:
 	// the mana of its next cast, its counters and a turn of it
@@ -2848,6 +2877,12 @@ type Config struct {
 	// nothing. Off (the baseline and the arena's
 	// `heuristic-emptyactivations`) both keep their old prices.
 	RefuseEmptyActivations bool
+	// RefuseEmptyCopyRows prices below the pass a row that copies a card
+	// exiled with its source while none is (empty_copy_rows.go, #7439):
+	// Mimic Vat with nothing imprinted makes no token. Off (the baseline
+	// and the arena's `heuristic-copyemptyvat`) it keeps the price of
+	// what it declares.
+	RefuseEmptyCopyRows bool
 	// PriceExilePuts prices a pick that puts one of the bot's own exiled
 	// cards onto the battlefield (Winter, Cynical Opportunist) by the
 	// card's cardValue, and a 0/0 with an {X} cost, which enters dead, at
@@ -4247,6 +4282,13 @@ type Config struct {
 	// not attack the bot. On in DefaultConfig; off in BaselineConfig and
 	// the arena's `heuristic-blindgoad`.
 	CrackBackReadsGoad bool
+	// GoadSkipsGoaded prices a goad at a creature the bot has already
+	// goaded at nothing: the second goad ends when the first does and
+	// adds no attack (goad_regoad.go, #7253, #3615 judged25). Laurine
+	// paid {2} and a sacrifice to goad Nelly Borca again. Off (the
+	// baseline and the arena's `heuristic-regoad`) the pick keeps its
+	// body price.
+	GoadSkipsGoaded bool
 	// BlockTradesByCard prices a block by what its cards are worth
 	// (block_value.go, #6611): the attacker it kills at the larger of
 	// its body and its board value, a nontoken blocker lost the same
@@ -4423,6 +4465,13 @@ type Config struct {
 	// taken (block_fog.go, #3615 blocks1). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-chumpunderfog`.
 	BlockHeldFog bool
+	// HeldFogReadsCantCast leaves a held Fog stamped `cant_cast` out of
+	// BlockHeldFog's test (block_fog.go, #3615 judged25): under an
+	// opponent's "your opponents can't cast spells during your turn"
+	// (Dragonlord Dromoka, Grand Abolisher) the Fog never comes, so the
+	// bot blocked nothing and took 33 at 26 life. Off (the baseline and
+	// the arena's `heuristic-fogignorescantcast`) the stamp is not read.
+	HeldFogReadsCantCast bool
 	// BlockDoubleStrike counts a double striker's two hits in the damage
 	// a block reads as coming at the bot and as saved (block_double_strike.go,
 	// #3615 blocks1). On in DefaultConfig; off in BaselineConfig and the
@@ -4812,6 +4861,32 @@ type Config struct {
 	// `heuristic-payuntapped`) the bot paid Mana Vault's upkeep {4} with the
 	// Vault untapped, tapping four lands for nothing.
 	IdleUntapPayments bool
+	// PriceFightBullets prices a chosen mode's "Target creature you
+	// control fights target creature you don't control" bullet as the
+	// fight it is (fight_bullets.go, #7456, CR 701.14a): the kill when
+	// the bot's fighter's power kills the other creature, less the
+	// fighter when the other's power kills it back, after any +1/+1
+	// counter bullet the cast puts on either first. Off (the baseline
+	// and the arena's `heuristic-fightbulletflat`) the fighter keeps the
+	// flat own-permanent price and the other pick is priced as removed,
+	// whatever the powers.
+	PriceFightBullets bool
+	// CounterReadsYield adds, to what countering a spell is worth, what
+	// the declared rows (ADR 0241's `fires`, ADR 0243) of the permanent at
+	// stake will yield its controller: the bot's own engine a removal
+	// spell is aimed at, or the engine an opponent is casting
+	// (counter_threat.go, opposing_yield.go's yieldFor, #7204). Off (the
+	// baseline and the arena's `heuristic-counterbodyonly`) each is its
+	// board value alone, and Consecrated Sphinx was a 4/6 flier not worth
+	// a pitched Force of Negation.
+	CounterReadsYield bool
+	// FoodFeedsLifePayoffs counts each Food the bot controls as a
+	// life-gain event it can make, one a turn, for a level or a permanent
+	// that pays off life gain (Gourmand's Talent's level 2), and prices
+	// eating one by what that event pays now (food_life.go, #7080). Off
+	// (the baseline and the arena's `heuristic-foodlifeblind`) a Food
+	// feeds nothing and eating it is the flat ActivateBase.
+	FoodFeedsLifePayoffs bool
 }
 
 // DefaultConfig is the shipped tuning.
@@ -5048,6 +5123,9 @@ func DefaultConfig() Config {
 		DevelopAfterKill: true,
 		// #7210: and so does a spend that leaves the attack tax unpaid.
 		HoldTaxedKillMana: true,
+		// #7210: heads-up, though the swing does not kill, when it is
+		// worth more than the spend.
+		HoldTaxedSwingMana: true,
 		// #6724: and the land drop goes before a kill line's cast.
 		LandBeforeKill: true,
 		// #7207: Greaves follows the creature the planner would send.
@@ -5279,6 +5357,8 @@ func DefaultConfig() Config {
 		// #7316: a commander killed by the damage division.
 		CommanderKillByRecast: true,
 		FoodByLife:            true,
+		// #7475: the Food's life after the next swing.
+		FoodReadsThreat: true,
 		// #6699: no destroy at an indestructible permanent.
 		PriceDestroyIndestructible: true,
 		// #6917: a kill pays the death drains it sets off.
@@ -5304,7 +5384,9 @@ func DefaultConfig() Config {
 		SearchLandFit: true,
 		// #7183: an activation that only costs the bot is not made.
 		RefuseEmptyActivations: true,
-		PriceExilePuts:         true,
+		// #7439: no copy of a card exiled with nothing.
+		RefuseEmptyCopyRows: true,
+		PriceExilePuts:      true,
 		// #7256: a token copy of another player's permanent.
 		PriceOpposingCopyPicks: true,
 		// #7217: free activations wait for a later window.
@@ -5341,7 +5423,9 @@ func DefaultConfig() Config {
 		RemovalRowsHarmOwn: true,
 		CastReadsWard:      true,
 		// #7266: and reads a conditional land's entry off the board.
-		SearchEntryByBoard:    true,
+		SearchEntryByBoard: true,
+		// #7224: a searched fetch or bounce land is one more landfall.
+		SearchLaterLandfall:   true,
 		ReserveCountsBlockers: true,
 		FightRowsHarmOwn:      true,
 		FightRowsReadEnrage:   true,
@@ -5576,6 +5660,8 @@ func DefaultConfig() Config {
 		ClampKeepsEquipment: true,
 		// #7148: a player pick goes where it gains the most.
 		PricePlayerPickGains: true,
+		// #7472: a "target player draws" pick is our own draw.
+		PricePlayerDrawPicks: true,
 		// #7022: a stolen permanent leaves with its owner.
 		StealLeavesWithOwner: true,
 		// #7061: its own Teval's life is part of a cast's price.
@@ -5857,6 +5943,8 @@ func DefaultConfig() Config {
 		CrackBackTrample:     true,
 		// #7170 (goad_crack.go).
 		CrackBackReadsGoad: true,
+		// #7253: no second goad by the bot on one creature.
+		GoadSkipsGoaded: true,
 		// #6609: damage that sets up next turn's kill.
 		AttackTowardKill: true,
 		NextKillBonus:    3.0,
@@ -5912,6 +6000,8 @@ func DefaultConfig() Config {
 		BlockKillSaves: true,
 		// blocks1: no chump under a held Fog.
 		BlockHeldFog: true,
+		// judged25: a Fog the table stops casting is no Fog.
+		HeldFogReadsCantCast: true,
 		// blocks1: a double striker's second hit in a block.
 		BlockDoubleStrike: true,
 		// #7142: toxic poison, and a kill with damage to spare.
@@ -6020,6 +6110,12 @@ func DefaultConfig() Config {
 		UndeclaredModePicks: true,
 		// #7425: no untap paid for a permanent already untapped.
 		IdleUntapPayments: true,
+		// #7456: a modal fight bullet is priced by who survives.
+		PriceFightBullets: true,
+		// #7204: a counter saves an engine's yield, not its body alone.
+		CounterReadsYield: true,
+		// #7080: a Food is a life-gain event for what pays one off.
+		FoodFeedsLifePayoffs: true,
 	}
 }
 
@@ -6187,6 +6283,7 @@ func BaselineConfig() Config {
 	c.CrackBackAttackPumps = false
 	c.CrackBackTrample = false
 	c.CrackBackReadsGoad = false
+	c.GoadSkipsGoaded = false
 	c.AttackTowardKill = false
 	c.RaceBestSeat = false
 	c.BlockTradesByCard = false
@@ -6217,6 +6314,7 @@ func BaselineConfig() Config {
 	c.BlockPairLeadsBest = false
 	c.BlockKillSaves = false
 	c.BlockHeldFog = false
+	c.HeldFogReadsCantCast = false
 	c.BlockDoubleStrike = false
 	c.BlockToxicPoison = false
 	c.BlockForCrown = false
@@ -6329,6 +6427,7 @@ func BaselineConfig() Config {
 	c.KillWipeLast = false
 	c.DevelopAfterKill = false
 	c.HoldTaxedKillMana = false
+	c.HoldTaxedSwingMana = false
 	c.LandBeforeKill = false
 	c.MoveHasteByPlan = false
 	c.HasteMoveGuardsCommander = false
@@ -6452,6 +6551,7 @@ func BaselineConfig() Config {
 	c.DamageByKills = false
 	c.CommanderKillByRecast = false
 	c.FoodByLife = false
+	c.FoodReadsThreat = false
 	c.PriceDestroyIndestructible = false
 	c.PriceKillDrains = false
 	c.PriceVictimDies = false
@@ -6465,6 +6565,7 @@ func BaselineConfig() Config {
 	c.PriceHideawayPicks = false
 	c.SearchLandFit = false
 	c.RefuseEmptyActivations = false
+	c.RefuseEmptyCopyRows = false
 	c.PriceExilePuts = false
 	c.PriceForeignExilePuts = false
 	c.PriceConvertPicks = false
@@ -6490,6 +6591,7 @@ func BaselineConfig() Config {
 	c.RemovalRowsHarmOwn = false
 	c.CastReadsWard = false
 	c.SearchEntryByBoard = false
+	c.SearchLaterLandfall = false
 	c.ReserveCountsBlockers = false
 	c.FightRowsHarmOwn = false
 	c.FightRowsReadEnrage = false
@@ -6609,6 +6711,7 @@ func BaselineConfig() Config {
 	c.ClampKillsFirst = false
 	c.ClampKeepsEquipment = false
 	c.PricePlayerPickGains = false
+	c.PricePlayerDrawPicks = false
 	c.StealLeavesWithOwner = false
 	c.ChargeOwnCastLife = false
 	c.PricePreconRows = false
@@ -6727,6 +6830,9 @@ func BaselineConfig() Config {
 	c.PickCountsTargetsPermanents = false
 	c.UndeclaredModePicks = false
 	c.IdleUntapPayments = false
+	c.PriceFightBullets = false
+	c.CounterReadsYield = false
+	c.FoodFeedsLifePayoffs = false
 	return c
 }
 
@@ -7336,6 +7442,10 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 	} else if d2, ok := p.holdTaxedKillMana(st, in.Moves, d); ok {
 		// #7210 (taxed_kill_hold.go): and before a spend that leaves the
 		// killing swing's attack tax unpaid.
+		d, plan = d2, nil
+	} else if d2, ok := p.holdTaxedSwingMana(ctx, st, in.Moves, d, plan); ok {
+		// #7210 (taxed_swing_hold.go): or, heads-up, one worth less than
+		// the taxed attack it prevents.
 		d, plan = d2, nil
 	}
 	if d2, ok := p.landBeforeHold(st, in.Moves, d); ok {

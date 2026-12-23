@@ -203,7 +203,7 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		}
 		// #6901: a Food or a Treasure (food_treasure.go).
 		if p.cfg.FoodByLife {
-			if v, why, ok := st.foodTreasureValue(ch, cp.OptionIndex); ok {
+			if v, why, ok := st.foodTreasureValue(ch, cp.OptionIndex, p.cfg.FoodReadsThreat); ok {
 				return v, why
 			}
 		}
@@ -384,7 +384,7 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 			targets = st.dropUnpaidWard(targets, p.cfg.FaceDownWard)
 			// A suspect or goad by the whole body it turns away.
 			if ch != nil && ch.PickTarget != nil && !ch.PickTarget.Beneficial && goadsPick(st.ownPickText(ch)) {
-				return st.goadTargetsValue(p.cfg, targets), "pick target: goad the biggest body"
+				return st.goadTargetsValue(p.cfg, targets, goadOnlyPick(st.ownPickText(ch))), "pick target: goad the biggest body"
 			}
 		}
 		// #7380: a counter that takes its pick to the power the same
@@ -435,6 +435,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		// judged41: an X that counts what the target opponent controls
 		// (Carpet of Flowers' Islands, counted_pick.go).
 		if v, why, ok := p.countedPickValue(st, ch, targets); ok {
+			return v, why
+		}
+		// #7472: an undeclared "target player draws" goes to the bot
+		// (draw_pick.go).
+		if v, why, ok := p.drawPickValue(st, ch, targets); ok {
 			return v, why
 		}
 		// #7148: Oblivion Sower's lands in exile and a self-mill deck's
@@ -539,7 +544,8 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 			// #6634: and how a land enters (search_entry.go).
 			// #7249: and the mana a computed row adds (a Tron piece).
 			// #7411: and what the board needs (tutor_board.go).
-			v += st.tutorBoardValue(p.cfg, c, st.searchValue(p.cfg, c), false) + p.searchEntryValue(st, c, ch) + st.bounceLandDrop(p.cfg, ch, c) + p.searchComputedMana(st, c)
+			// #7224: and the landfall it sets off after it enters (search_landfall.go).
+			v += st.tutorBoardValue(p.cfg, c, st.searchValue(p.cfg, c), false) + p.searchEntryValue(st, c, ch) + p.searchLandfallValue(st, ch, c) + st.bounceLandDrop(p.cfg, ch, c) + p.searchComputedMana(st, c)
 		}
 		// #3053: a search for a stated quality may find nothing even
 		// against one match, so "find nothing" is on the menu for every

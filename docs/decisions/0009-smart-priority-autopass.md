@@ -2267,6 +2267,43 @@ already declared. Every other `combat_grant` row is unchanged.
 and `TestAnswersNowBidentOfThassaAtAnOpponentsBeginningOfCombat`
 (internal/legal) fail without the change. Server-side only.
 
+### Amendment of 2026-12-23 (#7357, #7375): items that do your things no harm
+
+**Problem.** Q4 (a) matched every saving kind for any opponent's item that
+targets a permanent you control, and for any untargeted instant or
+sorcery not declared exactly `value`. A sacrifice outlet, indestructible,
+a pump or a damage shield does nothing against a goad or a tap, or
+against an opponent's Flawless Maneuver. pass16 counted 14 idle stops of
+the first kind in 48 games, and passaudit13 11 of the second in 108.
+
+**The rules (owner decisions, 2026-12-23).**
+
+- *#7357.* An opponent's item that targets your permanent matches no saving
+  kind when all it does is goad it, tap it, put stun counters on it, stop
+  it attacking or blocking, remove it from combat, or put a flood counter
+  on a land. A "Sacrifice this creature: …" row of that permanent waits
+  too. `legal.harmlessToItsTarget` reads the Oracle text #7334 reads.
+  Every clause must be one it knows; otherwise the stop stays. So it stays
+  for a modal spell, a copy, a granted or hidden ability, an Aura
+  (Pacifism) and a card with no text installed.
+  A redirect (Spellskite, #7416) still answers such an item, since it moves
+  the goad onto something else.
+- *#7375.* An opponent's untargeted instant or sorcery whose chosen modes
+  declare only `protect`, `survive`, `pump`, `combat_grant` and `value`
+  can't reach you. `prevent` is left out (Comeuppance deals damage back).
+  An undeclared spell, and a declared sweep that reaches you, still match.
+
+**Given up.** Hexproof or protection in response would counter a goad or a
+tap (CR 608.2b), and a creature about to be tapped can be sacrificed for
+value first. A pinned step still stops there. In declare attackers any
+opponent's item still restores the saving rows (#7229).
+
+**Tests.** `TestTargetOnYourPermanentReadsWhatTheItemDoes`,
+`TestTargetOnYourPermanentReadsEveryLineOfASpell`,
+`TestSelfSacrificeIgnoresAHarmlessTarget` and
+`TestAnswersNowOpponentSavesItsOwnThings` (internal/legal). Server-side
+only. The audits were not replayed.
+
 ### Amendment of 2026-12-22 (#7300): a creature that sacrifices itself waits for a block
 
 **Problem.** ADR 0142's owner answer 4 matched a "Sacrifice this
@@ -2635,6 +2672,42 @@ The move otherwise keeps its own verdict: Deflecting Swat declares
 (internal/legal) fails without the change;
 `TestAnswersNowRedirectAtOwnTargetedTriggerAnswersIt` and the #6523 and
 #6999 tests pass. Server-side only, no fixture change.
+
+### Amendment of 2026-12-22 (#7279): a -1/-0 to every creature is a combat-only `prevent`
+
+**Problem.** Fyndhorn Pollen's and Bone Flute's "All creatures get -1/-0
+until end of turn" declared `remove` with a creature sweep of `minus 1`.
+A `minus` sweep is -N/-N, so an opponent's activation read as a wipe of
+every X/1 (CR 704.5f) and matched every saving row at the table, and the
+heuristic priced the activation as that wipe. A -1/-0 changes no
+toughness and kills nothing; it only lowers the damage creatures deal.
+In the passaudit9 games (160 games on four-player cube and mixed-precon
+tables) an opponent's Pollen activation held 95 idle matched stops.
+passaudit9 tried `restrict` and dropped it: `restrict` matches every
+opponent's spell for the row's own controller, which added 46 idle stops
+for Pollen's controller.
+
+**Decision.** Both rows declare `prevent` with
+`Purpose.PreventsCombatDamageOnly` (#7251) and no sweep. Lowering every
+creature's power is a partial fog, and it matters only in a combat that
+involves the viewer: an opponent's activation matches nothing, and the
+viewer's own row matches only where a combat makes `prevent` match. The
+same -N/-0 spells (Marsh Gas, Hell Swarm, Lethargy Trap, Hydrolash, Ego
+Erasure) are left as they are: an untargeted spell reaches unless it
+declares `value` or a sweep (`untargetedSpellReaches`), so they need
+their own change.
+
+**Measured.** On the audit's K5 cube table (16 games, seeds
+290500–290515, lockstep, rotation) Pollen's controller's idle stops held
+by the Pollen row fell from 254 (no verdict) to 82, all in a combat that
+involved them. Every game has the same winner. In 4 games the heuristic
+no longer activates Pollen, which it had done 4 to 46 times a game as a
+sweep; those games run 2 to 4 turns longer.
+
+**Tests.** `TestAnswersNowOpponentsMinusPowerSweepHoldsNoSavingRow` and
+`TestAnswersNowOwnMinusPowerSweepMatchesOnlyACombat` (internal/legal)
+fail without the change; `TestCombatOnlyFogsDeclarePreventsCombatDamageOnly`
+(internal/decks) lists both rows.
 
 ## Context
 
