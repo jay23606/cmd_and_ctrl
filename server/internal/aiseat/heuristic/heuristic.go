@@ -663,6 +663,19 @@ type Config struct {
 	// a card in hand (library_pick.go, #7147). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-librarypickflat`.
 	LibraryPicksByHand bool
+	// TutorReadsBoard prices a card named out of a library look or search
+	// by what the board needs: removal with nothing to hit and spare ramp
+	// are discounted, a removal's returned body is charged, and an X drain
+	// that kills a seat is credited (tutor_board.go, #7411). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-tutorflat`.
+	TutorReadsBoard bool
+	// TutorIdleRemovalShare, TutorSpareRampShare and TutorLethalShare are
+	// TutorReadsBoard's shares: of an idle removal's price, of a spare mana
+	// source's price, and of LethalBonus per seat a tutored drain kills.
+	TutorIdleRemovalShare float64
+	TutorSpareRampShare   float64
+	TutorLethalShare      float64
 	// PriceGraveyardSearch prices a search into the graveyard by what the card
 	// does there (library_pick.go, #7147). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-entombbest`.
@@ -2145,6 +2158,16 @@ type Config struct {
 	// PushOverkill is what PushLeastPower charges per point of an
 	// attacker's damage past what the seat still needs.
 	PushOverkill float64
+	// PushOverkillCapped caps PushLeastPower's overkill charge at half of
+	// LethalBonus (push_value.go, #3615 judged38), so an attacker that
+	// makes the kill is still priced well above passing however far past
+	// the kill it hits. Uncapped, a 1535/1535 trample menace Mossborn
+	// Hydra, the only attacker that got through a seat's four blockers on
+	// 26, was charged 1509 points × 0.05 and priced below passing, and
+	// the bot declared three non-trample attackers into the blockers and
+	// kept the Hydra home. On in DefaultConfig; off in BaselineConfig and
+	// the arena's `heuristic-overkilluncapped`.
+	PushOverkillCapped bool
 	// PriceCounterRelevance prices countering an opponent's spell at
 	// nothing when a counter from another seat already targets it, or
 	// when its every target belongs to a seat that is neither the bot
@@ -2569,6 +2592,15 @@ type Config struct {
 	// (#7049: Ulalek, Fused Atrocity's copies double the stack with
 	// each payment). On in DefaultConfig; off in BaselineConfig.
 	StopOptionalLoops bool
+	// StopTargetLoops prices a target pick of the bot's own below every
+	// other once the bot has picked that target for the same prompt
+	// optionalLoopCap times this turn, read by the prompt's words
+	// (target_loop.go). A token copy of an opponent's Venser, Fervent
+	// Forger copies that Venser again with each enter trigger, and the
+	// trigger is not a "you may", so StopOptionalLoops never sees it
+	// (data42, cube deal 1042215). Off, the arena's
+	// `heuristic-targetloops`. On in DefaultConfig; off in BaselineConfig.
+	StopTargetLoops bool
 	// DrainOthersOnly reads a death_payoff row declared
 	// death_payoff_others_only ("whenever another creature dies": Syr
 	// Konrad, #6918) as not seeing its own source's death: the drain
@@ -2719,6 +2751,13 @@ type Config struct {
 	SacrificeDiesCredit bool
 	DamageByKills       bool
 	FoodByLife          bool
+	// CommanderKillByRecast prices an opposing commander that a division
+	// of the bot's combat damage kills by what the death costs its owner:
+	// the mana of its next cast, its counters and a turn of it
+	// (commander_kill.go, #7316). Off (the baseline and the arena's
+	// `heuristic-commanderkillcap`) it keeps the cap a removal spell's
+	// target has, its tax and a turn, and two small blockers outrank it.
+	CommanderKillByRecast bool
 	// PriceDestroyIndestructible prices the pick of an opposing
 	// indestructible permanent by the bot's own trigger or activated row
 	// whose text only destroys its target at nothing (destroy_targets.go,
@@ -2838,6 +2877,15 @@ type Config struct {
 	// `heuristic-copypickflat`) every candidate keeps the flat
 	// OwnPermanentTarget and the enumerator's first offer wins.
 	PriceTokenCopyPicks bool
+	// PriceOpposingCopyPicks prices a pick a token copies among other
+	// players' permanents (Venser, Fervent Forger's "Create two tokens
+	// that are copies of target permanent an opponent controls") by the
+	// copies the bot keeps, and a legendary one by the legend rule: one
+	// copy, or none when the bot already controls that permanent
+	// (copy_opposing_pick.go, #7256). Off (the baseline and the arena's
+	// `heuristic-copyasremoval`) the pick is priced as if it removed the
+	// permanent, and a Venser copying a Venser never stops.
+	PriceOpposingCopyPicks bool
 	// ActivationsWaitOffTurn holds, in the bot's own main phase, an
 	// instant-speed activation that costs no mana and gives nothing usable
 	// this turn: a card-flow row (scry, surveil, draw) with no mana or land
@@ -2871,6 +2919,16 @@ type Config struct {
 	// baseline and the arena's `heuristic-sacpickflat`) a pick is
 	// sacrificeLoss alone.
 	SacrificePickPayoffs bool
+	// SacrificeKeepsEngines prices a keep pick ("choose a creature you
+	// control to keep; you sacrifice the rest", Promise of Loyalty) by
+	// what it sacrifices, and adds to a sacrifice of the bot's own
+	// permanent what its declared anthems, landfall rows and yield make
+	// (sacrifice_engine.go, #7401, #3615 judged37): it kept a Bird token
+	// over Emeria Angel and gave The Eldest Reborn its Stridehangar
+	// Automaton over the Thopter it pumps. Off (the baseline and the
+	// arena's `heuristic-sacengineflat`) a keep pick is priced as a
+	// give-up and a sacrifice by sacrificeLoss alone.
+	SacrificeKeepsEngines bool
 	// LeftoverKeepsTreasures keeps a move out of the leftover window when
 	// its mana is more than the bot's untapped repeatable sources make,
 	// so paying it cracks a Treasure, a Gold or a Lotus Petal that would
@@ -2929,6 +2987,15 @@ type Config struct {
 	// the arena's `heuristic-ownfightflat`) both picks keep the flat
 	// OwnPermanentTarget and the row keeps ActivateBase.
 	FightRowsHarmOwn bool
+	// FightRowsReadEnrage (own_fight_row.go, #3615 data41) reads a
+	// keyword-labelled enrage row ("Enrage: draw a card", Ripjaw Raptor)
+	// as FightRowsHarmOwn's damage payoff, and with a payoff on the board
+	// charges a fight between the bot's own creatures the creature it
+	// kills, so Wayta fights the enrage creature without losing another.
+	// Off (the baseline and the arena's `heuristic-enrageunread`) only a
+	// row that says "is dealt damage" is a payoff, and with one every
+	// such fight keeps the flat price.
+	FightRowsReadEnrage bool
 	// OwnFlickersPriced prices a declared flicker of the bot's own
 	// permanent (TargetPurpose.Flickers, Eldrazi Confluence's second
 	// mode) by what it does to it: a token is gone, and a nontoken
@@ -2952,6 +3019,13 @@ type Config struct {
 	// and three four-drops in hand. Off (the baseline and the arena's
 	// `heuristic-sparerockdearest`) only the dearest card is counted.
 	SpareRockHandNeed bool
+	// HandRockMatchesMana counts a castable mana rock in hand against a
+	// rock a cost gives up (SpareRockHandNeed) only when it makes at
+	// least as much mana a turn, so it can take that rock's place
+	// (spare_rock_hand.go, #7412). Off (the baseline and the arena's
+	// `heuristic-handrockanycast`) any castable rock holds the draw:
+	// Dreamstone Hedron's three cards waited for a Commander's Sphere.
+	HandRockMatchesMana bool
 	// OneShotAnswersWait keeps a one-shot permanent whose
 	// sacrifice-itself row targets an opponent's permanent (Seal of
 	// Cleansing) at its board value in a leftover window, instead of
@@ -3357,6 +3431,14 @@ type Config struct {
 	// On in DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-drawspasthorizon`.
 	DrawsKeepHorizon bool
+	// HorizonKeepsPlayableExile counts a landfall row's cards declared
+	// mills_playable (Valakut Exploration's exile, which the bot may play
+	// and which is damage to each opponent if it does not) as cards kept
+	// under DrawsKeepHorizon, as a card drawn into room in hand is, not
+	// as cards lost (library_horizon.go, #7367: jund-landfall passed
+	// with seven lands in hand on 9 and 18 cards). On in DefaultConfig;
+	// off in BaselineConfig and the arena's `heuristic-exileplaysflat`.
+	HorizonKeepsPlayableExile bool
 	// PriceFightPrompts answers a "you may have it fight <creature>"
 	// trigger prompt of the bot's own creature by what the fight does
 	// (fightValue), declining a fight that only loses the creature
@@ -4019,6 +4101,17 @@ type Config struct {
 	// attack at a planeswalker. On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-nowalkerattacks`.
 	AttackPlaneswalkers bool
+	// AttackWalkerGangs prices attackers at one opposing planeswalker
+	// together against the blockers its controller has to spare: the
+	// defender blocks the hardest hitters, and the power left over that
+	// reaches the loyalty kills it, so an attacker that completes such a
+	// kill, or starts one other offered attackers can finish, is priced
+	// at its share, and such a gang goes before an attrition plan
+	// (attack_walker_gang.go, #7332: two attackers at Elspeth, Storm
+	// Slayer on 3 behind one Atraxa). Needs AttackPlaneswalkers. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-walkersolo`.
+	AttackWalkerGangs bool
 	// AttackPricesHitTriggers adds, to an attack at a player that
 	// connects (no blocker can profit from it), what the attacker's own
 	// "deals combat damage to a player" triggers are worth: a row that
@@ -4539,6 +4632,14 @@ type Config struct {
 	// (fuel.go, #7204). Off (the baseline and the arena's
 	// `heuristic-fuelprintedonly`) it is priced by its own purpose alone.
 	FuelReadsAltCosts bool
+	// OpponentTopWorst charges an ordered placement on top of an
+	// opponent's library (Portent) for the card it leaves on top, a tenth
+	// of what that card is worth to its owner (opp_library_top.go, #3615
+	// judged38): every order tied at zero and "leave the order alone"
+	// left Flaming Tyrannosaurus on top over a Mountain. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-opptopflat`.
+	OpponentTopWorst bool
 	// CounterPickReadsSummary reads #7098's undeclared +1/+1 counter pick
 	// from a trigger summary that names the counter without "put"
 	// (Heliod, Sun-Crowned's "— a +1/+1 counter on target creature or
@@ -4641,6 +4742,30 @@ type Config struct {
 	// again and again). Off (the baseline and the arena's
 	// `heuristic-equipascreature`) it keeps the equip's ordinary price.
 	IdleEquipWhileCreature bool
+	// RaceSendsFreeExtras lets a committed race or attrition plan, once
+	// its swing is declared, still send an attacker that can't block or
+	// has vigilance when no creature at the defending seat can block it
+	// (race_free_extra.go, #3615 judged40): it is no part of the reserve
+	// the crack-back check counted on. Off (the baseline and the arena's
+	// `heuristic-racekeepsextras`) every creature outside the swing stays
+	// home.
+	RaceSendsFreeExtras bool
+	// ZeroXDamageIsEmpty prices an activated row of the bot's own that
+	// only deals X damage, with X paid by removing counters its source
+	// holds none of, as an empty activation (empty_activations.go,
+	// #3615 judged40: Arcbound Javelineer with no counter left). Off (the
+	// baseline and the arena's `heuristic-zeroxdamage`) it is priced as
+	// its targets, as before.
+	ZeroXDamageIsEmpty bool
+	// IdleUntapPicks prices an activation of the bot's own row whose whole
+	// text untaps one target permanent ("{T}: Untap another target
+	// permanent.", Kiora's Follower) below passing when every pick is
+	// already untapped: it nets nothing (untap_permanents.go, #3615
+	// judged39). Off (the baseline and the arena's
+	// `heuristic-untapuntapped`) such a pick of the bot's own permanent
+	// keeps the flat activation price, and Kiora's Follower untapped an
+	// untapped Chasm Skulker over cracking a Clue.
+	IdleUntapPicks bool
 }
 
 // DefaultConfig is the shipped tuning.
@@ -4951,6 +5076,8 @@ func DefaultConfig() Config {
 		// #6773: the least power that makes the kill.
 		PushLeastPower: true,
 		PushOverkill:   0.05,
+		// judged38: the overkill charge never sinks a kill below a pass.
+		PushOverkillCapped: true,
 		// #3615: one all-in kill at a time, and no overkill.
 		TrimLethalPush: true,
 		// #3615: no counter for a spell that spares the bot.
@@ -5060,6 +5187,9 @@ func DefaultConfig() Config {
 		PriceBeneficialPicks: true,
 		// A "you may" loop of its own is stopped (optional_loop.go).
 		StopOptionalLoops: true,
+		// A loop of its own through a target pick is stopped
+		// (target_loop.go).
+		StopTargetLoops: true,
 		// #6918: Syr Konrad does not see his own death.
 		DrainOthersOnly: true,
 		// #6724: a fodder drain kill comes before the swing.
@@ -5100,7 +5230,9 @@ func DefaultConfig() Config {
 		// #6901: Solemn's draw, the lord's kill, Food at low life.
 		SacrificeDiesCredit: true,
 		DamageByKills:       true,
-		FoodByLife:          true,
+		// #7316: a commander killed by the damage division.
+		CommanderKillByRecast: true,
+		FoodByLife:            true,
 		// #6699: no destroy at an indestructible permanent.
 		PriceDestroyIndestructible: true,
 		// #6917: a kill pays the death drains it sets off.
@@ -5127,6 +5259,8 @@ func DefaultConfig() Config {
 		// #7183: an activation that only costs the bot is not made.
 		RefuseEmptyActivations: true,
 		PriceExilePuts:         true,
+		// #7256: a token copy of another player's permanent.
+		PriceOpposingCopyPicks: true,
 		// #7217: free activations wait for a later window.
 		ActivationsWaitOffTurn: true,
 		// #7306: an undeclared mode bullet read from its text.
@@ -5150,6 +5284,8 @@ func DefaultConfig() Config {
 		SacrificePickPayoffs:     true,
 		LeftoverKeepsTreasures:   true,
 		LeftoverTreasureBuysMana: true,
+		// #7401: a keep pick and an engine's sacrifice.
+		SacrificeKeepsEngines: true,
 		// #7184: and reads where the search puts the land.
 		SearchReadsDest: true,
 		// #7184: and counts next turn's land drop from the hand.
@@ -5162,9 +5298,11 @@ func DefaultConfig() Config {
 		SearchEntryByBoard:    true,
 		ReserveCountsBlockers: true,
 		FightRowsHarmOwn:      true,
+		FightRowsReadEnrage:   true,
 		OwnFlickersPriced:     true,
 		IdleKeywordGrants:     true,
 		SpareRockHandNeed:     true,
+		HandRockMatchesMana:   true,
 		// #6719: Seal of Cleansing waits for a threat.
 		OneShotAnswersWait: true,
 		// #6770: Arachnogenesis is a shield.
@@ -5281,6 +5419,8 @@ func DefaultConfig() Config {
 		LandfallKeepsLibrary: true,
 		// #7124: a draw past the hand under the library horizon.
 		DrawsKeepHorizon: true,
+		// #7367: Valakut Exploration's card is kept under the horizon.
+		HorizonKeepsPlayableExile: true,
 		// #6763: a fight prompt and Summoner's Sending's counter.
 		PriceFightPrompts:      true,
 		PriceExileTokenCounter: true,
@@ -5438,6 +5578,11 @@ func DefaultConfig() Config {
 		ImpulseNeedsMana: true,
 		// #7147: a pick into hand is priced as a card in hand.
 		LibraryPicksByHand: true,
+		// #7411: a tutor's pick reads the board.
+		TutorReadsBoard:       true,
+		TutorIdleRemovalShare: tutorIdleRemovalShare,
+		TutorSpareRampShare:   tutorSpareRampShare,
+		TutorLethalShare:      tutorLethalShare,
 		// #7147: a search into the graveyard is priced by what the card does
 		// there.
 		PriceGraveyardSearch: true,
@@ -5636,6 +5781,8 @@ func DefaultConfig() Config {
 		// #6633: a planeswalker is a target, priced by its loyalty.
 		AttackPlaneswalkers:     true,
 		AttackPricesHitTriggers: true,
+		// #7332: attackers at a planeswalker past its blockers.
+		AttackWalkerGangs: true,
 		// #6640: a swing wider than the defender's blockers.
 		AttackWide: true,
 		// #6795: free damage at a seat that cannot block is not passed.
@@ -5779,6 +5926,8 @@ func DefaultConfig() Config {
 		PriceGraveyardToHand: true,
 		// #7204: a held card's fuel price reads its alternative costs.
 		FuelReadsAltCosts: true,
+		// judged38: an opponent's library top is its weakest card.
+		OpponentTopWorst: true,
 		// #7270: a free cast of an opponent's card is priced as the card.
 		CastSeesOpponentCards: true,
 		// #3615 judged31: a counter pick named by its trigger summary.
@@ -5807,6 +5956,12 @@ func DefaultConfig() Config {
 		PriceKeepOneOfEach: true,
 		// judged37: an animated Equipment's equip does nothing.
 		IdleEquipWhileCreature: true,
+		// judged40: a race still sends a free attacker that is no reserve.
+		RaceSendsFreeExtras: true,
+		// judged40: an X-damage row with no counters to pay X deals 0.
+		ZeroXDamageIsEmpty: true,
+		// judged39: an untap of an untapped permanent nets nothing.
+		IdleUntapPicks: true,
 	}
 }
 
@@ -5957,6 +6112,7 @@ func BaselineConfig() Config {
 	c.AttackKeepsBlockers = false
 	c.AttackKeepsCastMana = false
 	c.AttackPlaneswalkers = false
+	c.AttackWalkerGangs = false
 	c.AttackPricesHitTriggers = false
 	c.AttackWide = false
 	c.AttackOpenFree = false
@@ -6157,6 +6313,7 @@ func BaselineConfig() Config {
 	c.TrimLethalPush = false
 	c.PushLeastPower = false
 	c.PushOverkill = 0
+	c.PushOverkillCapped = false
 	c.PriceCounterRelevance = false
 	c.KeepWipeReserve = 0
 	c.PriceCounterThreat = false
@@ -6214,6 +6371,7 @@ func BaselineConfig() Config {
 	c.TokenRemovalShare = 1
 	c.PriceBeneficialPicks = false
 	c.StopOptionalLoops = false
+	c.StopTargetLoops = false
 	c.DrainOthersOnly = false
 	c.DrainBeforeSwing = false
 	c.DrainCountsSacrificeGain = false
@@ -6234,6 +6392,7 @@ func BaselineConfig() Config {
 	c.UntaxedFocus = false
 	c.SacrificeDiesCredit = false
 	c.DamageByKills = false
+	c.CommanderKillByRecast = false
 	c.FoodByLife = false
 	c.PriceDestroyIndestructible = false
 	c.PriceKillDrains = false
@@ -6252,6 +6411,7 @@ func BaselineConfig() Config {
 	c.PriceForeignExilePuts = false
 	c.PriceConvertPicks = false
 	c.PriceTokenCopyPicks = false
+	c.PriceOpposingCopyPicks = false
 	c.TapStopsAttackers = false
 	c.ActivationsWaitOffTurn = false
 	c.ModeBulletsReadText = false
@@ -6262,6 +6422,7 @@ func BaselineConfig() Config {
 	c.ReadComputedMana = false
 	c.LandGiveUpColors = false
 	c.SacrificePickPayoffs = false
+	c.SacrificeKeepsEngines = false
 	c.LeftoverKeepsTreasures = false
 	c.LeftoverTreasureBuysMana = false
 	c.SearchReadsDest = false
@@ -6273,9 +6434,11 @@ func BaselineConfig() Config {
 	c.SearchEntryByBoard = false
 	c.ReserveCountsBlockers = false
 	c.FightRowsHarmOwn = false
+	c.FightRowsReadEnrage = false
 	c.OwnFlickersPriced = false
 	c.IdleKeywordGrants = false
 	c.SpareRockHandNeed = false
+	c.HandRockMatchesMana = false
 	c.OneShotAnswersWait = false
 	c.ShieldsMakeBlockers = false
 	c.CopyPickSeesToughness = false
@@ -6333,6 +6496,7 @@ func BaselineConfig() Config {
 	c.PriceBites = false
 	c.LandfallKeepsLibrary = false
 	c.DrawsKeepHorizon = false
+	c.HorizonKeepsPlayableExile = false
 	c.PriceFightPrompts = false
 	c.PriceExileTokenCounter = false
 	c.SearchKeepsLibrary = false
@@ -6411,6 +6575,7 @@ func BaselineConfig() Config {
 	c.CreditClampDeaths = false
 	c.ImpulseNeedsMana = false
 	c.LibraryPicksByHand = false
+	c.TutorReadsBoard = false
 	c.PriceGraveyardSearch = false
 	c.SearchBounceLand = false
 	c.ManifestKeepsCreature = false
@@ -6481,6 +6646,7 @@ func BaselineConfig() Config {
 	c.MulliganNoLandTo = 0
 	c.MulliganOneLandTo = 0
 	c.FuelReadsAltCosts = false
+	c.OpponentTopWorst = false
 	c.CounterPickReadsSummary = false
 	c.PriceBecomeCopyPicks = false
 	c.PriceManaValueAnimate = false
@@ -6494,6 +6660,9 @@ func BaselineConfig() Config {
 	c.ShockPayNeedsTarget = false
 	c.PriceKeepOneOfEach = false
 	c.IdleEquipWhileCreature = false
+	c.RaceSendsFreeExtras = false
+	c.ZeroXDamageIsEmpty = false
+	c.IdleUntapPicks = false
 	return c
 }
 
@@ -6547,6 +6716,10 @@ type Policy struct {
 	// mayYesThisTurn is how often the policy answered yes to each "you
 	// may" trigger prompt this turn, by its words (optional_loop.go).
 	mayYesThisTurn *turnPickCounts
+	// loopPicksThisTurn is how often the policy picked each target of
+	// each pick_target prompt of its own this turn, by the prompt's words
+	// (target_loop.go).
+	loopPicksThisTurn *turnPickCounts
 	// libMarks is the bot's library count at its last few turns, the
 	// library clock (#6790, library_clock.go).
 	libMarks []libraryMark
@@ -6594,6 +6767,7 @@ func (p *Policy) Reset() {
 	p.freeThisTurn = nil
 	p.grantsThisTurn = nil
 	p.benefitsThisTurn = nil
+	p.loopPicksThisTurn = nil
 	p.libMarks, p.libGame = nil, ""
 	p.enterSeen, p.enterGame = nil, ""
 	p.doomWitness = nil
@@ -7014,6 +7188,7 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 		d := p.decideChoice(ctx, st, in.Moves)
 		p.noteBeneficialPick(st, in.Moves, d)
 		p.noteMayYes(st, in.Moves, d)
+		p.noteLoopPick(st, in.Moves, d)
 		return d, nil, nil
 	}
 

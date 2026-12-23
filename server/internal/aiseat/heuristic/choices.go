@@ -346,6 +346,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if cp.Target != nil {
 			targets = append(append([]targetRef(nil), targets...), *cp.Target)
 		}
+		// A target the bot already picked for this prompt optionalLoopCap
+		// times this turn is a loop it has to stop itself (target_loop.go).
+		if p.targetLoopSpent(st, ch, targets) {
+			return loopPickPrice, "pick target: stop the loop, picked too often this turn"
+		}
 		// #7025 (spread_triggers.go): a pick one of the bot's own items
 		// already takes is worth nothing more.
 		if rest, n := p.dropOwnRepeatedPicks(st, ch, targets); n > 0 {
@@ -463,6 +468,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if v, ok := p.tokenCopyPickValue(st, ch, targets); ok {
 			return v, "pick target: the copy worth the most"
 		}
+		// #7256: a token copy of another player's permanent is worth the
+		// copies the bot keeps (copy_opposing_pick.go).
+		if v, ok := p.opposingCopyPickValue(st, ch, targets); ok {
+			return v, "pick target: the copies it keeps"
+		}
 		// #6895: a pick among its own creatures goes where the effect
 		// adds the most (own_pick_gain.go).
 		if v, ok := p.ownPickValue(st, ch, targets); ok {
@@ -477,6 +487,16 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 				// #3615: what giving it up for good costs
 				// (sacrifice_loss.go).
 				v -= st.sacrificeLoss(p.cfg, c)
+			}
+		}
+		// #7401: what an engine makes goes with it (sacrifice_engine.go).
+		if p.cfg.SacrificeKeepsEngines {
+			gone := make(map[string]bool, len(cp.CardIDs))
+			for _, id := range cp.CardIDs {
+				gone[id] = true
+			}
+			for _, id := range cp.CardIDs {
+				v -= p.engineLoss(st, lookup(id), gone)
 			}
 		}
 		// #7241: the death payoffs it keeps fire (sacrifice_pick.go).
@@ -513,7 +533,8 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 			}
 			// #6634: and how a land enters (search_entry.go).
 			// #7249: and the mana a computed row adds (a Tron piece).
-			v += st.searchValue(p.cfg, c) + p.searchEntryValue(st, c, ch) + st.bounceLandDrop(p.cfg, ch, c) + p.searchComputedMana(st, c)
+			// #7411: and what the board needs (tutor_board.go).
+			v += st.tutorBoardValue(p.cfg, c, st.searchValue(p.cfg, c), false) + p.searchEntryValue(st, c, ch) + st.bounceLandDrop(p.cfg, ch, c) + p.searchComputedMana(st, c)
 		}
 		// #3053: a search for a stated quality may find nothing even
 		// against one match, so "find nothing" is on the menu for every
@@ -612,6 +633,10 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 				} else {
 					v += 0.1 * st.cardValue(p.cfg, c)
 				}
+			} else if c != nil && p.cfg.OpponentTopWorst {
+				// judged38: an opponent's next draw is their weakest
+				// card (opp_library_top.go).
+				v -= 0.1 * st.opponentTopCost(p.cfg, c)
 			}
 		}
 		for _, id := range cp.Bottom {
@@ -1290,6 +1315,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		if v, ok := p.chosenCopyValue(st, ch, cp.CardIDs); ok {
 			return v, "copy the best"
 		}
+		// #7401: "choose a creature to keep; sacrifice the rest" names
+		// what stays (sacrifice_engine.go).
+		if v, ok := p.keepPickValue(st, ch, cp.CardIDs); ok {
+			return v, "keep the most; sacrifice the rest"
+		}
 		// #2680: a karoo's return, Lotus Field's sacrifice — give up
 		// the permanent worth least (puts.go).
 		if v, ok := p.ownPermanentsValue(st, ch, cp.CardIDs); ok {
@@ -1455,11 +1485,11 @@ func (st *state) valueTakenFromLibrary(cfg Config, ch *protocol.PendingChoiceVie
 	var v float64
 	for _, id := range named {
 		if cfg.LibraryPicksByHand && intoYourHand(ch) {
-			// #7147 (library_pick.go).
-			v += libraryTakeFloor + st.libraryPickValue(cfg, opts[id])
+			// #7147 (library_pick.go); #7411 (tutor_board.go).
+			v += libraryTakeFloor + st.tutorBoardValue(cfg, opts[id], st.libraryPickValue(cfg, opts[id]), true)
 			continue
 		}
-		v += libraryTakeFloor + st.searchValue(cfg, opts[id])
+		v += libraryTakeFloor + st.tutorBoardValue(cfg, opts[id], st.searchValue(cfg, opts[id]), false)
 	}
 	return v, true
 }
