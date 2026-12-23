@@ -336,3 +336,36 @@ judged-b48f7045-1194-s2 judged (attack): Malcolm can attack Elspeth at 1 loyalty
 judged-b928f709-1130-s1 judged (target): Returning Necromantic Selection makes a free 2/2 Rogue; choosing nothing wastes the activation. [#6764]; chose "Currency Converter — put a card exiled with this artifact into its owner's graveyard: choose nothing"
 judged-ce8cc171-1023-s1 judged (choice): Kodama is summoning sick, so keeping it untapped as a 6/6 reach blocker against 8 damage a turn is worth far more than denying a 1/1 lifelink token. [#3615]; chose "Charismatic Conqueror — tap Kodama of the East Tree?: Tap it"
 judged-f26ce41e-1830-s2 judged (target): Keep Pile On on top to answer Sheoldred, which is draining you at 9 life, and bin the Swamp; Mirko gets the counter either way. [#7331]; chose "Surveil 2: keep all on top"
+judged-299253d8-920-s0 judged (target): Grow Wanderer loyalty and add an age counter to opponent's Mystic Remora, raising its upkeep cost; both benefit us. [#3615]
+judged-304f69a8-1803-s2 judged (target): Drain the lowest-life opponent, heuristic1 at 14. [#7148]
+judged-3b87c178-1365-s2 judged (block): Wurmcoil deathtouch kills Sun Titan, gains life, leaves two Wurm tokens if it dies. [#7141]
+judged-73611313-893-s3 judged (target): Draw a card now and still play Breeding Pool as next turn's land drop; putting it in loses a card. [#6764]
+judged-ef3707ec-1685-s2 judged (activate): Loran likely dies anyway; opponent's draw triggers Consecrated Sphinx and Tithe for big value. [#3615]
+judged-6bf484b6-633-s1 judged (choice): Three lands are already in hand, so bin the Swamp and keep Arcane Signet to ramp toward the 5-6 drops. [#7331]
+judged-ff7f3bc2-1933-s3 judged (block): Facing 27 damage; chump Ur-Dragon with Skydiver saves 10 and commander damage, Daredevil can chump Jegantha too. [#6791]
+judged-1ae1fb6d-1552-s3 judged (choice): Bin Plains (Cistern drain), keep Swords to Plowshares as next draw; enough mana for Entreat already. [#7331]
+judged-e5628af8-1402-s0 judged (target): Six mana available; Siege-Gang brings four creatures, so Purphoros deals 8 to each opponent, plus blockers and a sacrifice outlet. It is the strongest Goblin to fetch. [#7317]
+judged-ea817602-1673-s2 judged (target): Damnation kills eight other creatures; Syr Konrad deals 8 to each opponent, killing heuristic0 at 7 through shroud. Plenty of mana is available. [#6610]
+judged-3654fe08-2089-s0 judged (target): Carrion Feeder costs 1 life and is a sacrifice outlet: with Dictate of Erebos and Konrad, sacrificing clears their board and pings for lethal. [#6699]
+judged-fbaba31b-1270-s1 judged (block): Unblocked, Shredder halves your life after damage. Squire's 6 power kills the 6/4 Shredder; a Lonis chump only delays it. [#7141]
+judged-8f3ddf9f-1395-s2 judged (target): Minimal four-type set that includes Demonic Covenant, the best permanent to return, and keeps delirium for Ursine and Grim Flayer. [#3615]
+judged-3d2d1a20-1544-s1 judged (choice): Keep Winter untapped as a deathtouch blocker against Yahenni and Apex; a 1/1 Vampire token is a minor cost. [#3615]
+judged-e42a20b2-1755-s3 judged (cast): With eight Islands out, Rogue's Passage is the more useful land drop; play it before casting Fabricator. [#6765]
+judged-bd04429d-2070-s2 judged (activate): Facing lethal board, cast Sunbird's Invocation first so Karn and Jace (exactly 14 mana) each reveal free spells; Elspeth +1 after. [#3615]
+judged-7833f2c6-658-s2 judged (target): Already played a land; keep Mountain (untapped) and spells, discard the tapped Swiftwater Cliffs as the redundant card. [#7242]
+judged-96b6bf79-2199-s0 judged (activate): Unused end-step mana: sac the 0/1 Goat for drain and a counter, then make 2/2 Spawns; either starts the line. [#7150]
+judged-8cd73ef5-1598-s3 judged (target): Gray Merchant drains 6 by devotion plus 1 from Konrad, taking heuristic1 from 9 to 2. Far stronger than the alternatives. [#6699]
+judged-55282656-804-s0 judged (target): All three cards are lands, but Command Tower and Cinder Glade make either color untapped and so beat a basic Mountain. [#7260]
+judged-15d9f600-1225-s3 judged (block): Valued protecting a low-loyalty planeswalker over its own life total while at low life against an evasive drain engine. [#3615]; chose "Block Solemn Simulacrum with Thopter"
+judged-19f971d8-764-s0 judged (attack): Missed a free attack on a low-loyalty planeswalker where every block outcome was also good for it. [#7332]; chose "Pass priority"
+judged-298702df-1662-s0 judged (activate): Missed a lethal line from sacrifice-outlet sequencing with a death-trigger payoff. [#6724]; chose "Pass priority"
+judged-364bb9b5-729-s3 judged (activate): Sequencing: the bot played its land before a discard-a-land draw effect, though a permission to play lands from the graveyard meant it could discard the land and still play it. [#6765]; chose "Play Rootbound Crag"
+judged-391e1346-1611-s3 judged (target): Picked a land over a cheap removal spell for the biggest threat to its life while at low life. [#7147]; chose "Dragonlord Ojutai — put one of them into your hand: choose Plains"
+judged-62ad45d8-1003-s0 judged (block): Undervalued a free trade where its own creature comes back as an enchantment. [#7141]; chose "No blocks"
+judged-65b151ef-1535-s1 judged (target): The bot ignored land-type interactions: an everything counter made one land count as the missing Urza lands, so Tower was the better land. [#3615]; chose "Elvish Rejuvenator — you may put a land card from among them onto the battlefield tapped: choose Forest"
+judged-6d3a0a0e-2449-s3 judged (block): The bot blocked with its key wincon into a wither creature, shrinking it for good, when it could have chumped with the throwaway creature and kept its finisher's power for next turn's lethal. [#7141]; chose "Block Village Pillagers with Valgavoth, Harrower of Souls"
+judged-6f25a146-1963-s3 judged (cast): The bot misjudged blocker removal: it counted a swap-for-a-token removal as clearing a blocker and missed that evasion for its go-wide tokens made the attack lethal. [#6724]; chose "Cast Resculpt targeting Jegantha, the Wellspring"
+judged-81a7b2eb-751-s1 judged (cast): The bot did not see that convoke lets it develop a creature now and still hold up the instant. [#3615]; chose "Pass priority"
+judged-81a7b2eb-956-s1 judged (target): Failed to value setting up a reanimation target for a reanimation spell already in hand. [#7331]; chose "Surveil 2: keep all on top"
+judged-d611acb5-1439-s1 judged (target): Didn't value an edict against a player whose only creature is their commander. [#7148]; chose "target opponent targeting heuristic3"
+judged-ee4d0c2f-2194-s3 judged (target): Didn't see that its graveyard recursion makes a binned creature free, so it kept a low-value draw on top. [#7331]; chose "Surveil 1: keep all on top"

@@ -355,6 +355,13 @@ type Config struct {
 	// On in DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-nosalvage`.
 	SalvageDoomedOwn bool
+	// SalvageYieldsToOwnAnswer keeps SalvageDoomedOwn's price off the
+	// bot's own commander while the bot itself can cast a counter at the
+	// removal that dooms it: the counter keeps the commander, the salvage
+	// turns it into a token and a tax step (salvage_answer.go, #7324). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-salvageoveranswer`.
+	SalvageYieldsToOwnAnswer bool
 	// HoldSelectionForEndStep extends HoldDrawsForEndStep to an instant
 	// that puts chosen cards into the bot's hand (a declared Tutors: Dig
 	// Through Time, Mystical Teachings), delve paid or not (eot_draws.go,
@@ -1257,6 +1264,18 @@ type Config struct {
 	// baseline and the arena's `heuristic-searchcolorsnow`) reads the
 	// hand, the command zone and the battlefield's sources only.
 	SearchColorsAhead bool
+	// SearchFillsShortColor (#7343, search_short_color.go) prices a
+	// searched land by its best colour rather than the sum of its
+	// colours, adds searchShortColorBonus for each colour it makes that
+	// a card the bot needs has more pips of than the bot has sources,
+	// and adds what a landfall row that pays only for a land subtype
+	// (Titania, Nature's Force's Forest) pays for a land that has it.
+	// Overgrown Tomb beats Canopy Vista for Yawgmoth's {B}{B}, Sacred
+	// Foundry beats Raffine's Tower in a deck short of red, and a Forest
+	// beats a second Island beside Titania. Off (the baseline and the
+	// arena's `heuristic-searchcolorsum`) prices it as SearchColorsAhead
+	// does.
+	SearchFillsShortColor bool
 	// SearchNextTurnAnyEntry (#7184, search_entry.go) gives SearchLandFit's
 	// next-turn unlock bonus to a searched land whatever way it enters: a
 	// tapped land, a shockland let in tapped, or a land a search puts
@@ -2417,6 +2436,14 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-nowastedtargets`.
 	PriceWastedTargets bool
+	// EmptyEdictBullets prices a modal cast's edict bullet ("Target
+	// player sacrifices an enchantment of their choice.", read off the
+	// bullet's label) at nothing when the player it targets controls no
+	// permanent it could sacrifice (edict_bullets.go, data35: Dromoka's
+	// Command's sacrifice at a player with no enchantment beat its
+	// +1/+1 counter). On in DefaultConfig; off in BaselineConfig and the
+	// arena's `heuristic-emptyedicts`.
+	EmptyEdictBullets bool
 	// ExileIgnoresIndestructible keeps PriceWastedTargets' whole removal
 	// price on a pick of an indestructible opposing permanent by a cast
 	// whose purpose declares RemovesByExile (wasted_targets.go, #7088):
@@ -2923,6 +2950,16 @@ type Config struct {
 	// and dies (copy_pick.go, #7286). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-copyzerobody`.
 	CopyPickSeesToughness bool
+	// LeftoverTreasureBuysMana lets LeftoverKeepsTreasures' leftover
+	// move crack a Treasure when the move is a cast that makes at least
+	// that much mana every turn after: a mana rock (Arcane Signet,
+	// Perception Bobblehead) or a spell that puts lands onto the
+	// battlefield (Rampant Growth). The one-shot mana becomes a
+	// repeatable source, so nothing keeps to the next turn that the cast
+	// does not replace (leftover_treasure.go, #7360). Off (the
+	// baseline and the arena's `heuristic-treasurekeptfromramp`) every
+	// move that cracks a Treasure keeps the normal threshold.
+	LeftoverTreasureBuysMana bool
 	// PriceMassReturns prices a spell that returns every player's
 	// graveyard creatures (ReturnsGraveyardCreatures: Living Death) by
 	// each seat's returned board and the damage the opponents' declared
@@ -3146,6 +3183,15 @@ type Config struct {
 	// first activation is on the stack (#6998). On in DefaultConfig; off
 	// in BaselineConfig and the arena's `heuristic-restack`.
 	AbilitiesOnStack bool
+	// GrantsOnStack prices a second activation of a row with no picks that
+	// declares only a combat grant (Aethersphere Harvester's "Pay {E}: This
+	// Vehicle gains lifelink until end of turn") below a pass while the
+	// bot's own activation of it is still on the stack (own_stack.go,
+	// #7353, data36): the keyword does not stack. Off, the row went 26 times in
+	// one declare-attackers step and the CR 732 breaker stopped the table.
+	// On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-restackgrants`.
+	GrantsOnStack bool
 	// SpreadTriggerPicks keeps a trigger of the bot's own off a pick one
 	// of its other items, on the stack or announced in the same batch,
 	// already takes (#7025, spread_triggers.go): a second bounce or steal
@@ -3927,6 +3973,17 @@ type Config struct {
 	// attack at a planeswalker. On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-nowalkerattacks`.
 	AttackPlaneswalkers bool
+	// AttackPricesHitTriggers adds, to an attack at a player that
+	// connects (no blocker can profit from it), what the attacker's own
+	// "deals combat damage to a player" triggers are worth: a row that
+	// declares fires combat_damage_to_player at one firing's value, and
+	// a Ninja's other triggered rows (ninjutsu.go's hitTriggers) at a
+	// card each (attack_hit_triggers.go, #7351). Off (the zero value)
+	// prices the attack by its damage alone, so an attack at a
+	// planeswalker beat Yuriko's reveal and drain on an open seat. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-hitblind`.
+	AttackPricesHitTriggers bool
 	// AttackWide sends a swing of several attackers at a seat with fewer
 	// blockers when no one attacker is worth sending alone, priced by
 	// what connects after the defender's best blocks, less the blocks'
@@ -4312,6 +4369,14 @@ type Config struct {
 	// mulligan.go's makesManaAlone): Cabal Coffers and a filter land do
 	// not. Off counts every land, as before.
 	KeepCountsManaLands bool
+	// KeepCountsFilterLands counts, under KeepCountsManaLands, a filter
+	// land ("{1}, {T}: Add {G}{W}", mana in, more mana out) as a land
+	// that makes mana once the hand holds a land that makes mana alone
+	// to pay it (filter_lands.go, #7344): Plains, Forest and
+	// Sungrass Prairie are three lands' mana, not two. Off counts only
+	// the lands that make mana alone, as #6702 did; the arena's
+	// `heuristic-filterlandsnone`.
+	KeepCountsFilterLands bool
 	// MulliganNoLandTo mulligans a hand with no land that makes mana
 	// while the hand the mulligan leads to holds at least this many
 	// cards, past MaxMulligans and the stop at six (#6702): a seven
@@ -4453,6 +4518,30 @@ type Config struct {
 	// baseline and the arena's `heuristic-putzerobody`) it is priced as
 	// its cast at X=0.
 	PutSeesZeroBody bool
+	// RemovalBeforeShroud lets an instant-speed move aimed at an
+	// opponent's creature that an equip on the stack is about to give
+	// shroud or hexproof (Lightning Greaves, Swiftfoot Boots) clear
+	// PassThreshold instead of InstantThreshold (shroud_window.go,
+	// #3615 judged33): it is the last window to target that creature.
+	// Off (the baseline and the arena's `heuristic-noshroudwindow`) it
+	// keeps the instant bar.
+	RemovalBeforeShroud bool
+	// EquipKeepsFreshHaste reads a move of a haste Equipment off a
+	// creature that entered this turn, before the bot's attack, onto one
+	// that did not as idle (equip_move.go's hostNeedsHaste, #3615
+	// judged33): the host needs the haste to attack. Off (the baseline
+	// and the arena's `heuristic-equipleavesfresh`) the #2449 value
+	// comparison alone decides, and with #7150's haste rule the bot
+	// could move the Equipment back and forth.
+	EquipKeepsFreshHaste bool
+	// HoldNinjasPastBlockers widens HoldNinjas' attacker that gets
+	// through (ninja_hold.go, #7352): an attacker every one of some
+	// opponent's untapped creatures able to block it would die blocking,
+	// without killing it, counts as well as one that opponent cannot
+	// block at all. Off (the baseline and the arena's
+	// `heuristic-ninjaholdopen`) only an unblockable attacker holds the
+	// Ninja.
+	HoldNinjasPastBlockers bool
 }
 
 // DefaultConfig is the shipped tuning.
@@ -4840,6 +4929,8 @@ func DefaultConfig() Config {
 		NinjutsuPassBar: true,
 		// #3615: no removal at what it cannot remove.
 		PriceWastedTargets: true,
+		// data35: no edict at a player with nothing to sacrifice.
+		EmptyEdictBullets: true,
 		// #7088: exile answers an indestructible permanent.
 		ExileIgnoresIndestructible: true,
 		// #7088: so does a bounce.
@@ -4942,6 +5033,8 @@ func DefaultConfig() Config {
 		DestroyAnotherOnly:  true,
 		// #7184: and reads the commander's colours and the lands in hand.
 		SearchColorsAhead: true,
+		// #7343: and fills the colour a card is short of first.
+		SearchFillsShortColor: true,
 		// #7184: and next turn's unlock counts for a tapped entry too.
 		SearchNextTurnAnyEntry: true,
 		// #7249: a computed mana row reads as what it adds now.
@@ -4951,10 +5044,11 @@ func DefaultConfig() Config {
 		// #6764: Oblivion Sower's lands from an opponent's exile.
 		PriceForeignExilePuts: true,
 		// #6764: Currency Converter's pick by the token it makes.
-		PriceConvertPicks:      true,
-		PriceTokenCopyPicks:    true,
-		SacrificePickPayoffs:   true,
-		LeftoverKeepsTreasures: true,
+		PriceConvertPicks:        true,
+		PriceTokenCopyPicks:      true,
+		SacrificePickPayoffs:     true,
+		LeftoverKeepsTreasures:   true,
+		LeftoverTreasureBuysMana: true,
 		// #7184: and reads where the search puts the land.
 		SearchReadsDest: true,
 		// #7184: and counts next turn's land drop from the hand.
@@ -5040,6 +5134,7 @@ func DefaultConfig() Config {
 		// #6750: an activation is not stacked on one that already takes
 		// its pick.
 		AbilitiesOnStack: true,
+		GrantsOnStack:    true,
 		// #7025: a trigger does not repeat a pick its batch-mate takes.
 		SpreadTriggerPicks: true,
 		// #3615: undeclared removal on the stack counts.
@@ -5145,6 +5240,8 @@ func DefaultConfig() Config {
 		CounterReanimations: true,
 		// #7206: Pongify at its own creature the stack already takes.
 		SalvageDoomedOwn: true,
+		// data31: not while its own counter keeps the permanent.
+		SalvageYieldsToOwnAnswer: true,
 		// #6593 round 13: card selection waits for the end step too, and
 		// Fact or Fiction's kept pile is half of what it reveals.
 		HoldSelectionForEndStep: true,
@@ -5428,7 +5525,8 @@ func DefaultConfig() Config {
 		// #7191: a mana creature's attack costs the casts its mana pays for.
 		AttackKeepsCastMana: true,
 		// #6633: a planeswalker is a target, priced by its loyalty.
-		AttackPlaneswalkers: true,
+		AttackPlaneswalkers:     true,
+		AttackPricesHitTriggers: true,
 		// #6640: a swing wider than the defender's blockers.
 		AttackWide: true,
 		// #6795: free damage at a seat that cannot block is not passed.
@@ -5540,7 +5638,9 @@ func DefaultConfig() Config {
 		// #6702: a land that makes no mana alone is no land drop, and a
 		// hand with none is mulliganed down to five.
 		KeepCountsManaLands: true,
-		MulliganNoLandTo:    5,
+		// #7344: a filter land beside a land that pays it is a land.
+		KeepCountsFilterLands: true,
+		MulliganNoLandTo:      5,
 		// #6702: a one-land six is mulliganed to five.
 		MulliganOneLandTo: 5,
 
@@ -5578,6 +5678,12 @@ func DefaultConfig() Config {
 		PriceManaValueAnimate: true,
 		// judged32: a Ballista put from hand dies as a 0/0 (puts.go).
 		PutSeesZeroBody: true,
+		// judged33: removal before an equip gives its target shroud.
+		RemovalBeforeShroud: true,
+		// judged33: a haste Equipment stays on the fresh creature it hastes.
+		EquipKeepsFreshHaste: true,
+		// #7352: a Ninja waits for an attacker no blocker can profit from.
+		HoldNinjasPastBlockers: true,
 	}
 }
 
@@ -5727,6 +5833,7 @@ func BaselineConfig() Config {
 	c.AttackKeepsBlockers = false
 	c.AttackKeepsCastMana = false
 	c.AttackPlaneswalkers = false
+	c.AttackPricesHitTriggers = false
 	c.AttackWide = false
 	c.AttackOpenFree = false
 	c.AttackBounceOff = false
@@ -5966,6 +6073,7 @@ func BaselineConfig() Config {
 	c.HoldNinjas = false
 	c.NinjutsuPassBar = false
 	c.PriceWastedTargets = false
+	c.EmptyEdictBullets = false
 	c.ExileIgnoresIndestructible = false
 	c.BounceIgnoresIndestructible = false
 	c.BounceModesIgnoreIndestructible = false
@@ -6023,11 +6131,13 @@ func BaselineConfig() Config {
 	c.ModeBulletsReadText = false
 	c.DestroyAnotherOnly = false
 	c.SearchColorsAhead = false
+	c.SearchFillsShortColor = false
 	c.SearchNextTurnAnyEntry = false
 	c.ReadComputedMana = false
 	c.LandGiveUpColors = false
 	c.SacrificePickPayoffs = false
 	c.LeftoverKeepsTreasures = false
+	c.LeftoverTreasureBuysMana = false
 	c.SearchReadsDest = false
 	c.NextTurnHandLand = false
 	c.PaymentKeepsTarget = false
@@ -6075,6 +6185,7 @@ func BaselineConfig() Config {
 	c.OneShotCountersNotSinks = false
 	c.PriceStackRemoval = false
 	c.AbilitiesOnStack = false
+	c.GrantsOnStack = false
 	c.SpreadTriggerPicks = false
 	c.PriceUntapPicks = false
 	c.PriceLandUntaps = false
@@ -6125,6 +6236,7 @@ func BaselineConfig() Config {
 	c.CounterTeamPumps = false
 	c.CounterReanimations = false
 	c.SalvageDoomedOwn = false
+	c.SalvageYieldsToOwnAnswer = false
 	c.HoldSelectionForEndStep = false
 	c.EndStepDrawEdge = 0
 	c.PricePileHalf = false
@@ -6235,6 +6347,7 @@ func BaselineConfig() Config {
 	c.KeepNeedsColour = false
 	// #6702: every land counted, and a no-land hand kept at six.
 	c.KeepCountsManaLands = false
+	c.KeepCountsFilterLands = false
 	c.MulliganNoLandTo = 0
 	c.MulliganOneLandTo = 0
 	c.FuelReadsAltCosts = false
@@ -6242,6 +6355,9 @@ func BaselineConfig() Config {
 	c.PriceBecomeCopyPicks = false
 	c.PriceManaValueAnimate = false
 	c.PutSeesZeroBody = false
+	c.RemovalBeforeShroud = false
+	c.EquipKeepsFreshHaste = false
+	c.HoldNinjasPastBlockers = false
 	return c
 }
 
@@ -7084,6 +7200,11 @@ func (p *Policy) decideGeneral(ctx context.Context, st *state, moves []legal.Mov
 			// bot has no later window for that spell.
 			bar = p.cfg.PassThreshold
 			reason += ", counter at a spell aimed at the bot"
+		} else if p.cfg.PassThreshold < threshold && v <= threshold && p.beforeShroud(st, moves[i]) {
+			// judged33 (shroud_window.go): the last window before an
+			// equip gives the target shroud or hexproof.
+			bar = p.cfg.PassThreshold
+			reason += ", last window before shroud"
 		} else if p.cfg.LeftoverThreshold < threshold && v <= threshold && p.spareGrantSave(st, moves[i]) {
 			// #4312: a grant that keeps a permanent the stack would
 			// remove, with mana the rest of the turn does not need.
