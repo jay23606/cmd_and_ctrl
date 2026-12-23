@@ -663,6 +663,19 @@ type Config struct {
 	// a card in hand (library_pick.go, #7147). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-librarypickflat`.
 	LibraryPicksByHand bool
+	// TutorReadsBoard prices a card named out of a library look or search
+	// by what the board needs: removal with nothing to hit and spare ramp
+	// are discounted, a removal's returned body is charged, and an X drain
+	// that kills a seat is credited (tutor_board.go, #7411). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-tutorflat`.
+	TutorReadsBoard bool
+	// TutorIdleRemovalShare, TutorSpareRampShare and TutorLethalShare are
+	// TutorReadsBoard's shares: of an idle removal's price, of a spare mana
+	// source's price, and of LethalBonus per seat a tutored drain kills.
+	TutorIdleRemovalShare float64
+	TutorSpareRampShare   float64
+	TutorLethalShare      float64
 	// PriceGraveyardSearch prices a search into the graveyard by what the card
 	// does there (library_pick.go, #7147). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-entombbest`.
@@ -3006,6 +3019,13 @@ type Config struct {
 	// and three four-drops in hand. Off (the baseline and the arena's
 	// `heuristic-sparerockdearest`) only the dearest card is counted.
 	SpareRockHandNeed bool
+	// HandRockMatchesMana counts a castable mana rock in hand against a
+	// rock a cost gives up (SpareRockHandNeed) only when it makes at
+	// least as much mana a turn, so it can take that rock's place
+	// (spare_rock_hand.go, #7412). Off (the baseline and the arena's
+	// `heuristic-handrockanycast`) any castable rock holds the draw:
+	// Dreamstone Hedron's three cards waited for a Commander's Sphere.
+	HandRockMatchesMana bool
 	// OneShotAnswersWait keeps a one-shot permanent whose
 	// sacrifice-itself row targets an opponent's permanent (Seal of
 	// Cleansing) at its board value in a leftover window, instead of
@@ -4722,6 +4742,30 @@ type Config struct {
 	// again and again). Off (the baseline and the arena's
 	// `heuristic-equipascreature`) it keeps the equip's ordinary price.
 	IdleEquipWhileCreature bool
+	// RaceSendsFreeExtras lets a committed race or attrition plan, once
+	// its swing is declared, still send an attacker that can't block or
+	// has vigilance when no creature at the defending seat can block it
+	// (race_free_extra.go, #3615 judged40): it is no part of the reserve
+	// the crack-back check counted on. Off (the baseline and the arena's
+	// `heuristic-racekeepsextras`) every creature outside the swing stays
+	// home.
+	RaceSendsFreeExtras bool
+	// ZeroXDamageIsEmpty prices an activated row of the bot's own that
+	// only deals X damage, with X paid by removing counters its source
+	// holds none of, as an empty activation (empty_activations.go,
+	// #3615 judged40: Arcbound Javelineer with no counter left). Off (the
+	// baseline and the arena's `heuristic-zeroxdamage`) it is priced as
+	// its targets, as before.
+	ZeroXDamageIsEmpty bool
+	// IdleUntapPicks prices an activation of the bot's own row whose whole
+	// text untaps one target permanent ("{T}: Untap another target
+	// permanent.", Kiora's Follower) below passing when every pick is
+	// already untapped: it nets nothing (untap_permanents.go, #3615
+	// judged39). Off (the baseline and the arena's
+	// `heuristic-untapuntapped`) such a pick of the bot's own permanent
+	// keeps the flat activation price, and Kiora's Follower untapped an
+	// untapped Chasm Skulker over cracking a Clue.
+	IdleUntapPicks bool
 }
 
 // DefaultConfig is the shipped tuning.
@@ -5258,6 +5302,7 @@ func DefaultConfig() Config {
 		OwnFlickersPriced:     true,
 		IdleKeywordGrants:     true,
 		SpareRockHandNeed:     true,
+		HandRockMatchesMana:   true,
 		// #6719: Seal of Cleansing waits for a threat.
 		OneShotAnswersWait: true,
 		// #6770: Arachnogenesis is a shield.
@@ -5533,6 +5578,11 @@ func DefaultConfig() Config {
 		ImpulseNeedsMana: true,
 		// #7147: a pick into hand is priced as a card in hand.
 		LibraryPicksByHand: true,
+		// #7411: a tutor's pick reads the board.
+		TutorReadsBoard:       true,
+		TutorIdleRemovalShare: tutorIdleRemovalShare,
+		TutorSpareRampShare:   tutorSpareRampShare,
+		TutorLethalShare:      tutorLethalShare,
 		// #7147: a search into the graveyard is priced by what the card does
 		// there.
 		PriceGraveyardSearch: true,
@@ -5906,6 +5956,12 @@ func DefaultConfig() Config {
 		PriceKeepOneOfEach: true,
 		// judged37: an animated Equipment's equip does nothing.
 		IdleEquipWhileCreature: true,
+		// judged40: a race still sends a free attacker that is no reserve.
+		RaceSendsFreeExtras: true,
+		// judged40: an X-damage row with no counters to pay X deals 0.
+		ZeroXDamageIsEmpty: true,
+		// judged39: an untap of an untapped permanent nets nothing.
+		IdleUntapPicks: true,
 	}
 }
 
@@ -6382,6 +6438,7 @@ func BaselineConfig() Config {
 	c.OwnFlickersPriced = false
 	c.IdleKeywordGrants = false
 	c.SpareRockHandNeed = false
+	c.HandRockMatchesMana = false
 	c.OneShotAnswersWait = false
 	c.ShieldsMakeBlockers = false
 	c.CopyPickSeesToughness = false
@@ -6518,6 +6575,7 @@ func BaselineConfig() Config {
 	c.CreditClampDeaths = false
 	c.ImpulseNeedsMana = false
 	c.LibraryPicksByHand = false
+	c.TutorReadsBoard = false
 	c.PriceGraveyardSearch = false
 	c.SearchBounceLand = false
 	c.ManifestKeepsCreature = false
@@ -6602,6 +6660,9 @@ func BaselineConfig() Config {
 	c.ShockPayNeedsTarget = false
 	c.PriceKeepOneOfEach = false
 	c.IdleEquipWhileCreature = false
+	c.RaceSendsFreeExtras = false
+	c.ZeroXDamageIsEmpty = false
+	c.IdleUntapPicks = false
 	return c
 }
 

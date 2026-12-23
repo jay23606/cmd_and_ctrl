@@ -619,7 +619,10 @@ the Ooze) adds a +1/+1 counter on the source at `Power + Toughness`. The
 Sash then exiles an opponent's creature or land first and an instant for
 next to nothing. The Ooze's life and the tokens Deluge and Feral Appetite
 make are left unpriced, so their prices are floors. It needs
-`PriceTargetPurposes`.
+`PriceTargetPurposes`. Suffer the Past declares `exiles` on its card
+clause (#7420): before, its picks of the bot's own graveyard were read as
+recursion, and judged39 saw it cast for X=2 at the bot's own Cultivate
+and Sol Ring for a net-zero drain.
 
 **A repeatable mana sink is spent last** (#4559, `SinkManaLast`,
 `mana_sink.go`). A sink is an activation of the bot's own permanent whose
@@ -784,6 +787,21 @@ Four picks used `cardValue`, a card's worth as a board piece:
 `BaselineConfig()` turns all four off; `heuristic-librarypickflat`,
 `heuristic-entombbest`, `heuristic-bouncelandflat` and
 `heuristic-manifestdiscards` seat today's heuristic without one.
+
+**A tutor's pick reads what the board needs** (#7411, `TutorReadsBoard`,
+`tutor_board.go`). A search or a look still starts from the price above,
+then four corrections apply. Removal (an instant or sorcery that declares
+`remove`) with nothing to hit keeps 0.3 of its price: no live opponent
+controls a permanent of the class its `target_mode` names. A library card
+carries no `legal_targets`, so a narrower filter is read as the wider class.
+A mana dork (power 2 or less) or a plain rock keeps 0.25 once the bot has
+mana to spare, by the test above. Removal that returns a body to the
+removed permanent's controller (Rapid Hybridization's 3/3) gives back that
+body's price, at most half its own. An X drain that kills a seat at the
+bot's mana sources, plus what its cast payoffs deal (Y'shtola's 2), earns
+half of `LethalBonus` per seat. So Diabolic Tutor takes Exsanguinate over
+Utter End against empty boards. `heuristic-tutorflat` seats today's
+heuristic without it.
 
 **Removal and life gain are credited with the lethal combat they stop**
 (#7089 `CreditAttackerRemoval`, #7087 `DrawSavesFromLethal`,
@@ -2446,7 +2464,16 @@ goes before Muster the Departed's populate (#7402). A return of your exiled
 cards to the battlefield (Ghostway's "return the exiled creatures", Gisa,
 Glorious Resurrector's put) resolves before a sacrifice of your choice
 (Birthing Ritual, Demonic Taskmaster), which can then choose among them; a
-return to a hand or under an owner's control keeps its place (#7403). A +1/+1 counter put on
+return to a hand or under an owner's control keeps its place (#7403). "The
+number of tapped creatures you control" (Throne of the God-Pharaoh) is a
+count of creatures that an untapped token does not raise, and a count of
+its controller's creatures goes before a forced sacrifice of their own
+(Stenchskipper's "sacrifice this creature", Mobilize's Warriors), unless
+it reads deaths or the graveyard (#7404). A doubling of the +1/+1
+counters on each creature you control (Kalonian Hydra) gains nothing
+from a new token without counters, so Threefold Thunderhulk's Gnomes no
+longer go first and the doubling goes before the Thunderhulk's read of
+its power (#7414). A +1/+1 counter put on
 the creature that entered (Llanowar Reborn's graft, The Great Henge)
 resolves before what reads that creature's toughness or power (Pantlaza,
 Sun-Favored's discover X, Trostani), #7101. "You draw a card and lose 1
@@ -2692,6 +2719,20 @@ before it is paid), and an opponent's tapped land is mana for that
 opponent. A row that nets no mana scores below passing; one that nets
 mana keeps the flat `ActivateBase`. `BaselineConfig()` turns it off;
 `heuristic-landuntapsasremoval` seats today's heuristic without it.
+
+### An untap of a permanent already untapped is idle (#7419, S75)
+
+`Config.IdleUntapPicks` (on, `untap_permanents.go`) is the same rule for
+any permanent. An own row whose whole text untaps one target permanent
+("{T}: Untap another target permanent.", Kiora's Follower; "{3}, {T}:
+Untap target creature.") is priced below passing when every pick is
+already untapped. Such a pick gains only if it is tapped for the row's own
+cost, and then it gives back at most that cost. A tapped pick keeps its
+price. Rows that also do something else ("and remove it from combat", a
+pump) are left alone, and `untap_lands.go` runs first for land-only
+rows. judged39 saw Kiora's Follower untap an untapped Chasm Skulker over
+cracking a Clue (`judged-fb7e8856-1889-s2`). `heuristic-untapuntapped`
+seats today's heuristic without the rule.
 
 ### Life priced by what it buys (#6713, S75)
 
@@ -3977,6 +4018,16 @@ window. #3615 judged27 found Mind Stone cashed in beside five lands and
 three four-drops in hand, Commander's Sphere beside Izoni ({2}{B}{B}{G}{G})
 and a four-drop, and a Sphere drawn with over a castable Talisman.
 `heuristic-sparerockdearest` turns it off.
+
+With `HandRockMatchesMana` on (#7412, `spare_rock_hand.go`; on by
+default), that castable rock holds the draw only when it makes at least
+as much mana a turn as the rock the cost gives up, since the point is
+for it to take that rock's place. Without it, on the precon M3C table,
+m3c-creative-energy held Dreamstone Hedron's "draw three cards" ({C}{C}{C})
+for a castable Commander's Sphere ({C}). It had nine other sources and
+never cast the Sphere, so it drew a turn late and a land drop short. A
+Talisman or Thought Vessel against Mind Stone or a Sphere still comes
+first. `heuristic-handrockanycast` turns it off.
 
 With `SacrificedRockUntaps` on (#7149, `sacrificed_rock.go`; on by
 default), a rock that is not spare costs its *untapped* value even when
@@ -9704,6 +9755,39 @@ comparison let it through), then back to the now summoning-sick Emeritus
 by #7150's haste rule: five equips at {1}, spending the mana Dovin's Veto
 needed. `BaselineConfig()` turns it off, and `heuristic-equipleavesfresh`
 seats today's heuristic without it.
+
+### A race still sends a free attacker that is no reserve (#7413, S75)
+
+`Config.RaceSendsFreeExtras` (`race_free_extra.go`). A committed race or
+attrition plan declares its swing and then keeps every other creature
+home: they are the reserve its crack-back check counted on. A creature
+that can't block, or that has vigilance, is no part of that reserve. When
+no creature at the defending seat can block it either (`freeAttack`), the
+bot still attacks with it after the swing: at the plan's target first,
+then at the seat with the least life. A blockable creature still stays
+home.
+
+In #3615 judged40 (`judged-3062907e-1217-s3`) an attrition plan had sent
+Gisa, Glorious Resurrector and Glamer Spinners, and Phoenix of Ash (decayed
+by Gisa, so it can't block) stayed home with no flier across the table.
+With the switch on it attacks for 2. #7413's second window, a race made
+only of a goaded Bird that keeps Rendmaw and Bolg home at a seat on 3
+life, is not this switch's. `BaselineConfig()` turns it off, and
+`heuristic-racekeepsextras` seats today's heuristic without it.
+
+### An X-damage row with no counters to pay X (#7099, S75)
+
+`Config.ZeroXDamageIsEmpty` (`empty_activations.go`'s `zeroXDamageOnly`).
+An activated row of the bot's own that only deals X damage, with X paid by
+removing counters of a kind its source holds none of, can only deal 0. It
+is priced as an empty activation, below the pass, beside #7183's zero-X
+row that gives up its source. The same row with counters on its source,
+or a row that does more than the damage, is priced as before.
+
+In #3615 judged40 (`judged-24e92ca6-1324-s0`) Arcbound Javelineer, its
+modular counter gone, tapped to deal 0 damage to Bola Slinger attacking
+another seat, priced +2.50 as a removal pick. `BaselineConfig()` turns it
+off, and `heuristic-zeroxdamage` seats today's heuristic without it.
 
 ### Combat priced by what combat does (#2675, #2690, #2676)
 
