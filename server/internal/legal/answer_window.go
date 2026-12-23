@@ -186,10 +186,12 @@ const savingAnswers = threatGated
 // blocks.
 const beforeBlocksIdle = game.AnswerSacOutlet | game.AnswerSurvive | game.AnswerProtect | game.AnswerPrevent
 
-// targetOnYou is what an item that targets you threatens (Q4 (a)):
+// targetOnYou is what an item that targets you can threaten (Q4 (a)):
 // protection or hexproof stops the targeting, damage can be prevented,
 // and a sacrifice outlet trades away what an edict would take.
-// Indestructible and a pump do nothing for a player.
+// Indestructible and a pump do nothing for a player. #7334 narrows it by
+// what the item does (targetOnYouKinds); this is all three, kept when
+// that cannot be read.
 const targetOnYou = game.AnswerProtect | game.AnswerPrevent | game.AnswerSacOutlet
 
 // answerWindow is what the window the seat holds priority in lets a
@@ -243,6 +245,10 @@ type answerWindow struct {
 	// CopiesOwnAbilities (#6999: Ulalek, Fused Atrocity): an activation
 	// made in response is copied by it.
 	ownTopCopiesAbilities bool
+	// ownTopUntargeted is set when that trigger has no target
+	// (#7373): a redirect aimed at it has nothing to move (CR
+	// 115.7), so it changes nothing the trigger does.
+	ownTopUntargeted bool
 	// ownBelow holds every other item on the stack the seat controls
 	// while its own trigger is on top (#6999): a move that copies one
 	// (Stella Lee) is lost once the trigger resolves and the own-stack
@@ -342,6 +348,7 @@ func (w *answerWindow) readOwnTop(g *game.Game, seat uuid.UUID) {
 		return
 	}
 	top := g.StackMeta[w.ownTopTrigger]
+	w.ownTopUntargeted = len(top.Targets) == 0
 	if src, ok := g.LookupCardForEffect(top.SourceCardID); ok {
 		p, _ := game.TriggeredKeyPurpose(&src, top.Label)
 		w.ownTopCopiesAbilities = p.CopiesOwnAbilities
@@ -465,7 +472,11 @@ func (w *answerWindow) handSizeVerdict(card uuid.UUID, v *bool) *bool {
 // answers:
 //
 //   - one of its targets is the trigger itself (Strionic Resonator or
-//     Lithoform Engine copying it, a Stifle of your own, #6523);
+//     Lithoform Engine copying it, a Stifle of your own, #6523), unless
+//     that target slot only redirects (Deflecting Swat's "choose new
+//     targets") and the trigger has no target to move (CR 115.7,
+//     #7373): Reckless Fireweaver's damage to each opponent is the
+//     same after it;
 //   - one of its targets is the trigger's source, when the trigger
 //     sacrifices that source (Otawara's channel bouncing your own Mystic
 //     Remora in response to its cumulative upkeep; #7052 narrowed it to
@@ -492,7 +503,10 @@ func (w *answerWindow) ownTriggerVerdict(targets []game.TargetRef, purposes *gam
 		if r.Kind != game.TargetCard {
 			continue
 		}
-		if r.ID == w.ownTopTrigger || (w.ownTopSource != uuid.Nil && r.ID == w.ownTopSource) {
+		if r.ID == w.ownTopTrigger && !(w.ownTopUntargeted && slotOnlyRedirects(purposes, r.Slot)) {
+			return &yes
+		}
+		if w.ownTopSource != uuid.Nil && r.ID == w.ownTopSource {
 			return &yes
 		}
 		if w.ownBelow[r.ID] && slotCopies(purposes, r.Slot) {
@@ -500,6 +514,18 @@ func (w *answerWindow) ownTriggerVerdict(targets []game.TargetRef, purposes *gam
 		}
 	}
 	return v
+}
+
+// slotOnlyRedirects reports whether target slot `slot` is declared to
+// change the targets of its pick and nothing else (TargetPurpose.Redirects
+// with no copy): Deflecting Swat, Bolt Bend.
+func slotOnlyRedirects(purposes *game.TargetPurposes, slot int) bool {
+	for _, t := range purposes.List() {
+		if t.Slot == slot && t.Redirects && !t.Copies {
+			return true
+		}
+	}
+	return false
 }
 
 // slotCopies reports whether target slot `slot` is declared to copy its
@@ -581,7 +607,7 @@ func (w *answerWindow) readStack(g *game.Game, seat uuid.UUID) {
 			case game.TargetPlayer:
 				targeted = true
 				if r.ID == seat {
-					w.matched |= targetOnYou
+					w.matched |= targetOnYouKinds(g, e)
 				}
 			case game.TargetCard:
 				targeted = true
@@ -875,7 +901,10 @@ func (w *answerWindow) verdict(answers game.Answers, targetsStack bool, self *ga
 // seat's own turn: in an opponent's combat only that opponent's
 // creatures attack (CR 506.2), and the extra combat phase is theirs. A grant of fight keywords to
 // its own creature (selfFightGrant, #7278) matches `combat_grant` only
-// while that creature is attacking or blocking. A power-only pump of its own creature (selfCreaturePump,
+// while that creature is attacking or blocking. A grant to its own creature of
+// keywords that only change how blockers are declared (declarationOnlyGrant,
+// passaudit12: flying, menace, vigilance) matches no `combat_grant`
+// once blockers are declared. A power-only pump of its own creature (selfCreaturePump,
 // #7194) matches only while that creature fights (powerCounts), and so
 // does a self pump that adds only power and fight keywords
 // (selfFightPump, #7280). A row
@@ -904,6 +933,9 @@ func (w *answerWindow) activationVerdict(p game.Purpose, targetsStack bool, sour
 		}
 	}
 	if p.Answers.Has(game.AnswerCombatGrant) && selfFightGrant(p, source) && !inFight(source) {
+		matched &^= game.AnswerCombatGrant
+	}
+	if p.Answers.Has(game.AnswerCombatGrant) && w.combatStep && !w.beforeBlocks && declarationOnlyGrant(p, source) {
 		matched &^= game.AnswerCombatGrant
 	}
 	if p.Answers.Has(game.AnswerCombatGrant) && p.ForcesOpponentsAttack {
@@ -962,6 +994,49 @@ func activeCanAttack(g *game.Game) bool {
 // row, an Equipment) is left alone: what it pumps isn't the source.
 func selfCreaturePump(p game.Purpose, source *game.Card) bool {
 	return p.Pump != nil && p.TeamPump == nil && source != nil && source.IsCreature()
+}
+
+// declarationOnlyGrant reports whether a row's declared grant is one or
+// more keywords for its own creature that only matter as attackers or
+// blockers are declared (declarationKeywords): Migloz, Maze Crusher's
+// "gains vigilance and menace", Olivia's Dragoon's flying. A self grant
+// (no team pump, no targeted pump) on a creature, with no power,
+// toughness, counters or blocking clause. Blocks are checked as blockers
+// are declared (CR 509.1b) and a blocked creature stays blocked (CR
+// 509.1h), so in the declare blockers and first-strike damage steps such
+// a grant changes nothing (passaudit12).
+func declarationOnlyGrant(p game.Purpose, source *game.Card) bool {
+	if !selfCreaturePump(p, source) || len(p.Pump.Keywords) == 0 {
+		return false
+	}
+	if p.Pump.Power != 0 || p.Pump.Toughness != 0 || p.Pump.CantBlock {
+		return false
+	}
+	if p.TeamCounters != 0 || p.SourceCounters != 0 || p.EnteringCounters != 0 {
+		return false
+	}
+	for _, t := range p.Targets.List() {
+		if t.Pump != nil || t.PumpPowerIsX || t.PumpToughnessIsX {
+			return false
+		}
+	}
+	for _, k := range p.Pump.Keywords {
+		if !declarationKeywords[k] {
+			return false
+		}
+	}
+	return true
+}
+
+// declarationKeywords are the keywords declarationOnlyGrant reads as
+// mattering only while attackers or blockers are declared: the evasion
+// and blocking keywords, and vigilance, which only keeps an attacker
+// untapped as it is declared. Haste is not one: it also lets a creature
+// use a {T} ability.
+var declarationKeywords = map[string]bool{
+	"flying": true, "reach": true, "menace": true, "fear": true,
+	"intimidate": true, "shadow": true, "horsemanship": true,
+	"skulk": true, "vigilance": true,
 }
 
 // selfCountersPump reports whether a row's only pump is +1/+1 counters on
