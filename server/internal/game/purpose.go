@@ -151,6 +151,24 @@ type Purpose struct {
 	// non-combat damage (Selfless Squire, a Circle of Protection) does
 	// not declare it. Only beside AnswerPrevent.
 	PreventsCombatDamageOnly bool
+	// ManaOnly is set on a spell whose whole effect is mana for its
+	// controller this turn (#7417): Dark Ritual, Battle Hymn, High Tide's
+	// extra {U}, Rain of Filth's grant to lands. Unspent mana empties as
+	// the step ends (CR 106.4), so with nothing on the stack outside its
+	// controller's main phases internal/legal reads the cast as no play
+	// (answer_window.go). Only on the card, beside exactly AnswerValue. A
+	// spell that does anything else (Manamorphose draws, Spoils of Evil
+	// gains life) does not declare it.
+	ManaOnly bool
+	// NeedsExiledCard is set on an activated row that only moves cards
+	// exiled with its source (Card.ExiledWith, CR 607.2a) and so does
+	// nothing while none is (#7459): Currency Converter's "{T}: Put a card
+	// exiled with this artifact into its owner's graveyard", Synod
+	// Sanctum's return. Only for a row that reads the stamp: the bot reads
+	// the same link off the view (`exiled_with`), which a card exiled face
+	// down hides from a seat that may not look at it, so a row over those
+	// does not declare it.
+	NeedsExiledCard bool
 	// StripsProtection is set on an activated row that takes hexproof,
 	// indestructible or shroud from the permanents its controller's
 	// opponents control until end of turn (#7112): Shadowspear's "{1}:
@@ -198,6 +216,13 @@ type Purpose struct {
 	// that prices the card coming back counts them itself. Declared on
 	// the card only.
 	SizeCounts string
+	// NeedsLandTypes is set on a spell that does nothing unless its
+	// controller controls a land with one of these land types as it
+	// resolves (#7442), space separated as LandEntryUnlessLandTypes is:
+	// every nonbasic type for March from Velis Vel, "Swamp" for Corrupt.
+	// A reader counts its controller's lands. Declared on the card only,
+	// and only when nothing at all is left without such a land.
+	NeedsLandTypes string
 	// TargetsSpell reports that every target clause of the spell picks
 	// something on the stack (#6699): a counterspell, a redirect. A reader
 	// that prices a cast of it now knows there may be nothing to aim it
@@ -283,6 +308,11 @@ type Purpose struct {
 	// it fetches still enters tapped, which the reader cannot know
 	// before the search.
 	LandsUntapped int
+	// RefundsLands is the N of "untap up to N lands", the free-spell
+	// cycle's clause (#6767): Frantic Search 3, Snap 2, or a permanent's
+	// enters trigger, Peregrine Drake 5. The turn plan counts the lands'
+	// mana back once it resolves; nothing prices it.
+	RefundsLands int
 	// LandsFromHand says those Lands are put from its controller's own
 	// hand ("you may put a land card from your hand onto the
 	// battlefield", #7081): Growth Spiral. It is worth nothing to a hand
@@ -1553,6 +1583,10 @@ type SacrificePayoff struct {
 	// AnthemSubtype is the lowercase creature subtype that anthem
 	// reaches. Set with SubtypeAnthemCounters, and only then.
 	AnthemSubtype string
+	// ReturnsTarget: the row's own target, a permanent card in its
+	// controller's graveyard, returns to the battlefield (Spirit-Sister's
+	// Call, data50).
+	ReturnsTarget bool
 }
 
 // LandfallPayoff is what a landfall row pays its controller for each
@@ -1754,6 +1788,16 @@ type Sweep struct {
 	// Showstopping Surprise's target "deals damage equal to its power to
 	// each other creature" (#6703).
 	SparesTarget bool
+	// DefendingPlayer is set on a self_attacks row's sweep that reaches
+	// only what the defending player of that attack controls (Swathcutter
+	// Giant, #7499). OpponentsOnly is set beside it. With it, the class
+	// and SparesKeyword are the whole printed set, whatever Partial says:
+	// Partial stays for a reader that knows neither.
+	DefendingPlayer bool
+	// SparesKeyword is a keyword whose holders a DefendingPlayer sweep
+	// spares: Scalding Salamander's "each creature without flying"
+	// (#7499). Declared with Partial.
+	SparesKeyword string
 	// OpponentsOnly is set when only permanents its controller's
 	// opponents control are removed: "creatures your opponents
 	// control", "you don't control", and "target player controls",
@@ -1996,12 +2040,14 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		EachPlayerDrawsX:    p.EachPlayerDrawsX || o.EachPlayerDrawsX,
 		ControllerLosesLife: p.ControllerLosesLife + o.ControllerLosesLife,
 		UntapsLands:         p.UntapsLands || o.UntapsLands,
+		RefundsLands:        p.RefundsLands + o.RefundsLands,
 		SelfMills:           p.SelfMills + o.SelfMills,
 		ShieldsController:   p.ShieldsController || o.ShieldsController,
 		// Combat-only when every half that prevents says so.
 		PreventsCombatDamageOnly: (p.PreventsCombatDamageOnly || o.PreventsCombatDamageOnly) &&
 			(p.PreventsCombatDamageOnly || !p.Answers.Has(AnswerPrevent)) &&
 			(o.PreventsCombatDamageOnly || !o.Answers.Has(AnswerPrevent)),
+		ManaOnly:                    p.ManaOnly && o.ManaOnly,
 		StripsProtection:            p.StripsProtection || o.StripsProtection,
 		LosesLifeTargetManaValue:    p.LosesLifeTargetManaValue || o.LosesLifeTargetManaValue,
 		DamagesController:           p.DamagesController + o.DamagesController,
@@ -2082,6 +2128,11 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		out.PickedRemoval = o.PickedRemoval
 	}
 	out.CreatureEntryCounters = p.CreatureEntryCounters + o.CreatureEntryCounters
+	// #7442: with both halves cast, a land either half needs is enough,
+	// and a half that needs none always does something.
+	if p.NeedsLandTypes != "" && o.NeedsLandTypes != "" {
+		out.NeedsLandTypes = p.NeedsLandTypes + " " + o.NeedsLandTypes
+	}
 	// #4978: the riders. A discover's N is one discover's, so a fused
 	// spell keeps the half that declares one rather than adding them.
 	out.Scry, out.Learn, out.Amass, out.RingTempts = p.Scry+o.Scry, p.Learn+o.Learn, p.Amass+o.Amass, p.RingTempts+o.RingTempts

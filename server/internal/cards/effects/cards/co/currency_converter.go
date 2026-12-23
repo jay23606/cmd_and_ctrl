@@ -62,7 +62,7 @@ func init() {
 		Name:         "Currency Converter",
 		Completeness: effects.CompletenessFull,
 		Triggered: []game.TriggeredAbility{
-			effects.Optional(game.TriggeredAbility{
+			effects.OptionalAboutIt(game.TriggeredAbility{
 				Watches: []game.EventKind{game.EventDiscardCard},
 				AppliesTo: func(ev game.Event, source *game.Card, _ game.Characteristic, _ *game.Game) bool {
 					return effects.DiscardedByYou(ev, source)
@@ -84,7 +84,7 @@ func init() {
 			},
 			{
 				Label:   "{T}: Put a card exiled with this artifact into its owner's graveyard. If it's a land card, create a Treasure token. If it's a nonland card, create a 2/2 black Rogue creature token.",
-				Purpose: game.Purpose{Answers: game.AnswerMakesBlocker},
+				Purpose: game.Purpose{Answers: game.AnswerMakesBlocker, NeedsExiledCard: true},
 				Cost:    effects.TapCost(),
 				Effect:  currencyConverterPutAwayAnExiledCard,
 			},

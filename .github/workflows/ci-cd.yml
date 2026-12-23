@@ -381,11 +381,13 @@ jobs:
   # Sharded (#2766). One `go test ./...` lasted as long as its slowest
   # package (internal/game, ~8.5 min under -race on a 4-core runner),
   # ~14 min in all. Each shard is now its own job on its own runner,
-  # with the same flags. scripts/ci-test-shard.sh decides what a shard
+  # with the same flags, except that the card tests run without -race
+  # here and with it in e2e-nightly.yml's `card-race` (#7508).
+  # scripts/ci-test-shard.sh decides what a shard
   # runs: the heavy packages are pinned to shards of their own by
   # measured time, internal/game is split by test name across game-1
   # (`-skip=RE`) and game-2 (`-run=RE`, the same RE, so the halves are
-  # complements), and every other package -- including any added later
+  # complements), internal/lobby likewise, and every other package -- including any added later
   # -- falls into `rest` from `go list ./...` at run time. The matrix
   # below must list the script's shards (`--names`) in its order;
   # TestCITestShardsCoverEveryPackageOnce (internal/docsguard) fails if
@@ -404,7 +406,7 @@ jobs:
       # Every shard reports, so one failure does not hide another.
       fail-fast: false
       matrix:
-        shard: [game-1, game-2, effects, lobby, suite, rest]
+        shard: [game-1, game-2, lobby-1, lobby-2, effects, bots, suite, rest]
     # Explicit rather than relying on the workflow-level default above,
     # so it stays true if that default ever changes. Discussion #1231
     # review point 2 (Luke, 2026-09-23): the `contents: write` this job
@@ -424,7 +426,8 @@ jobs:
       - *go-mod-download
       - *free-disk
 
-      # This shard's `go test` arguments: a -run or -skip filter for a
+      # This shard's `go test` arguments: -race (every shard but the card
+      # tests'), a -run or -skip filter for a
       # split package, then the packages, from go list ./... (see the
       # job's comment). Printed so a run says what it tested.
       - name: Server — pick this shard's packages
@@ -521,7 +524,7 @@ jobs:
           SHARD_ARGS: ${{ steps.shard.outputs.args }}
         run: |
           set -f
-          go test -race -cover -timeout 30m $SHARD_ARGS
+          go test -cover -timeout 30m $SHARD_ARGS
 
       # The commit-and-push half of this used to live here (Discussion
       # #1231 P1a / #1247: "Census -- commit refresh"). Luke's review
@@ -1973,6 +1976,31 @@ jobs:
           if [ "${sched_events}" = "1" ]; then events=on; else events=off; fi
           if [ "${discord_presence}" = "1" ]; then dstatus=on; else dstatus=off; fi
           echo "set the community variables (sign-up gate ${gate}, invite ${shown}, voice category ${rooms}, lfg channel ${board}, lfg role ${ping}, results channel ${feed}, bug forum ${mirror}, mod log ${modlog}, scheduled events ${events}, discord status ${dstatus}, ${#exempt_ids[@]} exempt id(s))"
+
+      # ADR 0205 delivery step 2 (#7512): WebSocket compression, measured
+      # on the preview before production has it. On for the preview and off
+      # for production unless CMDCTRL_WS_DEFLATE is set as an Actions
+      # variable, 1 or 0; a GitHub environment's value overrides the
+      # repo's. Always written, so a cleared variable brings the default
+      # back.
+      - name: Sync server env (WebSocket compression)
+        env:
+          CMDCTRL_WS_DEFLATE: ${{ vars.CMDCTRL_WS_DEFLATE }}
+        run: |
+          value="${CMDCTRL_WS_DEFLATE//[[:space:]]/}"
+          if [ -z "${value}" ]; then
+            if [ "${IS_DEV}" = "true" ]; then value=1; else value=0; fi
+          fi
+          case "${value}" in
+            0 | 1) ;;
+            *)
+              echo "::error::CMDCTRL_WS_DEFLATE must be 1 (on), 0 (off) or empty (the default). Fix the variable in the '${APP_ENV}' environment (or the repo) and rerun."
+              exit 1
+              ;;
+          esac
+          printf '%s' "${value}" | ssh ${SSH_OPTS} krkn@${CMDCTRL_HOST} \
+            "sudo ${DEPLOY_ROOT}/scripts/set-server-env.sh CMDCTRL_WS_DEFLATE ${ENV_FILE}"
+          echo "set CMDCTRL_WS_DEFLATE=${value}"
 
       # ADR 0211 §7: the idle cleanup's thresholds. An unstarted table with
       # no activity for CMDCTRL_IDLE_LOBBY_TABLE_AFTER (default 24h), a

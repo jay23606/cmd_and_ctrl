@@ -51,6 +51,9 @@ type PurposeView struct {
 	// onto the battlefield, N (#7224). FetchLife is the life that costs.
 	FetchesLands int `json:"fetches_lands,omitempty"`
 	FetchLife    int `json:"fetch_life,omitempty"`
+	// NeedsExiledCard: the row only moves cards exiled with its source,
+	// and does nothing while none is (#7459).
+	NeedsExiledCard bool `json:"needs_exiled_card,omitempty"`
 	// CreatureAtDevotion: a God's "isn't a creature" below this devotion
 	// (#6659), its colour letters and threshold.
 	CreatureAtDevotion *DevotionGateView `json:"creature_at_devotion,omitempty"`
@@ -122,6 +125,10 @@ type PurposeView struct {
 	// controls (#6699: Lumra, Master of Etherium). Off the battlefield its
 	// `power` and `toughness` are absent.
 	SizeCounts string `json:"size_counts,omitempty"`
+	// NeedsLandTypes: the spell does nothing unless its controller controls
+	// a land with one of these land types, space separated (#7442, March
+	// from Velis Vel's nonbasic types, Corrupt "Swamp").
+	NeedsLandTypes string `json:"needs_land_types,omitempty"`
 	// TargetsSpell: every target clause of the spell picks from the stack
 	// (#6699), a counterspell or a redirect.
 	TargetsSpell bool `json:"targets_spell,omitempty"`
@@ -164,6 +171,8 @@ type PurposeView struct {
 	// mana is there the turn it resolves (ADR 0136 §2). Never more than
 	// Lands.
 	LandsUntapped int `json:"lands_untapped,omitempty"`
+	// RefundsLands is the N of its "untap up to N lands" (#6767).
+	RefundsLands int `json:"refunds_lands,omitempty"`
 	// TutorsOntoBattlefield is how many of Tutors it puts onto the
 	// battlefield rather than into the hand (#6665): Kuldotha
 	// Forgemaster 1.
@@ -598,6 +607,9 @@ func (p *PurposeView) Priced() bool {
 	// A row's untap and a spell's life loss are read by their own price
 	// (#6713, life_buys.go).
 	q.UntapsLands, q.LosesLifeTargetManaValue = false, false
+	// Lands a spell untaps are mana for the turn plan alone (#6767,
+	// plan_land_refunds.go).
+	q.RefundsLands = 0
 	// A row's self-mill is cards the library loses, not a payoff (#7175).
 	q.SelfMills = 0
 	// A strip of the opponents' protection only opens the way (#7112).
@@ -614,6 +626,8 @@ func (p *PurposeView) Priced() bool {
 	q.PowerCountsCreatures = false
 	// Nor does what a size counts, or that a spell targets a spell (#6699).
 	q.SizeCounts, q.TargetsSpell = "", false
+	// Nor does what a spell needs to do anything (#7442).
+	q.NeedsLandTypes = ""
 	// How a removal removes and when a survive holds qualify Answers
 	// (#6789).
 	q.RemovesByExile, q.SurviveNeedsGift, q.RemovesByBounce = false, false, false
@@ -864,6 +878,9 @@ type SacrificePayoffView struct {
 	// giving creatures of AnthemSubtype +1/+1.
 	SubtypeAnthemCounters int    `json:"subtype_anthem_counters,omitempty"`
 	AnthemSubtype         string `json:"anthem_subtype,omitempty"`
+	// ReturnsTarget: the row's own target, a permanent card in its
+	// controller's graveyard, returns to the battlefield.
+	ReturnsTarget bool `json:"returns_target,omitempty"`
 }
 
 // LandfallPayoffView is game.LandfallPayoff on the wire: what a landfall
@@ -986,6 +1003,12 @@ type SweepView struct {
 	SparesSubtype string `json:"spares_subtype,omitempty"`
 	// SparesTarget: the creature it targets is spared.
 	SparesTarget bool `json:"spares_target,omitempty"`
+	// DefendingPlayer: on a self_attacks row, only what that attack's
+	// defending player controls is removed, and SparesKeyword is all of
+	// the class it spares (#7499).
+	DefendingPlayer bool `json:"defending_player,omitempty"`
+	// SparesKeyword: a defending_player sweep spares creatures with it.
+	SparesKeyword string `json:"spares_keyword,omitempty"`
 	// OpponentsOnly: only permanents its controller's opponents
 	// control are removed.
 	OpponentsOnly bool `json:"opponents_only,omitempty"`
@@ -1018,6 +1041,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		LandEntryBasicsAtLeast:      p.LandEntryBasicsAtLeast,
 		FetchesLands:                p.FetchesLands,
 		FetchLife:                   p.FetchLife,
+		NeedsExiledCard:             p.NeedsExiledCard,
 		ReturnsLandOnEntry:          p.ReturnsLandOnEntry,
 		Kicked:                      viewOfPurpose(derefPurpose(p.Kicked)),
 		TurnedFaceUp:                viewOfPurpose(derefPurpose(p.FaceUp)),
@@ -1037,6 +1061,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		UpkeepDamageEachPlayerGrows: p.UpkeepDamageEachPlayerGrows,
 		PowerCountsCreatures:        p.PowerCountsCreatures,
 		SizeCounts:                  p.SizeCounts,
+		NeedsLandTypes:              p.NeedsLandTypes,
 		TargetsSpell:                p.TargetsSpell,
 		RemovesByExile:              p.RemovesByExile,
 		DestroysTarget:              p.DestroysTarget,
@@ -1052,6 +1077,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		Discards:                    p.Discards,
 		Lands:                       p.Lands,
 		LandsUntapped:               p.LandsUntapped,
+		RefundsLands:                p.RefundsLands,
 		TutorsOntoBattlefield:       p.TutorsOntoBattlefield,
 		Tutors:                      p.Tutors,
 		SelfMillTutor:               p.SelfMillTutor,
@@ -1244,6 +1270,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 			Draws:                          sp.Draws,
 			SubtypeAnthemCounters:          sp.SubtypeAnthemCounters,
 			AnthemSubtype:                  sp.AnthemSubtype,
+			ReturnsTarget:                  sp.ReturnsTarget,
 		}
 	}
 	if w := p.Answers.Wire(); len(w) > 0 {
@@ -1257,16 +1284,18 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 	}
 	if s := p.Sweep; !s.IsZero() {
 		v.Sweep = &SweepView{
-			Matches:       string(s.Matches),
-			How:           string(s.How),
-			Amount:        s.Amount,
-			AmountIsX:     s.AmountIsX,
-			AmountCounted: string(s.AmountCounted),
-			CountSubtype:  s.CountSubtype,
-			SparesSubtype: s.SparesSubtype,
-			SparesTarget:  s.SparesTarget,
-			OpponentsOnly: s.OpponentsOnly,
-			Partial:       s.Partial,
+			Matches:         string(s.Matches),
+			How:             string(s.How),
+			Amount:          s.Amount,
+			AmountIsX:       s.AmountIsX,
+			AmountCounted:   string(s.AmountCounted),
+			CountSubtype:    s.CountSubtype,
+			SparesSubtype:   s.SparesSubtype,
+			SparesTarget:    s.SparesTarget,
+			DefendingPlayer: s.DefendingPlayer,
+			SparesKeyword:   s.SparesKeyword,
+			OpponentsOnly:   s.OpponentsOnly,
+			Partial:         s.Partial,
 
 			KeepsOneOfEachType: s.KeepsOneOfEachType,
 		}

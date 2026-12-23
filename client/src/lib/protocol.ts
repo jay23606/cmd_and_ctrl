@@ -93,6 +93,7 @@ export const ErrorCode = {
   // ADR 0122 §6.1: answers to a legal_moves_request, which the browser
   // never sends — a seat that owes no decision, and a connection past
   // four requests a second. Listed so this table stays the server's.
+  // rate_limited also answers a chat line or an action sent too fast.
   NoDecision: "no_decision",
   RateLimited: "rate_limited",
   // ADR 0177 §6: an action from a seat a bot is playing while its
@@ -572,6 +573,12 @@ export interface AttackDirectionView {
   nearest?: Record<string, string>;
 }
 
+/** Whose triggered abilities are being announced, and who waits (#7468). */
+export interface TriggerTurnsView {
+  choosing: string;
+  waiting: string[];
+}
+
 export interface GameView {
   id: string;
   state: "lobby" | "active" | "ended";
@@ -733,6 +740,10 @@ export interface GameView {
   // discarder. Each entry carries its own options[] already filtered
   // per the viewer's visibility.
   pending_choices?: PendingChoiceView[];
+  // #7468: whose triggered abilities are being announced now, and the
+  // seats whose prompts wait for them, in turn order (CR 101.4b). Absent
+  // when nobody waits.
+  trigger_turns?: TriggerTurnsView;
   // ADR 0166 (CR 723): who is making whose decisions right now. A
   // prompt the controlled player owes arrives with `chooser` set to the
   // controller and `on_behalf_of` to the controlled player.
@@ -5270,6 +5281,9 @@ export interface PurposeView {
   // battlefield: N, and the life the row costs (#7224).
   fetches_lands?: number;
   fetch_life?: number;
+  // An activated row that only moves cards exiled with its source, and
+  // does nothing while none is (#7459).
+  needs_exiled_card?: boolean;
   // #6659: a God's "isn't a creature" below this devotion to `colors`.
   creature_at_devotion?: { colors: string; threshold: number };
   returns_land_on_entry?: boolean;
@@ -5295,6 +5309,8 @@ export interface PurposeView {
   // ADR 0136 §2: how many of `lands` enter untapped (Harrow 2, Nature's
   // Lore 1). Never more than `lands`; absent when they enter tapped.
   lands_untapped?: number;
+  // #6767: the N of "untap up to N lands" (Frantic Search 3).
+  refunds_lands?: number;
   tutors?: number;
   self_mill_tutor?: number;
   tokens?: number;
@@ -5330,6 +5346,9 @@ export interface PurposeView {
   // #6699: a creature whose power and toughness each count these
   // permanents its controller controls (Lumra, Master of Etherium).
   size_counts?: "land" | "artifact";
+  // #7442: the spell does nothing unless its controller controls a land
+  // with one of these land types, space separated (Corrupt "Swamp").
+  needs_land_types?: string;
   // #6699: every target of the spell is on the stack (a counterspell).
   targets_spell?: boolean;
   // #6610: the life each opponent loses on one firing of a triggered
@@ -5555,6 +5574,8 @@ export interface SweepView {
   count_subtype?: string;
   spares_subtype?: string;
   spares_target?: boolean;
+  defending_player?: boolean;
+  spares_keyword?: string;
   opponents_only?: boolean;
   partial?: boolean;
 }

@@ -780,6 +780,47 @@ Both comparators rank lower `Keep` first. In the coloured pass the key sits belo
 
 **Back-outs** are in `autotap_tapaudit19_twins_test.go`. Dropping the try fails `TestAutoTapPaysExactlyBesideABigManaCreatureWithTwinLands`. `TestAutoTapStillTapsTwoForestsBesideABigManaCreatureForNine` is the guard: {6}{R}{R}{G} still taps both Forests.
 
+### Amendment 2026-12-23: a costed source's coloured cost is funded only by a source of its colour ([#7473](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7473))
+
+**Why.** tap21's colour-fixing audit found Sarkhan the Mad {3}{B}{R} (seed 7520705 r6) paid with both Islands, the Mountain, Graven Cairns and Dimir Signet beside Apprentice Wizard ({U}, {T}: add {C}{C}{C}), leaving the Swamp. The Wizard then has no {U}, so one mana is left and the Arcane Signet in hand can't be cast. With the Swamp tapped in an Island's place, the Island funds the Wizard and three mana are left. `manaLeftAfter` and `strandsCosted` compared the amount a costed source owes with the amount left, never its colour, so the two plans tied.
+
+**What changes.** `colourFundable` (`autotap_stranded_colour.go`) matches each coloured pip of a costed source's cost to a different permanent the plan leaves untapped that can make it: an ordinary source, or a costed source whose own cost prints no colour. A costed source that fails the match adds no mana left, and the plan strands it. In `unstrandCostedLocked`, the costed plan's one-out alternatives are also tried when that plan itself strands a costed source this way. Phyrexian, snow, legendary and numeric-alternative pips are read by count alone, as before.
+
+**Never weaker or stronger.** Ordering only: it changes how two plans of the same cost from the same candidates are ranked, and the alternatives still pass `consider` (as many held cards payable, no more Keep sources, nothing dearer by `heldThrift`). A caller's locks and exclusions are kept, and the plan is carried out on a clone first. Manual tapping is unchanged.
+
+**Back-out** is in `autotap_tap21_colour_test.go`. Dropping the colour match fails `TestAutoTapLeavesAnIslandForApprenticeWizardsBluePip`; `TestAutoTapPaysSarkhanWithNoWizardAsBefore` is the guard.
+
+### Amendment 2026-12-23: the costed plan is also tried with its filter left out ([#7247](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7247))
+
+**Why.** tap21's colour-fixing audit found Bishop of Rebirth {3}{W}{W} (seed 7520200 r17) paid with a Plains, Temple Garden, Plaza of Harmony, a Mountain and a Forest, leaving Fellwar Stone, Sunscorched Divide ({1}: {R}{W}) and Mossfire Valley ({1}: {R}{G}). Only one {W} could be made from those, so the held Dauntless Veteran {1}{W}{W} couldn't be cast. The costed plan `unstrandCostedLocked` weighs funded the Divide from the Mountain, and its one-out alternatives leave out only plain entries, so the planner's first choice of filter was never questioned. With the Divide left out, the Forest funds Mossfire Valley. The Mountain, the Divide and Fellwar Stone are left, and they pay the Veteran.
+
+**What changes.** While the costed plan leaves a held card unpayable and another costed source is left untapped, `otherCostedPlansLocked` asks the costed planner again with each costed source the plan books left out, once per permanent and never one a caller named. `consider` weighs each of those plans as it weighs the one-out plans.
+
+**Never weaker or stronger.** Ordering only, under `consider`'s bounds: the same cost from a subset of the same candidates, as many held cards payable, no more Keep sources and nothing dearer. A caller's locks and exclusions are kept, and the plan is carried out on a clone first. Manual tapping is unchanged.
+
+**Back-out** is in `autotap_tap21_filters_test.go`. Dropping the call fails `TestAutoTapLeavesTheMountainForSunscorchedDivideBesideMossfire`; `TestAutoTapPaysBishopWithNothingHeldAsBefore` is the guard.
+
+### Amendment 2026-12-23: the lands a spell untaps are mana back ([#6767](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6767))
+
+**Why.** §2's members add mana as rocks, hasty dorks and untapped ramp lands. Frantic Search untaps up to three lands, which nothing on the wire said, so the plan paid its three mana and never found the four-drop its lands pay for (`judged-baaf2a72-962-s3`).
+
+**What changes.** `Config.PlanLandRefunds` (on by default, off in `BaselineConfig`), `plan_land_refunds.go`:
+
+1. **The purpose names the N.** `refunds_lands` is additive on the wire and declared for a spell's resolution or a permanent's enters trigger, as `lands_untapped` is. Nothing prices it.
+2. **Only tapped lands count, at a floor.** The lands are the bot's own that are tapped now, or that the plan taps up to that member, and each gives at most one mana. N or fewer come back as themselves. Of more than N, a colour counts only as often as the worst choice of N leaves it, because the untap pick does not weigh colours.
+3. **Lands pay for it.** A rock that paid would stay tapped. `ManaKeep` prices every nonland source above any reserve for such a cast, as one group, so the enumerator locks them out where the lands and the pool can pay. The walk pays the same way. Where they cannot, it assumes the rocks paid first.
+4. **Order.** Free is not urgent. A set payable without the untap keeps its §4 order and its §5 holds, so the switch only adds sets. In a set only the untap pays for, the member goes as late as the set is still payable: before the four-drop that needs its lands, but after a Lightning Bolt and a Primal Amulet the mana already pays for (`judged-f5ae1ab5-1982-s2`). Where the floor of item 2 cannot show a later place is payable, it still goes first, with one exception: a member that also discards never goes ahead of a sweep the mana pays for without the untap, because the sweep may be what it discards (`judged-2d9fb3ec-1804-s0`).
+
+### Amendment 2026-12-23: the costed retry leaves a land out with its twins ([#7493](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7493))
+
+**Why.** tap21's second audit batch found Star Compass {2} (seed 7523302 r6) paid with two Islands beside Cinder Glade and Ferrous Lake ({1}: {U}{R}), so a held Illusionary Terrain {U}{U} couldn't be cast. The costed plan funded the Lake from an Island. Its one-out retry left that Island out, and the planner booked the other Island in its place, so the plan where the Glade funds the Lake was never weighed.
+
+**What changes.** While the costed plan leaves a held card unpayable, `twinsOutCostedPlansLocked` (`autotap_stranded_colour.go`) also asks the costed planner with a plain entry left out together with every untapped twin of it (`sameTwin`, the costed search's own twin test), once per twin class. A caller's named source is never left out. `consider` weighs each plan. This is tapaudit19's twin fix in `fullerPlanLocked` (#7441), applied to `unstrandCostedLocked`'s retries.
+
+**Never weaker or stronger.** Ordering only, under `consider`'s bounds: the same cost from a subset of the same candidates, as many held cards payable, no more Keep sources and nothing dearer. A caller's locks and exclusions are kept, and the plan is carried out on a clone first. Manual tapping is unchanged.
+
+**Back-out** is in `autotap_tap21_twins_test.go`. Dropping the call fails `TestAutoTapFundsFerrousLakeFromCinderGladeBesideTwoIslands`; `TestAutoTapPaysWithTwoIslandsBesideFerrousLakeWithNothingHeld` is the guard.
+
 ## Worked: the evidence windows under the plan
 
 Prices are today's (re-ranked on `a5f7d2639`). Mana counts use the model in §2.
