@@ -569,6 +569,96 @@ type Config struct {
 	// the attacker it kills (block_own_sweep.go, #7140). On in DefaultConfig;
 	// off in BaselineConfig and the arena's `heuristic-blocksweepblind`.
 	BlockBeforeOwnSweep bool
+	// BlockDeadEitherWay lets a creature card chump, not only a token, when
+	// the attacking player's next swing kills the bot whether it chumps now or
+	// not (block_next_attack.go, #6791). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-lostkeepscards`.
+	BlockDeadEitherWay bool
+	// PriceDeclineDraws adds the cards a "no" draws to an offer to put a card
+	// from hand onto the battlefield (PendingChoiceView.DeclineDraws: Kynaios
+	// and Tiro of Meletis, Hakbal of the Surging Soul), charged as any draw is
+	// (puts.go, #6764). On in DefaultConfig; off in BaselineConfig and the
+	// arena's `heuristic-declinedrawsfree`.
+	PriceDeclineDraws bool
+	// PriceLandingAbility adds to a planeswalker's cast the best removal it
+	// can use the turn it lands (landing_ability.go, #6715). On in
+	// DefaultConfig; off in BaselineConfig and the arena's `heuristic-
+	// walkerlandsflat`.
+	PriceLandingAbility bool
+	// ClampDropsTemporary prices the creature a clamp kills without the
+	// keywords an effect gave it until end of turn (clamp_loss.go, #7243). On
+	// in DefaultConfig; off in BaselineConfig and the arena's `heuristic-
+	// clamptempkept`.
+	ClampDropsTemporary bool
+	// ClampReplacementLoss charges the creature a clamp kills at most what it
+	// costs to have the same body again, a card and its mana, plus its ability
+	// rows (clamp_loss.go, #7146). On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-clampwholeloss`.
+	ClampReplacementLoss bool
+	// CreditClampDeaths credits a creature that wears a clamp with the cards
+	// it draws when the bot sacrifices it, and moves the clamp after combat
+	// onto the creature the bot's own sacrifice trigger takes
+	// next (clamp_loss.go, #7146). On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-clampdeathsfree`.
+	CreditClampDeaths bool
+	// ImpulseNeedsMana prices an impulse the bot has no mana to cast as the
+	// chance that it is a land (impulse.go, #7146). On in DefaultConfig; off
+	// in BaselineConfig and the arena's `heuristic-impulsenomana`.
+	ImpulseNeedsMana bool
+	// LibraryPicksByHand prices a card taken from a library look into hand as
+	// a card in hand (library_pick.go, #7147). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-librarypickflat`.
+	LibraryPicksByHand bool
+	// PriceGraveyardSearch prices a search into the graveyard by what the card
+	// does there (library_pick.go, #7147). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-entombbest`.
+	PriceGraveyardSearch bool
+	// SearchBounceLand credits a searched land that returns a land with the
+	// land drop it gives back (library_pick.go, #7147). On in DefaultConfig;
+	// off in BaselineConfig and the arena's `heuristic-bouncelandflat`.
+	SearchBounceLand bool
+	// ManifestKeepsCreature keeps part of a creature card manifested from
+	// hand, which can be turned face up (library_pick.go, #7147). On in
+	// DefaultConfig; off in BaselineConfig and the arena's `heuristic-
+	// manifestdiscards`.
+	ManifestKeepsCreature bool
+	// PriceReturnedCards prices a graveyard card that one of the bot's spells
+	// or abilities returns, or lets it cast, by what the card does when it
+	// comes back: its body, enters effect and engine on the battlefield, its
+	// cast less the turns its mana is short in hand, and the spell's own
+	// effect for a free cast. Off, a return is the body or the mana value
+	// (returned_card.go, #6699). On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-noreturnedcards`.
+	PriceReturnedCards bool
+	// PriceCommanderClock prices an opposing commander's removal, and what
+	// shields it, by the hits it needs to kill the bot by commander damage
+	// (commander_clock.go, #6719). On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-clockflat`.
+	PriceCommanderClock bool
+	// PriceLethalTokenEngine prices an opposing token maker whose next
+	// activation kills the bot through creature-enter damage as what kills it
+	// (token_engine_lethal.go, #6719). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-tokenengineflat`.
+	PriceLethalTokenEngine bool
+	// PriceCopiedLand prices a "enter as a copy of" pick among lands as the
+	// bot's own land: the mana it would make (a Tron piece beside the bot's
+	// own), the colours the hand and commander need, and its useful ability
+	// rows (copy_land.go, #7260). Off, every land is worth the same and the
+	// first offered is copied. On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-copylandflat`.
+	PriceCopiedLand bool
+	// PriceOpponentGifts prices a "target opponent" pick that hands the
+	// opponent something (a card, a token, life) as the gift it is, so it goes
+	// to the seat it helps least, not as harm to the seat the bot fears most
+	// (opponent_gifts.go, #7148). On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-giftatthreat`.
+	PriceOpponentGifts bool
+	// PriceSylvanPick prices Sylvan Library's pick by what each card is
+	// worth to put back or buy at 4 life, a land past this turn's land drops
+	// at half, and declines to pay for such a land (sylvan_pick.go, #7302).
+	// On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-sylvanflat`.
+	PriceSylvanPick bool
 	// CreditAttackerRemoval credits removal at an attacker with
 	// shieldLethalSave when the combat damage coming at the bot kills it
 	// and, without that attacker, no longer does (attacker_save.go,
@@ -1368,6 +1458,12 @@ type Config struct {
 	// (the zero value, and the arena's `heuristic-noanimateattacks`)
 	// keeps ActivateBase.
 	PriceAnimateAttacks bool
+	// DelveSavesMana pays a delve spell the bot has decided to cast with as
+	// many graveyard cards as its cost takes, when nothing the bot can see of
+	// its own uses its graveyard and the mana saved has a use this turn
+	// (delve_saves.go, #7318). Off in BaselineConfig and the arena's
+	// `heuristic-delveflat`.
+	DelveSavesMana bool
 	// PricePlusMinusX prices a row that gives its target "+X/-X until end
 	// of turn" with X announced (Chatterfang, Squirrel General, #6809,
 	// plus_minus_x.go) pick by pick: an opposing creature it kills at its
@@ -2679,8 +2775,8 @@ type Config struct {
 	// RememberEnterPayoffs reads a returning graveyard creature's
 	// declared creature_enters damage (Witty Roastmaster, #6923) from
 	// the rows the policy saw on a card of the same name earlier in the
-	// game, on the battlefield, in a hand or on the stack: a graveyard
-	// card carries no ability rows on the wire. Read only with
+	// game, on the battlefield, in a hand or on the stack. Since
+	// #6699 a face-up graveyard card carries its own rows, read first. Read only with
 	// PriceMassReturns. Off (the zero value) counts only the payoffs
 	// that survive on the battlefield (Purphoros).
 	RememberEnterPayoffs bool
@@ -4305,7 +4401,9 @@ func DefaultConfig() Config {
 		DiscardSeesGraveyard: true,
 		PriceSelfEvasion:     true,
 		PriceAnimateAttacks:  true,
-		PricePlusMinusX:      true,
+		// #7318: Treasure Cruise delves seven when the hand can use the mana.
+		DelveSavesMana:  true,
+		PricePlusMinusX: true,
 		// #6809: a copy of Hakbal's explore is worth its counters.
 		PriceCopiedTeamCounters: true,
 		// #6724: a mana engine is dear fodder for a payoff.
@@ -4875,6 +4973,45 @@ func DefaultConfig() Config {
 		BlockReadsClampDeaths: true,
 		// #7140: bodies my sweeper takes next turn are nearly spent already.
 		BlockBeforeOwnSweep: true,
+		// #6791: a creature card chumps when the next swing kills either way.
+		BlockDeadEitherWay: true,
+		// #6764: a declined put that draws is worth the card.
+		PriceDeclineDraws: true,
+		// #6715: a walker's cast counts the removal it lands with.
+		PriceLandingAbility: true,
+		// #7243: a clamped creature is not charged for keywords that end this
+		// turn.
+		ClampDropsTemporary: true,
+		// #7146: an X/1 costs at most a card and its mana to clamp.
+		ClampReplacementLoss: true,
+		// #7146: a clamped creature given to a sacrifice draws.
+		CreditClampDeaths: true,
+		// #7146: an impulse with no mana left plays only a land.
+		ImpulseNeedsMana: true,
+		// #7147: a pick into hand is priced as a card in hand.
+		LibraryPicksByHand: true,
+		// #7147: a search into the graveyard is priced by what the card does
+		// there.
+		PriceGraveyardSearch: true,
+		// #7147: a searched bounce land gives back a land drop.
+		SearchBounceLand: true,
+		// #7147: a manifested creature card can be turned face up.
+		ManifestKeepsCreature: true,
+		// #6699: a graveyard return is priced by what the card does.
+		PriceReturnedCards: true,
+		// #6719: a commander two or three hits from killing the bot is priced
+		// nearer its full value.
+		PriceCommanderClock: true,
+		// #6719: Krenko beside Purphoros at 6 life is priced at LethalClockFloor
+		// or more.
+		PriceLethalTokenEngine: true,
+		// #7260: Copy Land takes the blue source, not a fifth Forest.
+		PriceCopiedLand: true,
+		// #7148: a gift to a chosen opponent goes where it helps the bot's rivals
+		// least and pays the bot most.
+		PriceOpponentGifts: true,
+		// #7302: Sylvan Library names the spare lands, not the spell.
+		PriceSylvanPick: true,
 		// #7089: removal at an attacker is credited with the kill it stops.
 		CreditAttackerRemoval: true,
 		EvasiveAttackSave:     true,
@@ -5440,6 +5577,7 @@ func BaselineConfig() Config {
 	c.DiscardSeesGraveyard = false
 	c.PriceSelfEvasion = false
 	c.PriceAnimateAttacks = false
+	c.DelveSavesMana = false
 	c.PricePlusMinusX = false
 	c.PriceCopiedTeamCounters = false
 	c.PayoffManaEngines = false
@@ -5741,6 +5879,23 @@ func BaselineConfig() Config {
 	c.BlockPricesDeathTokens = false
 	c.BlockReadsClampDeaths = false
 	c.BlockBeforeOwnSweep = false
+	c.BlockDeadEitherWay = false
+	c.PriceDeclineDraws = false
+	c.PriceLandingAbility = false
+	c.ClampDropsTemporary = false
+	c.ClampReplacementLoss = false
+	c.CreditClampDeaths = false
+	c.ImpulseNeedsMana = false
+	c.LibraryPicksByHand = false
+	c.PriceGraveyardSearch = false
+	c.SearchBounceLand = false
+	c.ManifestKeepsCreature = false
+	c.PriceReturnedCards = false
+	c.PriceCommanderClock = false
+	c.PriceLethalTokenEngine = false
+	c.PriceCopiedLand = false
+	c.PriceOpponentGifts = false
+	c.PriceSylvanPick = false
 	c.CreditAttackerRemoval = false
 	c.FogBeforeRemoval = false
 	c.EvasiveAttackSave = false
@@ -6408,6 +6563,8 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 		// cast, which the next window offers again.
 		d, plan = d2, nil
 	}
+	// #7318 (delve_saves.go): paid with graveyard cards nothing uses.
+	d, plan = p.delveSaves(st, in.Moves, d, plan)
 	p.notePlan(st, in.Moves, plan)
 	p.noteHolds(st, in.Moves, plan)
 	p.noteFreeActivation(st, in.Moves, d)
