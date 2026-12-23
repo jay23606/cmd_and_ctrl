@@ -15965,3 +15965,64 @@ stun (`judged-5a261eed-1970-s1`). With it both windows pass and leave
 on and off; `TestWhisperwoodIsSacrificedOnlyIntoASweep` keeps the
 sacrifice into a Wrath, and `TestATokensOwnSacrificeRowKeepsTheProxy`
 leaves a token at the flat price.
+## Mimic Vat with nothing exiled with it (#7439, S75)
+
+`Config.RefuseEmptyCopyRows` (`empty_copy_rows.go`; off = `heuristic-copyemptyvat`). judged42's `judged-ea036c30-2047-s1` (seed 7481707, lcc-veloci-ramp-tor) paid {3} for Mimic Vat's token with no card exiled with the Vat. A row of the bot's own that copies "a card exiled with this", one exiled with its own name or "the exiled card", and whose cost exiles nothing, is now priced below the pass while no exiled card's `exiled_with` names its source. `TestMimicVatWithNothingExiledIsNotActivated` fails with the switch off. Measured on develop `70ecc233c` (roll-up 47) plus the change, lockstep, rotation, `BlockGrace` off, turn budget 60, decks from the `work/s82-cards` dump with its 35 `reversible_card` printings flattened.
+
+| measurement | seeds | games | result |
+|---|---|---:|---|
+| head to head against `heuristic-copyemptyvat`, the LCC table (lcc-blood-rites, lcc-explorers-of-the-deep, lcc-ahoy-mateys, lcc-veloci-ramp-tor: each runs Mimic Vat) | 743900–743931 | 64 | 33 / 31, 51.6% (39.6–63.4), Elo +11; pairs 1 / 0 / 31 split; 0 stalls |
+| `boteval strength --tables precon --seeds 4` against the pin, develop then the branch | 743000–743003 | 48 | 24 / 24 both, 50.0% (36.4–63.6), Elo +0, pairs 5 / 5 / 14; all 48 games the same winner on the same turn |
+| strength suite | | 2199 positions | 1836 on both, the pin 687, no new miss |
+
+The games cannot tell it from noise. It is kept because it removes a clearly wrong decision with no regression in the suite or the games.
+## A held Fog the table stops casting (#7252, S75)
+
+`Config.HeldFogReadsCantCast` (`block_fog.go`; off = `heuristic-fogignorescantcast`), rebuilt from judged25's RETURNED `feat/bot-r11-judged25-1`. judged25's `judged-06a555c0-1995-s1` (seed 262502, blc-family-matters, round 11) is in the suite: under the attacker's Dragonlord Dromoka the bot counted a Riot Control stamped `cant_cast` as a Fog and blocked nothing at 26 life facing 33. With the switch Zinnia chumps the Ur-Dragon. `TestAFogTheTableStopsCastingIsNoFog` fails with the switch off. Measured on develop `70ecc233c` (roll-up 47) plus the change, lockstep, rotation, `BlockGrace` off, turn budget 60, decks from the `work/s82-cards` dump with its 35 `reversible_card` printings flattened.
+
+| measurement | seeds | games | result |
+|---|---|---:|---|
+| head to head against `heuristic-fogignorescantcast`, wubrg-dragons (Dromoka) with blc-family-matters and blc-peace-offering (Riot Control) at alternate chairs | 725200–725231 | 64 | 32 / 32, 50.0% (38.1–61.9), Elo +0; every pair split; 0 stalls |
+| `boteval strength --tables precon --seeds 4` against the pin, develop then the branch | 743000–743003 | 48 | 24 / 24 both, 50.0% (36.4–63.6), Elo +0, pairs 5 / 5 / 14; all 48 games the same winner on the same turn |
+| strength suite | | 2200 positions | 1837 on the branch against develop's 1836 (the new window), the pin 688, no new miss |
+
+The games cannot tell it from noise: the lock and the held Fog rarely meet. It is kept because it removes a clearly wrong decision with no regression in the suite or the games.
+## No second goad by the bot (#7253, S75)
+
+`Config.GoadSkipsGoaded` (`goad_regoad.go`; off = `heuristic-regoad`), rebuilt from judged25's RETURNED `feat/bot-r11-judged25-2`. judged25's `judged-7dd0826f-3023-s1` (seed 263600, otc-most-wanted, round 16: Laurine sacrifices a Mercenary to goad Nelly Borca again) is in the suite and passes, and judged23's `judged-061a0ad8-2520-s2` (Laurine spends the last Blood on an already goaded Zinnia) passes now, so its known-miss line goes. `TestTheBotDoesNotGoadACreatureItAlreadyGoaded` fails with the switch off. Measured on develop `70ecc233c` (roll-up 47) plus the change, lockstep, rotation, `BlockGrace` off, turn budget 60, decks from the `work/s82-cards` dump with its 35 `reversible_card` printings flattened.
+
+| measurement | seeds | games | result |
+|---|---|---:|---|
+| head to head against `heuristic-regoad`, otc-most-wanted (Laurine) with mkc-blame-game, dimir-ninjas and lcc-ahoy-mateys | 725300–725331 | 64 | 33 / 31, 51.6% (39.6–63.4), Elo +11; pairs 1 / 0 / 31 split; 0 stalls |
+| `boteval strength --tables precon --seeds 4` against the pin, develop then the branch | 743000–743003 | 48 | 24 / 24 → 23 / 25, 47.9% (34.5–61.7), Elo −14; 47 games the same winner on the same turn, 1 flip to the pin (MKC table, 743003) |
+| the MKC table (Nelly Borca, Agitator Ant) against the pin, develop then the branch | 744000–744007 | 16 | 10 / 6 both; all 16 the same winner (15 on the same turn) |
+| strength suite | | 2200 positions | 1838 on the branch against develop's 1836 on 2199 (the new window and the judged23 one), the pin 687, no new miss |
+
+The games cannot tell it from noise: the one flip against is matched by a replay of that lineup alone at 743003, where the branch wins both seatings and develop one. It is kept because it removes a clearly wrong decision with no regression in the suite.
+
+### A modal fight bullet is priced by who survives (#7456)
+
+`Config.PriceFightBullets` (`fight_bullets.go`) prices a chosen mode's
+"Target creature you control fights target creature you don't control"
+bullet as the fight (see [bot.md](bot.md)). Off, as the arena's
+`heuristic-fightbulletflat`, data48's 7481302 B (table 13, turn 6) priced
+Dromoka's Command's sacrifice plus a fight at +8.07 whether Wingmate Roc
+3/4, Tireless Provisioner 3/2 or Prosperous Innkeeper 1/1 fought the 5/5
+Steelbane Hydra. The bot sent the Roc, which died. With it, the three
+fights are priced below the sacrifice plus a counter on the Roc (+3.10),
+which the bot casts. `TestALosingFightBulletIsNotRemoval` pins that board
+with the switch on and off, and `TestAWinningFightBulletKeepsItsPrice` pins
+a fight the bot wins and a counter bullet that grows its fighter first.
+
+| measurement | seeds | games | result |
+|---|---|---:|---|
+| head to head against `heuristic-fightbulletflat`: `ta11c-14-wug` (Dromoka's Command) at three tables, `dsc-jump-scare` (Inscription of Abundance) at two | 7485000 + 100·table, 16 deals | 128 | 65 / 63, 50.8% (42.2–59.3), Elo +5, pairs 1 / 0 / 63 |
+| data48's four tables that hold those decks, against the pin, switch on and off | 7480000, 7480800, 7481200, 7481300 (12 deals each) | 96 | 58 / 38 both, 60.4% (50.4–69.6); 90 games the same winner, 3 flips each way, all six at Dromoka's Command and each pick sound |
+| `boteval strength --seeds 8` against the pin, switch on and off | 1000–1007 | 48 | 25 / 23 both; all 48 games the same winner on the same turn |
+| strength suite, switch on and off | | 2305 | 1910 both (pin 708), no new miss |
+
+The cards are rare, so the games cannot tell the fix from noise. It is kept
+because it removes a clearly wrong pick, a fight that loses the bot's
+creature and kills nothing priced as removal, with no regression in games
+or the suite. A whole-spell fight (Prey Upon) is not read: its two clauses
+look like those of a bite that does not declare `bites`.

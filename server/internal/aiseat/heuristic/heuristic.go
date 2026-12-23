@@ -2848,6 +2848,12 @@ type Config struct {
 	// nothing. Off (the baseline and the arena's
 	// `heuristic-emptyactivations`) both keep their old prices.
 	RefuseEmptyActivations bool
+	// RefuseEmptyCopyRows prices below the pass a row that copies a card
+	// exiled with its source while none is (empty_copy_rows.go, #7439):
+	// Mimic Vat with nothing imprinted makes no token. Off (the baseline
+	// and the arena's `heuristic-copyemptyvat`) it keeps the price of
+	// what it declares.
+	RefuseEmptyCopyRows bool
 	// PriceExilePuts prices a pick that puts one of the bot's own exiled
 	// cards onto the battlefield (Winter, Cynical Opportunist) by the
 	// card's cardValue, and a 0/0 with an {X} cost, which enters dead, at
@@ -4247,6 +4253,13 @@ type Config struct {
 	// not attack the bot. On in DefaultConfig; off in BaselineConfig and
 	// the arena's `heuristic-blindgoad`.
 	CrackBackReadsGoad bool
+	// GoadSkipsGoaded prices a goad at a creature the bot has already
+	// goaded at nothing: the second goad ends when the first does and
+	// adds no attack (goad_regoad.go, #7253, #3615 judged25). Laurine
+	// paid {2} and a sacrifice to goad Nelly Borca again. Off (the
+	// baseline and the arena's `heuristic-regoad`) the pick keeps its
+	// body price.
+	GoadSkipsGoaded bool
 	// BlockTradesByCard prices a block by what its cards are worth
 	// (block_value.go, #6611): the attacker it kills at the larger of
 	// its body and its board value, a nontoken blocker lost the same
@@ -4423,6 +4436,13 @@ type Config struct {
 	// taken (block_fog.go, #3615 blocks1). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-chumpunderfog`.
 	BlockHeldFog bool
+	// HeldFogReadsCantCast leaves a held Fog stamped `cant_cast` out of
+	// BlockHeldFog's test (block_fog.go, #3615 judged25): under an
+	// opponent's "your opponents can't cast spells during your turn"
+	// (Dragonlord Dromoka, Grand Abolisher) the Fog never comes, so the
+	// bot blocked nothing and took 33 at 26 life. Off (the baseline and
+	// the arena's `heuristic-fogignorescantcast`) the stamp is not read.
+	HeldFogReadsCantCast bool
 	// BlockDoubleStrike counts a double striker's two hits in the damage
 	// a block reads as coming at the bot and as saved (block_double_strike.go,
 	// #3615 blocks1). On in DefaultConfig; off in BaselineConfig and the
@@ -4812,6 +4832,16 @@ type Config struct {
 	// `heuristic-payuntapped`) the bot paid Mana Vault's upkeep {4} with the
 	// Vault untapped, tapping four lands for nothing.
 	IdleUntapPayments bool
+	// PriceFightBullets prices a chosen mode's "Target creature you
+	// control fights target creature you don't control" bullet as the
+	// fight it is (fight_bullets.go, #7456, CR 701.14a): the kill when
+	// the bot's fighter's power kills the other creature, less the
+	// fighter when the other's power kills it back, after any +1/+1
+	// counter bullet the cast puts on either first. Off (the baseline
+	// and the arena's `heuristic-fightbulletflat`) the fighter keeps the
+	// flat own-permanent price and the other pick is priced as removed,
+	// whatever the powers.
+	PriceFightBullets bool
 }
 
 // DefaultConfig is the shipped tuning.
@@ -5304,7 +5334,9 @@ func DefaultConfig() Config {
 		SearchLandFit: true,
 		// #7183: an activation that only costs the bot is not made.
 		RefuseEmptyActivations: true,
-		PriceExilePuts:         true,
+		// #7439: no copy of a card exiled with nothing.
+		RefuseEmptyCopyRows: true,
+		PriceExilePuts:      true,
 		// #7256: a token copy of another player's permanent.
 		PriceOpposingCopyPicks: true,
 		// #7217: free activations wait for a later window.
@@ -5857,6 +5889,8 @@ func DefaultConfig() Config {
 		CrackBackTrample:     true,
 		// #7170 (goad_crack.go).
 		CrackBackReadsGoad: true,
+		// #7253: no second goad by the bot on one creature.
+		GoadSkipsGoaded: true,
 		// #6609: damage that sets up next turn's kill.
 		AttackTowardKill: true,
 		NextKillBonus:    3.0,
@@ -5912,6 +5946,8 @@ func DefaultConfig() Config {
 		BlockKillSaves: true,
 		// blocks1: no chump under a held Fog.
 		BlockHeldFog: true,
+		// judged25: a Fog the table stops casting is no Fog.
+		HeldFogReadsCantCast: true,
 		// blocks1: a double striker's second hit in a block.
 		BlockDoubleStrike: true,
 		// #7142: toxic poison, and a kill with damage to spare.
@@ -6020,6 +6056,8 @@ func DefaultConfig() Config {
 		UndeclaredModePicks: true,
 		// #7425: no untap paid for a permanent already untapped.
 		IdleUntapPayments: true,
+		// #7456: a modal fight bullet is priced by who survives.
+		PriceFightBullets: true,
 	}
 }
 
@@ -6187,6 +6225,7 @@ func BaselineConfig() Config {
 	c.CrackBackAttackPumps = false
 	c.CrackBackTrample = false
 	c.CrackBackReadsGoad = false
+	c.GoadSkipsGoaded = false
 	c.AttackTowardKill = false
 	c.RaceBestSeat = false
 	c.BlockTradesByCard = false
@@ -6217,6 +6256,7 @@ func BaselineConfig() Config {
 	c.BlockPairLeadsBest = false
 	c.BlockKillSaves = false
 	c.BlockHeldFog = false
+	c.HeldFogReadsCantCast = false
 	c.BlockDoubleStrike = false
 	c.BlockToxicPoison = false
 	c.BlockForCrown = false
@@ -6465,6 +6505,7 @@ func BaselineConfig() Config {
 	c.PriceHideawayPicks = false
 	c.SearchLandFit = false
 	c.RefuseEmptyActivations = false
+	c.RefuseEmptyCopyRows = false
 	c.PriceExilePuts = false
 	c.PriceForeignExilePuts = false
 	c.PriceConvertPicks = false
@@ -6727,6 +6768,7 @@ func BaselineConfig() Config {
 	c.PickCountsTargetsPermanents = false
 	c.UndeclaredModePicks = false
 	c.IdleUntapPayments = false
+	c.PriceFightBullets = false
 	return c
 }
 

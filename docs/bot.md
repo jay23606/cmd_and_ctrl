@@ -2513,7 +2513,13 @@ board as it resolves, so a token maker of that kind goes before it under
 "Then if it has three or more +1/+1 counters on it" (the Ordeals,
 Hadana's Climb) reads the counters as it resolves, so another counter
 maker goes before it; other kinds of counter keep their place, since
-Cursed Recording's seventh time counter hurts its controller (#7429). A +1/+1 counter put on
+Cursed Recording's seventh time counter hurts its controller (#7429). A
+maker of a creature token with at least such a floor's power goes before
+it ("a token big enough for a power check before it"): Gut, True-Soul
+Zealot's 4/1 Skeleton before the Summoner's power 4, and any creature token
+before a total power. It is weighed above "tokens before a sacrifice of
+your choice", since the wrong order there loses the whole token; a floor
+on one creature ("if Cloud has power 7") keeps its place (#7433). A +1/+1 counter put on
 the creature that entered (Llanowar Reborn's graft, The Great Henge)
 resolves before what reads that creature's toughness or power (Pantlaza,
 Sun-Favored's discover X, Trostani), #7101. "You draw a card and lose 1
@@ -2604,7 +2610,11 @@ pump goes first (#7336). A token maker goes before its controller's
 sacrifice of a permanent of their choice (Mycoloth's Saprolings before
 Chitterspitter's "you may sacrifice a token"), unless the maker counts
 deaths or its controller's graveyard, which the sacrifice can raise
-(#7337). A token named by its creature type alone ("create a Citizen",
+(#7337). Exploit is such a sacrifice, read from its label since its only
+text is reminder text, and Genesis Chamber's "that creature's controller
+creates a Myr" is its controller's own token when the batch holds an
+enter trigger of a nontoken creature they control (Silumgar Scavenger's
+exploit), so the Myr goes first and the exploit can take it (#7394). A token named by its creature type alone ("create a Citizen",
 "create an Eldrazi Spawn") is a creature, so it comes before a count of
 creatures; Sanctuary Warden's "remove a counter from a creature" needs a
 counter there, so it keeps its place against a counter maker (#7338).
@@ -3621,6 +3631,19 @@ damage reaches (summed over its permanents) is worth nothing in
 `tokensValue`; its creature-enter payoffs keep their price.
 `BaselineConfig()` turns it off; `heuristic-emptyactivations` seats
 today's heuristic without it.
+
+judged42 (#7439) found a third: Mimic Vat paid {3} and tapped with no
+card exiled with it, over a castable Arcane Signet
+(`judged-ea036c30-2047-s1`). The row declares its token, so it was priced
+as one, and with nothing linked to the Vat (CR 607.2a) it made nothing.
+With `Config.RefuseEmptyCopyRows` (on, `empty_copy_rows.go`) a row of the
+bot's own whose effect, the text after its cost, makes a copy of "a card
+exiled with this", "a card exiled with" its own name or "the exiled card",
+and whose cost exiles nothing, is priced below the pass while no card in
+exile has `exiled_with` naming its source. A cost that exiles a card
+(Dollhouse of Horrors) brings its own card and keeps its price.
+`BaselineConfig()` turns it off; `heuristic-copyemptyvat` seats today's
+heuristic without it.
 
 ### One more loyalty activation (#4191)
 
@@ -9550,6 +9573,15 @@ loyalty is unchanged: the Fog prevents damage to the bot, not to its
 walker. `BaselineConfig()` turns it off; `heuristic-chumpunderfog` seats
 today's heuristic without it.
 
+`Config.HeldFogReadsCantCast` (on, `block_fog.go`, #7252, #3615 judged25):
+a Fog in hand that carries a `cant_cast` stamp is not counted. The stamp
+is the cast gate's own refusal, so under the attacker's Dragonlord
+Dromoka ("your opponents can't cast spells during your turn") Riot
+Control never comes. Without it the bot declared no block at 26 life
+facing 33 in the air and died, where Zinnia on the Ur-Dragon left it on
+3. `heuristic-fogignorescantcast` turns it off; `BaselineConfig()` leaves
+it off.
+
 ### A double striker's two hits in a block (#3615 blocks1, S75)
 
 `decideBlock` read the damage coming at the bot as each attacker's
@@ -10946,6 +10978,17 @@ the wide swing, the dead-anyway swing, the lookahead and the race's
 `raceAfter`. `heuristic-blindgoad` turns it off; `BaselineConfig()`
 turns it off.
 
+**No second goad by the bot (#7253).** With `Config.GoadSkipsGoaded`
+(on, `goad_regoad.go`, #3615 judged25) a goad at a creature the bot has
+already goaded is worth nothing. Goad lasts until the goading player's
+next turn, so the second goad ends with the first and adds
+no attack. A goad-only row ("Goad target creature.", Laurine, the
+Diversion) drops such a pick, and a goad trigger prices it at nothing. A
+creature goaded only by another seat keeps its price: the bot's goad adds
+the bot to the seats it must not attack. Without it Laurine paid {2} and
+a sacrifice to goad Nelly Borca again. `heuristic-regoad` turns it off;
+`BaselineConfig()` leaves it off.
+
 **The focus bonus by the attacker's damage.** `FocusBonus` (1.00) is
 the pressure the rotation puts on one seat. Flat, a 1/1 Goblin's poke at
 the focus seat earned three times its own damage. With
@@ -11289,6 +11332,19 @@ no reconfigure falls off whatever it equips (CR 301.5c, CR 704.5n), so
 with `Config.IdleEquipWhileCreature` (`equip_creature.go`, #7400) its
 equip is priced below passing. `BaselineConfig()` turns it off;
 `heuristic-equipascreature` seats today's heuristic without it.
+
+A modal spell's "Target creature you control fights target creature you
+don't control" bullet declares no purpose. With `Config.PriceFightBullets`
+(`fight_bullets.go`, #7456), its two picks are priced as the fight they
+are (`fightValue`, CR 701.14a): the kill when the bot's fighter's power
+kills the other creature, less the fighter when the other's power kills it
+back, after any +1/+1 counter bullet that comes earlier in the same cast
+(CR 608.2c). Off, the fighter kept the flat own-permanent price and the
+other creature was priced as removed whatever the powers, so Dromoka's
+Command sent a 3/4 Wingmate Roc into a 5/5 Steelbane Hydra at +8.07. A
+whole-spell fight (Prey Upon) is not read: its clauses look like an
+undeclared bite's. `BaselineConfig()` turns it off;
+`heuristic-fightbulletflat` seats today's heuristic without it.
 
 **A haste Equipment follows the creature the planner would send**
 ([#7207](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7207),

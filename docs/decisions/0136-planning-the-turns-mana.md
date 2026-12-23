@@ -750,6 +750,28 @@ Both comparators rank lower `Keep` first. In the coloured pass the key sits belo
 
 **Back-outs** are in `autotap_tapaudit18_test.go`. Dropping the solve fails `TestAutoTapFundsArcumsAstrolabeFromAFrozenManaVaultsSpare`. `TestAutoTapFundsArcumsAstrolabeFromAnUntappingRock` and `TestAutoTapLeavesAFrozenManaVaultWhenTheLandsPay` are the guards.
 
+### Amendment 2026-12-23: #6834's Keep retry weighed for the held cards and the mana left ([#7435](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7435))
+
+**Why.** tapaudit19 found Bladewing the Risen's {B}{R} (seed 111601 r11) paid with Sol Ring funding Rakdos Signet, a {C} floating, beside an untapped Exotic Orchard that funds it and leaves Sol Ring. Galvanic Key's {3} (112602 r12) tapped Island → Overflowing Basin and the Plains, where funding Skycloud Expanse from the Basin leaves the Plains and Horizon of Progress for a held Warping Wail {1}{C}. In both the first plan tapped a Keep source (#6690), and #6834's retry with every Keep and dear candidate left out returned the costed planner's first find. #6779's costed plan just below it gets `betterCostedLocked` ([#7163](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7163)), as do [#7030's](#amendment-2026-12-22-7030s-plan-weighed-for-the-held-cards-and-the-overshoot-7293) and the costed fallback's; this one never did.
+
+**What changes.** When tapaudit10's plain plan does not replace it, the Keep retry's costed plan gets `betterCostedLocked` before it is returned. The judge counts Keep sources tapped (`heldScore.keep`) before mana left, so it does not trade back into the Keep the retry left out.
+
+**Never weaker or stronger.** Ordering only, under `betterCostedLocked`'s bounds: the same cost from the same candidates, nothing dearer by `heldThrift`, a caller's locks and exclusions stay excluded, the affordability probe skips it, and a changed plan is carried out on a clone first (`planFundsLocked`). Manual tapping is untouched.
+
+**Back-outs** are in `autotap_tap20_keep_test.go`. Dropping the check fails `TestAutoTapFundsASignetFromExoticOrchardBesideSolRingAndAManland` and `TestAutoTapLeavesABasicAndAHorizonLandForAHeldColorlessSpell`; `TestAutoTapSolRingAndOrchardBesideASignetNoKeep` (no Keep, so the already weighed fallback pays) and `TestAutoTapKeepRetryStillTakesThePlainLands` (tapaudit10's plain plan still wins) are the guards.
+
+---
+
+### Amendment 2026-12-23: a one-mana land left out with its twins beside a big source ([#7441](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7441))
+
+**Why.** tapaudit19 found Marhault Elsdragon {5}{R}{R}{G} (seed 115702 r9) paid with two Mountains, two Forests and Bighorner Rancher's five {G}, floating one, where the Mountains, one Forest and the Rancher pay exactly. The first plan tapped all six basics and then the Rancher (a mana creature is a Keep, so it comes last), and the held cards' climb trimmed it to two Forests. tap19's `dropCoveredRecruits` ([#7361](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7361), queued in roll-up 47) takes back only the picks #3604's overshoot fit swapped in, and the Forests here were the order's own picks. `fullerPlanLocked`'s overshoot try leaves out the Rancher and finds no plan. With one Forest left out, the recruit took another Forest.
+
+**What changes.** When the plan overshoots beside a source of more than one mana, `fullerPlanLocked` also tries each planned one-mana source left out together with every untapped source of the same name, once per name. As with the other tries, the plan it finds is kept only when the held cards' judge scores it better and it spends nothing dearer.
+
+**Never weaker or stronger.** Ordering only: the same cost from the same candidates, a caller's locks and exclusions stay excluded, the affordability probe skips it, and a changed plan is carried out on a clone first (`planFundsLocked`). Manual tapping is untouched.
+
+**Back-outs** are in `autotap_tapaudit19_twins_test.go`. Dropping the try fails `TestAutoTapPaysExactlyBesideABigManaCreatureWithTwinLands`. `TestAutoTapStillTapsTwoForestsBesideABigManaCreatureForNine` is the guard: {6}{R}{R}{G} still taps both Forests.
+
 ## Worked: the evidence windows under the plan
 
 Prices are today's (re-ranked on `a5f7d2639`). Mana counts use the model in §2.

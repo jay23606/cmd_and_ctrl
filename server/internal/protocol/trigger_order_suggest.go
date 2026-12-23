@@ -383,6 +383,12 @@ type TriggerTraits struct {
 	// the sacrifice can choose (#7337).
 	SacrificesChosen bool
 	TokensForOthers  bool
+	// TokensForEnterer narrows TokensForOthers to a maker whose tokens
+	// the entering creature's controller creates (Genesis Chamber's
+	// "that creature's controller creates a Myr"). When the batch shows
+	// that creature is its controller's own (ownEntererInBatch), the
+	// tokens are theirs (#7394).
+	TokensForEnterer bool
 	// ReturnsExiled is a return of exiled cards to the battlefield that
 	// its controller makes: Ghostway's delayed "return the exiled
 	// creatures", Gisa, Glorious Resurrector's "put all creature cards
@@ -405,6 +411,21 @@ type TriggerTraits struct {
 	MakesTapped        bool
 	CountsOwnCreatures bool
 	SacrificesOwn      bool
+	// PowerAtLeast is the N of an effect-side power floor read as
+	// ReadsPowerAtLeast (#7433): Scalestorm Summoner's "if you control
+	// a creature with power 4 or greater", Finneas, Ace Archer's "then
+	// if creatures you control have total power 10 or greater".
+	// PowerFloorAny is a floor any creature its controller controls can
+	// meet ("a creature with power N or greater"), and PowerFloorTotal
+	// one every creature they control adds to ("creatures you control
+	// have total power N or greater"). A floor on one creature ("if Cloud
+	// has power 7 or greater") is neither. TokenPower is the printed
+	// power of the creature token a maker creates ("create a 4/1 black
+	// Skeleton"), 0 when it prints none or an X.
+	PowerAtLeast    int
+	PowerFloorAny   bool
+	PowerFloorTotal bool
+	TokenPower      int
 }
 
 // TriggerTraitsOf reads a pending trigger from its declared row purpose
@@ -707,8 +728,14 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	// control a creature with power 4 or greater" follows its effect, so
 	// it is no intervening "if" (CR 603.4) and is checked as the trigger
 	// resolves (CR 608.2h): a pump or a counter first can make it true.
-	if controlsPowerFloor(item) {
+	if m := powerFloorMatch(item); m != "" {
 		t.ReadsPowerAtLeast = true
+		// #7433: the floor's number and whose power reaches it.
+		if f := powerFloorNumber.FindStringSubmatch(m); f != nil {
+			t.PowerAtLeast = atoiSafe(f[1])
+		}
+		t.PowerFloorAny = anyCreatureFloor.MatchString(m)
+		t.PowerFloorTotal = strings.HasPrefix(m, "if creatures you control have total power")
 	}
 	if has("land card") && (has("onto the battlefield") || has("to the battlefield")) {
 		t.PutsLands = true
@@ -808,7 +835,23 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	}
 	t.SacrificesChosen = sacrificesChosen(withoutReminder(text))
 	t.TokensForOthers = t.MakesTokens && othersCreature.MatchString(text)
+	if t.MakesCreatures {
+		if m := tokenPower.FindStringSubmatch(t.Creates); m != nil {
+			t.TokenPower = atoiSafe(m[1])
+		}
+	}
 	t.ReturnsExiled = returnsExiled(withoutReminder(text))
+
+	// #7394: exploit's only text is its reminder, "(When this creature
+	// enters, you may sacrifice a creature.)" (CR 702.110a), which
+	// withoutReminder strips; its engine label names the keyword.
+	if exploitLabel.MatchString(strings.ToLower(item.Label)) {
+		t.SacrificesChosen = true
+	}
+	// Amphin Mutineer's "that creature" is its target, and Bramble
+	// Sovereign's token copy may be of another player's creature.
+	t.TokensForEnterer = t.TokensForOthers && entererCreates.MatchString(text) &&
+		strings.Contains(strings.ToLower(item.AbilityText), "creature enters") && !has("target") && !has("copy of")
 	// #7338: Sanctuary Warden's "you may remove a counter from a creature
 	// or planeswalker you control; if you do, …" needs a counter already
 	// there, so a counter maker first can enable it.
@@ -929,6 +972,45 @@ func createsCreatureType(text string) bool {
 // "<source> — +1/+1 until end of turn …", "<source> — ferocious: +2/+2
 // until end of turn" (#7336): its power and toughness raises.
 var labelPump = regexp.MustCompile(`^[^—]+ — (?:[a-z ]+: )?\+(\d+|x)/\+(\d+|x) until end of turn\b`)
+
+// exploitLabel matches exploit's engine label, "<name> — exploit"
+// (effects.Exploit, #7394).
+var exploitLabel = regexp.MustCompile(` — exploit$`)
+
+// entererCreates matches a token made for the controller of the creature
+// whose entering triggered it (#7394): "that creature's controller
+// creates".
+var entererCreates = regexp.MustCompile(`\bthat creature's controller creates?\b`)
+
+// selfEnters matches a trigger of a creature's own entering: "When this
+// creature enters", "Whenever this creature enters or attacks", and
+// exploit (#7394).
+var selfEnters = regexp.MustCompile(`\bwhen(?:ever)? this creature enters\b`)
+
+// ownEntererInBatch reports whether the batch holds a trigger of a
+// creature's own entering whose source is a nontoken creature `owner`
+// controls (#7394). A trigger_order batch is one player's triggers that
+// triggered together, so that creature entered beside what else
+// triggered on an entering creature: Silumgar Scavenger's exploit beside
+// Genesis Chamber's Myr for "that creature's controller".
+func ownEntererInBatch(v *GameView, owner string, items []*StackItemView) bool {
+	for _, it := range items {
+		if it == nil || it.SourceCardID == "" {
+			continue
+		}
+		if !selfEnters.MatchString(strings.ToLower(it.AbilityText)) && !exploitLabel.MatchString(strings.ToLower(it.Label)) {
+			continue
+		}
+		for ci := range v.Battlefield.Cards {
+			c := &v.Battlefield.Cards[ci]
+			if c.InstanceID == it.SourceCardID && c.Controller == owner && !c.IsToken &&
+				strings.Contains(strings.ToLower(c.TypeLine), "creature") {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // othersCreature matches a creature made for, or put under the control
 // of, another player: "target opponent creates", "each player creates",
@@ -1245,25 +1327,41 @@ func counterThreshold(item *StackItemView) bool {
 // Eshki) is the card's on the stack, which no pump reaches.
 var controlsPowerFloorCheck = regexp.MustCompile(`\bif (?:you control (?:a|an|another|two or more|three or more) [a-z ]*?with power|(?:creatures you control|those creatures) have total power|[a-z][a-z ,'-]*? has power|(?:its|her|his|[a-z][a-z ,'-]*?'s) power is) \d+ or greater\b`)
 
-// controlsPowerFloor reports an effect-side controlsPowerFloorCheck
-// (Scalestorm Summoner). One that opens the effect, right after the
-// trigger condition (Ferocious), is an intervening "if" (CR 603.4):
-// it was already true when the ability triggered, and a pump can't
-// make it so.
-func controlsPowerFloor(item *StackItemView) bool {
+// powerFloorMatch is the text of an effect-side controlsPowerFloorCheck
+// (Scalestorm Summoner's "if you control a creature with power 4 or
+// greater"), or "" for none. One that opens the effect, right after the
+// trigger condition (Ferocious), is an intervening "if" (CR 603.4): it
+// was already true when the ability triggered, and a pump can't make it
+// so.
+func powerFloorMatch(item *StackItemView) string {
 	if item.AbilityText == "" {
-		return controlsPowerFloorCheck.MatchString(strings.ToLower(item.Label))
+		return controlsPowerFloorCheck.FindString(strings.ToLower(item.Label))
 	}
 	eff := effectClause(item.AbilityText)
 	if strings.HasPrefix(eff, "if ") {
-		return false
+		return ""
 	}
 	m := controlsPowerFloorCheck.FindString(eff)
 	// Tribute to the World Tree's "draw a card if its power is 3 or
 	// greater. Otherwise, put two +1/+1 counters on it" pays either
 	// way, and a pump first trades the counters for the card.
-	return m != "" && !strings.Contains(m, "spell's power") && !strings.Contains(eff, "otherwise")
+	if strings.Contains(m, "spell's power") || strings.Contains(eff, "otherwise") {
+		return ""
+	}
+	return m
 }
+
+// anyCreatureFloor is a power floor one creature its controller controls
+// meets, whichever it is: "if you control a creature with power 4 or
+// greater", "… another creature with power …".
+var anyCreatureFloor = regexp.MustCompile(`^if you control (?:a|an|another) (?:[a-z]+ )?creature with power\b`)
+
+// powerFloorNumber is the N of a power floor, "… 4 or greater".
+var powerFloorNumber = regexp.MustCompile(`(\d+) or greater$`)
+
+// tokenPower is the printed power of a created creature token, "create
+// a 4/1 black Skeleton", "create two 3/3 …" (#7433).
+var tokenPower = regexp.MustCompile(`^create (?:a|an|one|two|three|four|five|\d+) (?:tapped )?(\d+)/\d+ `)
 
 // effectClause is a printed trigger's effect, lower-cased, without its
 // quoted abilities, its trigger condition or an ability word before
@@ -1992,6 +2090,23 @@ var triggerOrderRules = []triggerOrderRule{
 		// source reaches both, and keeps its place.
 		return b2f(a.EvolvesFor != "" && b.BoostsOthers && b.SourceName == a.EvolvesFor)
 	}},
+	{"a token big enough for a power check before it", func(a, b TriggerTraits, _ int) float64 {
+		// #7433: Gut, True-Soul Zealot's 4/1 Skeleton before Scalestorm
+		// Summoner's "create a 3/1 red Dinosaur if you control a creature
+		// with power 4 or greater" (trig22 audit, seed 850001, turn 4).
+		// The floor is checked as the Summoner resolves (CR 608.2h). With
+		// no other creature that big, the Summoner first makes nothing and
+		// Gut first makes both. The pre-sort cannot see whether the floor
+		// is already met, so the rule is weighed above "tokens before a
+		// sacrifice of your choice": the wrong order here loses a whole
+		// token, the other at most a choice of what to sacrifice. Any
+		// creature adds to a total; a floor on one creature ("if Cloud
+		// has power 7 or greater") no token meets.
+		if !b.ReadsPowerAtLeast || !a.MakesOwnCreature || a.TokenPower <= 0 {
+			return 0
+		}
+		return 2 * b2f(b.PowerFloorTotal || b.PowerFloorAny && a.TokenPower >= b.PowerAtLeast)
+	}},
 	{"tokens before a sacrifice of your choice", func(a, b TriggerTraits, _ int) float64 {
 		// #7337: Mycoloth's Saprolings before Chitterspitter's "you may
 		// sacrifice a token" (seed 470405, turns 7 to 10). The tokens
@@ -2383,6 +2498,7 @@ func stampTriggerOrderSuggestions(v *GameView) {
 		n := len(c.TriggerOptions)
 		base := make([]string, n)
 		traits := make([]TriggerTraits, n)
+		items := make([]*StackItemView, n)
 		for i := range base {
 			base[i] = c.TriggerOptions[n-1-i].ID
 			item := pendingTriggerView(v, base[i])
@@ -2391,6 +2507,17 @@ func stampTriggerOrderSuggestions(v *GameView) {
 			}
 			traits[i] = TriggerTraitsOf(item, triggerRowPurpose(v, item))
 			traits[i].Graveyard = yard
+			items[i] = item
+		}
+		// #7394: Genesis Chamber's Myr is its controller's own when the
+		// creature that entered is.
+		if ownEntererInBatch(v, owner, items) {
+			for i := range traits {
+				if traits[i].TokensForEnterer {
+					traits[i].TokensForOthers, traits[i].TokensForEnterer = false, false
+					traits[i].MakesOwnCreature = traits[i].MakesCreatures
+				}
+			}
 		}
 		order, sorted := SuggestTriggerOrder(traits, life)
 		c.TriggerOrderSuggested = make([]string, n)
