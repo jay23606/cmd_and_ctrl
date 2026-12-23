@@ -225,6 +225,7 @@ func TestParseContestant(t *testing.T) {
 		"heuristic-oldpayofforder":          {Tier: tiers.Heuristic, Variant: botarena.VariantOldPayoffOrder},
 		"heuristic-oldbottoms":              {Tier: tiers.Heuristic, Variant: botarena.VariantOldBottoms},
 		"heuristic-floodbottoms":            {Tier: tiers.Heuristic, Variant: botarena.VariantFloodBottoms},
+		"heuristic-rampnocover":             {Tier: tiers.Heuristic, Variant: botarena.VariantRampNoCover},
 		"heuristic-castbeforefetch":         {Tier: tiers.Heuristic, Variant: botarena.VariantCastBeforeFetch},
 		"heuristic-lateidlerock":            {Tier: tiers.Heuristic, Variant: botarena.VariantLateIdleRock},
 		"heuristic-keeponeshots":            {Tier: tiers.Heuristic, Variant: botarena.VariantKeepOneShots},
@@ -402,6 +403,7 @@ func TestParseContestant(t *testing.T) {
 		"heuristic-sparerockdearest":        {Tier: tiers.Heuristic, Variant: botarena.VariantSpareRockDearest},
 		"heuristic-crackanswers":            {Tier: tiers.Heuristic, Variant: botarena.VariantCrackAnswers},
 		"heuristic-noblockershields":        {Tier: tiers.Heuristic, Variant: botarena.VariantNoBlockerShields},
+		"heuristic-attackbouncelethal":      {Tier: tiers.Heuristic, Variant: botarena.VariantAttackBounceLethal},
 		"heuristic-copyzerobody":            {Tier: tiers.Heuristic, Variant: botarena.VariantCopyZeroBody},
 		"heuristic-treasurekeptfromramp":    {Tier: tiers.Heuristic, Variant: botarena.VariantTreasureKeptFromRamp},
 		"heuristic-flatprecons3":            {Tier: tiers.Heuristic, Variant: botarena.VariantFlatPrecons3},
@@ -473,6 +475,8 @@ func TestParseContestant(t *testing.T) {
 		"heuristic-clamptokenbody":          {Tier: tiers.Heuristic, Variant: botarena.VariantClampTokenBody},
 		"heuristic-tapxflat":                {Tier: tiers.Heuristic, Variant: botarena.VariantTapXFlat},
 		"heuristic-shockpaysblind":          {Tier: tiers.Heuristic, Variant: botarena.VariantShockPaysBlind},
+		"heuristic-keeponeflat":             {Tier: tiers.Heuristic, Variant: botarena.VariantKeepOneFlat},
+		"heuristic-equipascreature":         {Tier: tiers.Heuristic, Variant: botarena.VariantEquipAsCreature},
 	} {
 		got, err := botarena.ParseContestant(in)
 		if err != nil {

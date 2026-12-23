@@ -2191,6 +2191,13 @@ bot's own winning board is worth less than nothing.
 - A sweep marked `partial` takes half of each permanent it matches,
   because the view does not say which ones it spares.
 - `opponents_only` spares the bot's own permanents.
+- `keeps_one_of_each_type` (#7399, #3615 judged37: Liliana, Dreadhorde
+  General's −9) is a sacrifice of all permanents, declared `partial`, in
+  which each affected player keeps one permanent of each type. With
+  `Config.PriceKeepOneOfEach` (`keep_one.go`) it takes every permanent but
+  each player's most valuable artifact, battle, creature, enchantment,
+  land and planeswalker, instead of half of each. `BaselineConfig()` turns
+  it off; `heuristic-keeponeflat` seats today's heuristic without it.
 - A counted amount (`amount_counted`, #6703) is counted on today's board
   with `CountSweeps` on (`sweep_count.go`): the bot's permanents of
   `count_subtype` (Olivia's Wrath's Vampires, Mutilate's Swamps), its
@@ -2432,7 +2439,14 @@ its power is less than this creature's power" and Carmen, Cruel
 Skymarcher's "mana value less than or equal to Carmen's power" read their
 source's power as they resolve, so the Avengers' own Melee, or Gleam of
 Battle's counter on Carmen, goes first; another creature's Melee keeps its
-place (#7393). A +1/+1 counter put on
+place (#7393). Morbid's "if a creature died this turn" right after the
+trigger condition is an intervening "if", already true when it triggered,
+so it is no count of deaths: Mobilize's sacrifice of the Warriors no longer
+goes before Muster the Departed's populate (#7402). A return of your exiled
+cards to the battlefield (Ghostway's "return the exiled creatures", Gisa,
+Glorious Resurrector's put) resolves before a sacrifice of your choice
+(Birthing Ritual, Demonic Taskmaster), which can then choose among them; a
+return to a hand or under an owner's control keeps its place (#7403). A +1/+1 counter put on
 the creature that entered (Llanowar Reborn's graft, The Great Henge)
 resolves before what reads that creature's toughness or power (Pantlaza,
 Sun-Favored's discover X, Trostani), #7101. "You draw a card and lose 1
@@ -3119,6 +3133,17 @@ colour earned 0.5: the bonus paid for the colour a spell added to the
 need, so a Commander's Sphere hand kept Benthic Anomaly, a blue
 seven-drop, over Talisman of Hierarchy beside two lands. The measurement
 is in [bot-testing.md](bot-testing.md#mulligan-audit-mull1-kept-hands-against-the-same-hands-thrown-back-3615-s75).
+
+`Config.OpeningRampCoversLand` (on; off in `BaselineConfig` and the
+arena's `heuristic-rampnocover`, #6768) is the opening's side of
+`Config.RockCoversLand`: a keep of six or more that holds ramp its lands
+cast early (the ramp `openingRamp` keeps at a land's floor) counts it as
+the last of its four wanted lands, so the fourth land is a surplus land
+and there is no half-price fifth. Before it, seed 123048 (boros-voltron,
+one mulligan) kept four lands, Sol Ring and Sword of Vengeance and put
+Swords to Plowshares, its only answer, on the bottom: Swords keeps its
+mana value, 1, below a fourth land's 2.5. It now bottoms a Mountain. A
+five-card keep's three lands are untouched.
 
 ### Which land a search takes (#2677)
 
@@ -6410,7 +6435,13 @@ over Read the Bones and Mana Drain (`judged-0dcc07de-1350-s3`).
 `Config.HoldAttackBounce` makes an attackers-only sweep (Aetherize) a hold
 card while an opponent can attack for the bot's life, at the shield's
 lethal chance. `heuristic-noeotdrawroom` and `heuristic-noattackbouncehold`
-turn them off. `Config.CounterGuardsKill` (`kill_guard.go`) holds a
+turn them off. `Config.AttackBounceSweepsBoard` also holds it, with no
+lethal attack, for the creature tokens of one opponent that can attack in
+its next turn, priced as a bounce sweep takes them (a returned token is
+gone, whoever the attack was at), at a 0.5 chance that opponent attacks:
+Aetherize kept up over a sorcery-speed Fact or Fiction against twenty
+tokens (`judged-ff35719f-804-s2`). A nontoken creature comes back from the
+hand, so it is not counted. `heuristic-attackbouncelethal` turns it off. `Config.CounterGuardsKill` (`kill_guard.go`) holds a
 counterspell at `KillGuardValue` (8.0), at the chance an opponent facing
 its death casts an answer (0.7 per live opponent with cards), while the
 bot's next swing already kills the one opponent left: Swan Song kept up
@@ -8121,11 +8152,16 @@ while a seat holds":
   float sum keyed by ID is a different order in every run. `ScoreEval`
   sums the opposition in value order for this reason (#2730 sorted by
   seat ID and still forked seeds 13 and 52 of a rotated four-deck run,
-  #2904).
+  #2904), and the cleanup release breaks a tie between two equally
+  priced cards by hand position, as the discard itself does (#7387: on
+  the ID's value it forked a `boteval strength` deal between two runs of
+  one binary, which looked like CPU load and was not).
 - **Model seats are only as reproducible as their endpoint.** Lockstep
   removes the scheduler, not the model's own sampling, and a decision
   that overruns `--max-think` falls back — the one place wall clock
-  still reaches a lockstep game.
+  still reaches a lockstep game. A heuristic window reads its deadline
+  too (plan, rank and lookahead stop early once it has passed), so
+  `boteval strength` sets it to the game's wall clock (#7387).
 - **It is not how a live table runs.** Use it to reproduce and to
   compare two policies move for move; keep the default for a run whose
   numbers should reflect production's scheduling, races included. The
@@ -10943,6 +10979,12 @@ against the boost the host loses. This also prevents a detach/reattach
 cycle from replacing the repeated attach. The engine still offers both
 halves. `heuristic-noreconfigure` disables this pricing in the arena;
 `BaselineConfig` disables it too.
+
+An Equipment that is itself a creature (an animated Skullclamp) and has
+no reconfigure falls off whatever it equips (CR 301.5c, CR 704.5n), so
+with `Config.IdleEquipWhileCreature` (`equip_creature.go`, #7400) its
+equip is priced below passing. `BaselineConfig()` turns it off;
+`heuristic-equipascreature` seats today's heuristic without it.
 
 **A haste Equipment follows the creature the planner would send**
 ([#7207](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7207),

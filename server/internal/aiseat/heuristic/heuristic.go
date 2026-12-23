@@ -309,6 +309,12 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-noattackbouncehold`.
 	HoldAttackBounce bool
+	// AttackBounceSweepsBoard also holds that sweep for the creature
+	// tokens it ends when an opponent attacks with them, at any seat,
+	// with no lethal attack needed (attack_bounce_hold.go, #6770): Aetherize kept up over Fact
+	// or Fiction against twenty tokens. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-attackbouncelethal`.
+	AttackBounceSweepsBoard bool
 	// CounterGuardsKill holds a counterspell at KillGuardValue, at the
 	// chance an opponent facing its death casts an answer, while the
 	// bot's next swing already kills the one opponent left
@@ -3543,6 +3549,13 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-floodbottoms`.
 	OpeningBottomSpells bool
+	// OpeningRampCoversLand counts the ramp a keep of six or more holds
+	// (a mana rock or land search its lands cast early) as the last of
+	// its wanted lands, so a fourth land beside Sol Ring is a surplus
+	// land, not a land drop (opening_bottom.go, #6768): seed 123048
+	// bottoms a Mountain, not Swords to Plowshares. On in DefaultConfig;
+	// off in BaselineConfig and the arena's `heuristic-rampnocover`.
+	OpeningRampCoversLand bool
 	// CrackOneShots charges nothing for a permanent whose only use is a
 	// row that sacrifices it (Wayfarer's Bauble, a Clue) when that row
 	// is made in a leftover window, where its mana would otherwise go
@@ -4612,6 +4625,22 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-shockpaysblind`.
 	ShockPayNeedsTarget bool
+	// PriceKeepOneOfEach prices a sweep that leaves each affected player
+	// one permanent of each type (Liliana, Dreadhorde General's −9,
+	// game.Sweep.KeepsOneOfEachType) by what it takes: every permanent
+	// but each player's best of each type they control (keep_one.go,
+	// #3615 judged37). Off (the baseline and the arena's
+	// `heuristic-keeponeflat`) it is priced as any partial sweep, half
+	// of every permanent its class holds.
+	PriceKeepOneOfEach bool
+	// IdleEquipWhileCreature prices an equip of an Equipment that is
+	// itself a creature, without reconfigure, below passing: it becomes
+	// unattached as soon as it attaches (CR 301.5c, CR 704.5n), so the
+	// activation buys nothing and repeats (equip_creature.go, #3615
+	// judged37: an animated Skullclamp equipped onto Ledger Shredder
+	// again and again). Off (the baseline and the arena's
+	// `heuristic-equipascreature`) it keeps the equip's ordinary price.
+	IdleEquipWhileCreature bool
 }
 
 // DefaultConfig is the shipped tuning.
@@ -5298,7 +5327,8 @@ func DefaultConfig() Config {
 		EndStepDrawEdge: 1.0,
 		EndStepDrawRoom: true,
 		// #6770: Aetherize is held against a lethal attack.
-		HoldAttackBounce: true,
+		HoldAttackBounce:        true,
+		AttackBounceSweepsBoard: true,
 		// #6770: a counterspell guards a kill set up for next turn.
 		CounterGuardsKill: true,
 		KillGuardValue:    8.0,
@@ -5493,8 +5523,9 @@ func DefaultConfig() Config {
 		// #7380: the counter goes where the power check turns on.
 		PowerUnlockPicks: true,
 		// The London mulligan's bottom keeps the opening's ramp.
-		OpeningBottom:       true,
-		OpeningBottomSpells: true,
+		OpeningBottom:         true,
+		OpeningBottomSpells:   true,
+		OpeningRampCoversLand: true,
 		// #6666: a one-shot permanent's cast keeps its card.
 		PriceOneShotCasts: true,
 		// #3615: a dead extra land is discarded before a spell.
@@ -5772,6 +5803,10 @@ func DefaultConfig() Config {
 		PriceTapXHits: true,
 		// judged36: a shockland's life buys only a spell that can be cast.
 		ShockPayNeedsTarget: true,
+		// judged37: a keep-one-of-each sweep takes all but the kept set.
+		PriceKeepOneOfEach: true,
+		// judged37: an animated Equipment's equip does nothing.
+		IdleEquipWhileCreature: true,
 	}
 }
 
@@ -6321,6 +6356,7 @@ func BaselineConfig() Config {
 	c.EndStepDrawLadder = false
 	c.EndStepDrawRoom = false
 	c.HoldAttackBounce = false
+	c.AttackBounceSweepsBoard = false
 	c.CounterGuardsKill = false
 	c.CounterGuardsLife = false
 	c.PriceEdictEngines = false
@@ -6415,6 +6451,7 @@ func BaselineConfig() Config {
 	c.PowerUnlockPicks = false
 	c.OpeningBottom = false
 	c.OpeningBottomSpells = false
+	c.OpeningRampCoversLand = false
 	c.CrackOneShots = false
 	c.PriceOneShotCasts = false
 	c.ThreatWeightedAttacks = false
@@ -6455,6 +6492,8 @@ func BaselineConfig() Config {
 	c.ClampCapsTokens = false
 	c.PriceTapXHits = false
 	c.ShockPayNeedsTarget = false
+	c.PriceKeepOneOfEach = false
+	c.IdleEquipWhileCreature = false
 	return c
 }
 

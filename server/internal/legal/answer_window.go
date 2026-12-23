@@ -1,6 +1,7 @@
 package legal
 
 import (
+	"reflect"
 	"strings"
 
 	"github.com/google/uuid"
@@ -119,7 +120,9 @@ import (
 // an edict or an attack before blockers (CR 704.5f, 704.5g). When the
 // pump is of its own creature alone (firebreathing, selfCreaturePump,
 // #7194), that creature has to be the one attacking, blocking or
-// targeted (powerCounts). A self pump of its own creature that adds only
+// targeted (powerCounts). A Vehicle's rows of its own body count the same
+// way (ownBody, #7395): uncrewed, it is no creature (CR 301.7) and fights
+// in no combat. A self pump of its own creature that adds only
 // power and keywords that change nothing but combat damage (selfFightPump,
 // #7280: Fault Riders' "+2/+0 and first strike") matches the same way. A
 // row whose only pump is +1/+1 counters on its
@@ -133,6 +136,15 @@ import (
 // blockers are declared (CR 509.1b) and a blocked creature stays blocked
 // (CR 509.1h), so it changes nothing after blocks or on a creature that
 // isn't attacking.
+//
+// A cast or activation whose only purpose is "target creature can't be
+// blocked this turn" (targetedEvasionOnly, #7391: Thassa, God of the
+// Sea's row, Rogue's Passage, Infiltrate), declaring no kind or only
+// combat_grant, matches only in the declare attackers step when it
+// targets one of the seat's attackers, for the same reason; everywhere
+// else it is false, except at the seat's own beginning of combat with no
+// opponent's item on the stack, where it keeps no verdict as an animate
+// or combat_grant move does there.
 //
 // A cast or activation with no verdict of its own (undeclared, or
 // declaring remove) that targets a creature in a fight that involves you
@@ -276,6 +288,16 @@ type answerWindow struct {
 	// restriction is checked as blockers are declared (CR 509.1b), and a
 	// blocked creature stays blocked (CR 509.1h).
 	beforeBlocks bool
+	// ownAttackers holds the seat's attacking creatures in the declare
+	// attackers step (#7391): the only creatures a "target creature can't
+	// be blocked this turn" move can still keep unblocked
+	// (targetedEvasionVerdict). Nil in every other window.
+	ownAttackers map[uuid.UUID]bool
+	// ownItem is set when an item the seat controls is on the stack
+	// (#7391): with only its own items there, the seat gets priority again
+	// in this step once they resolve (CR 117.3b), so a move that is only
+	// worth making before the step ends can wait.
+	ownItem bool
 	// ownUnblocked is set in the declare blockers and first-strike damage
 	// steps when the seat controls an unblocked attacker: the window a
 	// ninjutsu activation exists for (ninjutsuVerdict, ADR 0009's
@@ -586,6 +608,7 @@ func stackEntries(g *game.Game) []stackEntry {
 func (w *answerWindow) readStack(g *game.Game, seat uuid.UUID) {
 	for _, e := range stackEntries(g) {
 		if e.controller == seat {
+			w.ownItem = true
 			continue
 		}
 		// #7228: the legacy "the goad ends" trigger ends nothing, and the
@@ -710,6 +733,10 @@ func (w *answerWindow) readCombat(g *game.Game, seat uuid.UUID) {
 			}
 			if c.Controller == seat {
 				attacking = true
+				if w.ownAttackers == nil {
+					w.ownAttackers = map[uuid.UUID]bool{}
+				}
+				w.ownAttackers[c.InstanceID] = true
 			}
 			if g.DefendingPlayerForAttackForEffect(c.AttackingTarget) == seat {
 				attacked = true
@@ -989,11 +1016,22 @@ func activeCanAttack(g *game.Game) bool {
 
 // selfCreaturePump reports whether a row's declared pump is of its own
 // creature alone (#7194): a self pump, with no team pump, on a source
-// that is a creature. Firebreathing ("{R}: This creature gets +1/+0")
-// is one. A self pump on a source that isn't a creature (an artifact
-// row, an Equipment) is left alone: what it pumps isn't the source.
+// that is a creature or a Vehicle (ownBody). Firebreathing ("{R}: This
+// creature gets +1/+0") is one, and so is Vibranium Mining Mech's "{2}:
+// This Vehicle gets +1/+0" (#7395). A self pump on any other source that
+// isn't a creature (an artifact row, an Equipment) is left alone: what
+// it pumps isn't the source.
 func selfCreaturePump(p game.Purpose, source *game.Card) bool {
-	return p.Pump != nil && p.TeamPump == nil && source != nil && source.IsCreature()
+	return p.Pump != nil && p.TeamPump == nil && ownBody(source)
+}
+
+// ownBody reports whether a row's source is the body its self pump
+// fights with: a creature, or a Vehicle (#7395), which is no creature
+// until it is crewed (CR 301.7) and can attack or block only then. Its
+// own rows ("This Vehicle gains lifelink") change only a fight it is in,
+// as a creature's do.
+func ownBody(source *game.Card) bool {
+	return source != nil && (source.IsCreature() || source.HasSubtype("Vehicle"))
 }
 
 // declarationOnlyGrant reports whether a row's declared grant is one or
@@ -1043,7 +1081,8 @@ var declarationKeywords = map[string]bool{
 // its own creature (#7227): adapt ("{1}{U}: Adapt 1"), monstrosity, or
 // "put a +1/+1 counter on this creature", declared as SourceCounters with
 // no pump until end of turn, no team pump or team counters, and no
-// targeted pump, on a source that is a creature. Counters on a creature
+// targeted pump, on a source that is a creature or a Vehicle (ownBody,
+// #7395: Dreadmobile). Counters on a creature
 // at home change no combat: unlike a team pump, the row helps only the
 // creature that carries them, and only while it attacks, blocks, is
 // targeted, or could be swept.
@@ -1051,7 +1090,7 @@ func selfCountersPump(p game.Purpose, source *game.Card) bool {
 	if p.SourceCounters <= 0 || p.Pump != nil || p.TeamPump != nil || p.TeamCounters != 0 {
 		return false
 	}
-	if source == nil || !source.IsCreature() {
+	if !ownBody(source) {
 		return false
 	}
 	for _, t := range p.Targets.List() {
@@ -1143,6 +1182,70 @@ func evasionOnlyGrant(p game.Purpose) bool {
 		}
 	}
 	return true
+}
+
+// targetedEvasionOnly reports whether a statement's purpose is "target
+// creature can't be blocked this turn" and nothing else (#7391): it
+// declares no kind or only combat_grant, at least one target clause,
+// every target clause effects.CantBeBlockedUntilEOT(slot, 0, 0) (a
+// benefit until end of turn whose pump is CantBeBlocked alone), and no
+// other field. Thassa, God of the Sea's "{1}{U}: Target creature you
+// control can't be blocked this turn", Rogue's Passage and Infiltrate are
+// such. A clause with power, toughness or a keyword beside the evasion
+// (Taigam's Strike) is a pump too and is left to its kinds.
+func targetedEvasionOnly(p game.Purpose) bool {
+	if p.Answers != 0 && p.Answers != game.AnswerCombatGrant {
+		return false
+	}
+	list := p.Targets.List()
+	if len(list) == 0 {
+		return false
+	}
+	for _, t := range list {
+		if t.Pump == nil || !reflect.DeepEqual(*t.Pump, game.Pump{CantBeBlocked: true}) {
+			return false
+		}
+		rest := t
+		rest.Pump = nil
+		if !reflect.DeepEqual(rest, game.TargetPurpose{Slot: t.Slot, UntilEndOfTurn: game.TargetBenefit}) {
+			return false
+		}
+	}
+	rest := p
+	rest.Answers, rest.Targets = 0, nil
+	return reflect.DeepEqual(rest, game.Purpose{})
+}
+
+// targetedEvasionVerdict is #7391: v for a move whose purpose p is not
+// targetedEvasionOnly, or that gives up a permanent as a cost
+// (sacrifices, whose outlet keeps its own match). Otherwise whether it
+// targets one of the seat's attackers in the declare attackers step:
+// evasion is checked as blockers are declared (CR 509.1b) and a blocked
+// creature stays blocked (CR 509.1h), so the grant changes nothing
+// after blocks, on a creature that isn't attacking, in an attack on the
+// seat, or under an opponent's item outside that step. With only the
+// seat's own items on the stack it is false too: the seat gets priority
+// again in the step once they resolve (CR 117.3b), and its own items
+// never threaten it. At the seat's own
+// beginning of combat with no opponent's item on the stack it keeps no
+// verdict (ownBeginCombat, the owner's decision of 2026-10-31, #4734).
+func (w *answerWindow) targetedEvasionVerdict(p game.Purpose, targets []game.TargetRef, sacrifices bool, v *bool) *bool {
+	if sacrifices || !targetedEvasionOnly(p) {
+		return v
+	}
+	if w.ownBeginCombat {
+		return nil
+	}
+	now := false
+	if w.ownItem && !w.oppItem {
+		return &now
+	}
+	for _, r := range targets {
+		if r.Kind == game.TargetCard && w.ownAttackers[r.ID] {
+			now = true
+		}
+	}
+	return &now
 }
 
 // selfFightPump reports whether a row's declared pump is of its own
