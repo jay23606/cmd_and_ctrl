@@ -262,6 +262,17 @@ type TriggerTraits struct {
 	Source        string
 	BoostsSelf    bool
 	ReadsOwnPower bool
+	// SourceName is the source's name as the label begins with it
+	// ("End-Raze Forerunners — …"), lower-cased. EvolvesFor is the
+	// creature an evolve trigger compares its source with ("Evolve —
+	// End-Raze Forerunners entered"), and BoostsOthers a pump or +1/+1
+	// counters on each other creature its controller controls, sparing
+	// its source ("other creatures you control get +2/+2"). Such a boost
+	// from the creature that entered raises the evolving creature but not
+	// the one it is compared with (#7376).
+	SourceName   string
+	EvolvesFor   string
+	BoostsOthers bool
 	// Surveils is a surveil's N, MillsSelf a trigger's "mill N cards"
 	// of its controller's own library, and GraveyardAtLeast a check of
 	// "N or more cards in your graveyard" (#6964: Aminatou's surveil 2
@@ -372,6 +383,14 @@ type TriggerTraits struct {
 	// the sacrifice can choose (#7337).
 	SacrificesChosen bool
 	TokensForOthers  bool
+	// ReturnsExiled is a return of exiled cards to the battlefield that
+	// its controller makes: Ghostway's delayed "return the exiled
+	// creatures", Gisa, Glorious Resurrector's "put all creature cards
+	// exiled with Gisa onto the battlefield under your control" (#7403).
+	// A return to a hand or a graveyard (Bottled Cloister, Mimic Vat) and
+	// another player's return (Dimensional Breach's "that player returns")
+	// are not one.
+	ReturnsExiled bool
 }
 
 // TriggerTraitsOf reads a pending trigger from its declared row purpose
@@ -451,7 +470,12 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 		has("equal to its toughness") ||
 		// #7336: Pathbreaker Ibex's "+X/+X …, where X is the greatest
 		// power among creatures you control", read as it resolves.
-		has("is the greatest power among") {
+		has("is the greatest power among") ||
+		// #7393: Sage-Eye Avengers' "if its power is less than this
+		// creature's power" and Carmen, Cruel Skymarcher's "mana value
+		// less than or equal to Carmen's power" compare with their
+		// source's power as they resolve (CR 608.2b).
+		powerComparison.MatchString(text) {
 		t.ReadsPower = true
 	}
 	// #7101: Pantlaza, Sun-Favored's "discover X, where X is that
@@ -552,7 +576,17 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	}
 	// Vile Redeemer's "for each nontoken creature that died under your
 	// control this turn" counts deaths too (#7337).
-	if has("died this turn") || diedThisTurn.MatchString(text) {
+	// #7402: Morbid's "if a creature died this turn" is an intervening
+	// "if" (CR 603.4), already true when the trigger triggered and never
+	// made false by a later death: Muster the Departed's populate is no
+	// count of deaths, so Mobilize's sacrifice of the Warriors does not go
+	// first (seed 770502, turn 16). An "if" in the effect ("draw a card if
+	// a creature died this turn") is read as it resolves and still counts.
+	deathText := text
+	if cond := interveningDeathCheck(item.AbilityText); cond != "" {
+		deathText = strings.Replace(deathText, cond, "", 1)
+	}
+	if strings.Contains(deathText, "died this turn") || diedThisTurn.MatchString(deathText) {
 		t.CountsDeaths = true
 	}
 	if has("copy all") && has("triggered abilities you control") {
@@ -617,6 +651,14 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	if has("exile that card") && (has("you may") || has("if you do")) {
 		t.TakesDyingCard = true
 	}
+	// #7390: Nightmare Shepherd's "dies, you may exile it. If you do,
+	// create a token that's a copy of that creature" (Kinzu's "you may
+	// pay 2 life and exile it", Timothar's "pay {1}") takes the dying
+	// card the same way; its label reads "exile it; if you do, …".
+	if dyingCardTake.MatchString(strings.ToLower(withoutQuotedAbilities(item.AbilityText))) ||
+		strings.TrimSpace(item.AbilityText) == "" && labelDyingCardTake.MatchString(strings.ToLower(item.Label)) {
+		t.TakesDyingCard = true
+	}
 	if has("put it on the bottom of its owner's library") || has("shuffle it into its owner's library") {
 		t.MovesDyingCard = true
 	}
@@ -634,6 +676,13 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	if strings.HasPrefix(text, "evolve") {
 		t.BoostsSelf = true
 	}
+	if name, _, ok := strings.Cut(item.Label, " — "); ok {
+		t.SourceName = strings.ToLower(strings.TrimSpace(name))
+	}
+	if m := evolveFor.FindStringSubmatch(strings.ToLower(item.Label)); m != nil {
+		t.EvolvesFor = m[1]
+	}
+	t.BoostsOthers = othersBoost.MatchString(withoutReminder(text))
 	// #7335: "target creature you control with power 2 or less gets
 	// +1/+0" (Slimy Dualleech) is a ceiling, read by CountsPowerAtMost;
 	// only "with power N or greater" (Goreclaw) is a floor.
@@ -686,7 +735,8 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	t.CountersOnNewToken = t.MakesCounters && countersOnNewToken(text)
 	t.ReadsBoardPower = t.ReadsPower && (pu != nil && pu.DrawsAtPower > 0 || has("greatest power") ||
 		has("total power") || has("power among") || has("with power"))
-	t.CountsAttacking = t.CountsCreatures && has("each attacking creature") && !has("each creature you control") &&
+	t.CountsAttacking = t.CountsCreatures && (has("each attacking creature") || has("each other attacking creature") ||
+		has("number of attacking creatures you control")) && !has("each creature you control") &&
 		!has("number of creatures") && !has("for each creature") && !has("for each other creature")
 	t.MakesAttackers = t.MakesCreatures && (has("and attacking") || has("that's attacking") || has("that are attacking"))
 	if m := eachCreatureDamage.FindStringSubmatch(text); m != nil && !damageSparesOwn.MatchString(strings.SplitN(m[2], " and ", 2)[0]) {
@@ -718,6 +768,7 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	}
 	t.SacrificesChosen = sacrificesChosen(withoutReminder(text))
 	t.TokensForOthers = t.MakesTokens && othersCreature.MatchString(text)
+	t.ReturnsExiled = returnsExiled(withoutReminder(text))
 	// #7338: Sanctuary Warden's "you may remove a counter from a creature
 	// or planeswalker you control; if you do, …" needs a counter already
 	// there, so a counter maker first can enable it.
@@ -759,6 +810,24 @@ func sacrificesChosen(text string) bool {
 }
 
 var diedThisTurn = regexp.MustCompile(`\bdied\b[^.;]*?\bthis turn\b`)
+
+// interveningDied matches an intervening "if" on a death this turn right
+// after a trigger condition (CR 603.4): "At the beginning of your end
+// step, if a creature died this turn, populate", with or without an
+// ability word ("Morbid — ") in front. Group 1 is the "if" clause.
+var interveningDied = regexp.MustCompile(`^(?:[^—.]*— )?(?:at the beginning of|whenever|when)\b[^,.]*, (if [^,.;]*\bdied\b[^,.;]*\bthis turn,)`)
+
+// interveningDeathCheck is the intervening "if … died … this turn,"
+// clause of a printed trigger, lower-cased, or "" when it has none. A
+// negative condition ("if no creatures died this turn") is not one: a
+// death resolving first can make it false.
+func interveningDeathCheck(abilityText string) string {
+	m := interveningDied.FindStringSubmatch(strings.ToLower(abilityText))
+	if m == nil || strings.Contains(m[1], " no ") || strings.Contains(m[1], "n't") || strings.Contains(m[1], " not ") {
+		return ""
+	}
+	return m[1]
+}
 
 var othersSacrifice = regexp.MustCompile(`\b(?:opponents?|players?|they|controller)\b`)
 
@@ -802,6 +871,30 @@ var othersCreature = regexp.MustCompile(`\b(?:opponents?|players?|controllers?)\
 // control" of a card from any graveyard, and a token copy, whose
 // original (Benthic Anomaly's opponents' creatures) a sweep resolving
 // first may kill.
+// exiledReturn matches a return or put of exiled cards onto the
+// battlefield, as far as its sentence goes ("put all creature cards exiled
+// with Gisa onto the battlefield under your control"), and bareExiledReturn
+// a label that names no zone (Ghostway's "return the exiled creatures"): a
+// delayed return of what was exiled is to the battlefield. Neither is "put
+// a +1/+1 counter on it for each card exiled this way".
+// exiledReturnElsewhere is one another player makes, or one under an
+// owner's control, which may be another player's (#7403).
+var (
+	exiledReturn          = regexp.MustCompile(`\b(?:return|put)\b[^.;]*?\bexiled\b[^.;]*?\b(?:on)?to the battlefield\b[^.;]*`)
+	bareExiledReturn      = regexp.MustCompile(`\breturn the exiled (?:creatures?|cards?|permanents?)\s*(?:$|[.;])`)
+	exiledReturnElsewhere = regexp.MustCompile(`\bowners?'?s?\b|\b(?:players?|opponents?)\s+(?:returns?|puts?)\b`)
+)
+
+// returnsExiled reports whether a trigger returns exiled cards to the
+// battlefield under its controller's control (#7403).
+func returnsExiled(text string) bool {
+	m := exiledReturn.FindString(text)
+	if m == "" {
+		m = bareExiledReturn.FindString(text)
+	}
+	return m != "" && !exiledReturnElsewhere.MatchString(m)
+}
+
 func ownCreatureMaker(text string) bool {
 	if strings.Contains(text, "copy of") || strings.Contains(text, "copies of") || othersCreature.MatchString(text) {
 		return false
@@ -936,6 +1029,16 @@ var ownCounterSite = regexp.MustCompile(`\+1/\+1 counters? on (?:each|target|ano
 
 // ownEntering matches a trigger condition on a creature its controller
 // controls entering, "whenever another creature you control enters".
+// evolveFor matches an evolve trigger's label, "Evolve — <the creature
+// that entered> entered" (#7376).
+var evolveFor = regexp.MustCompile(`^evolve — (.+) entered$`)
+
+// othersBoost matches a pump or +1/+1 counters on each other creature its
+// controller controls, which spare the trigger's source: "other creatures
+// you control get +2/+2", "each other creature you control gets +1/+1",
+// "a +1/+1 counter on each other creature you control" (#7376).
+var othersBoost = regexp.MustCompile(`(?:\bother creatures you control get|each other creature you control gets) \+\d+/\+\d+|\+1/\+1 counters? on each other creature you control`)
+
 var ownEntering = regexp.MustCompile(`whenever (?:a|an|another|one or more) [^,.;]*?\byou control enters?\b`)
 
 // countersOnOwn reports whether every +1/+1 counter a counter maker puts
@@ -1004,9 +1107,27 @@ func countersOnNewToken(text string) bool {
 // card, lose 1 life".
 var drawAndLose = regexp.MustCompile(`(?:\byou [^.;]*?\band|— draw [^.;]*?,) lose (\d+|x) life`)
 
+// powerComparison matches a comparison with a creature's power named by
+// its owner, "if its power is less than this creature's power", "mana
+// value less than or equal to Carmen's power" (#7393).
+var powerComparison = regexp.MustCompile(`\bless than (?:or equal to )?[a-z][a-z ,'-]*?'s power\b`)
+
 // dyingCardExile matches a dies trigger's plain exile of the dying card,
-// "dies, exile it and …" or "dies, exile it." (#7100).
-var dyingCardExile = regexp.MustCompile(`\bdies, exile it(?: and\b|\.|$)`)
+// "dies, exile it and …" or "dies, exile it." (#7100), and "dies, exile
+// it, then return two creature cards at random …" (Moldgraf
+// Monstrosity, #7390): what follows "then" happens whether or not the
+// exile found the card (CR 608.2c).
+var dyingCardExile = regexp.MustCompile(`\bdies, exile it(?: and\b|\.|$|, then\b)`)
+
+// dyingCardTake matches an optional take of the dying card whose rest
+// needs it, "dies, you may exile it. If you do, …" and "dies, you may
+// pay {1} and exile it. If you do, …" (Nightmare Shepherd, Timothar,
+// #7390). labelDyingCardTake is the same on a stack label alone,
+// "<source> — exile it; if you do, …".
+var (
+	dyingCardTake      = regexp.MustCompile(`\bdies, you may (?:pay [^.;]*? and )?exile it\. if you do\b`)
+	labelDyingCardTake = regexp.MustCompile(`^[^—]+ — (?:you may )?(?:pay [^;]*? and )?exile it; if you do\b`)
+)
 
 // permanentCardPut matches a permanent card put onto the battlefield
 // (#7096): "return up to one target creature card from your graveyard
@@ -1151,7 +1272,9 @@ func ownPowerSites(item *StackItemView, pu *PurposeView) (boostsSelf, readsOwn b
 			owner = "its"
 		}
 		for _, p := range []string{s + " deals damage equal to its power", s + " fights target creature you don't control",
-			s + " fights up to one target creature you don't control", "equal to " + owner + " power"} {
+			s + " fights up to one target creature you don't control", "equal to " + owner + " power",
+			// #7393: the target's power is not its controller's to raise.
+			"its power is less than " + owner + " power", "less than or equal to " + owner + " power"} {
 			reads += strings.Count(rest, p)
 			rest = strings.ReplaceAll(rest, p, "")
 		}
@@ -1266,7 +1389,14 @@ func boardCount(text string) (counts, creaturesOnly bool) {
 		// plural, "+1/+1 counters on each other creature you control"
 		// (Canopy Gargantuan, #7307). "On each of up to two target
 		// creatures" picks its creatures as it goes on the stack.
-		strings.Contains(text, "+1/+1 counter on each") || pluralCountersOnEach(text)
+		strings.Contains(text, "+1/+1 counter on each") || pluralCountersOnEach(text) ||
+		// Kinscaer Sentry's "where X is the number of attacking
+		// creatures you control" and Rampaging Classmate's "for each
+		// other attacking creature" (#7363). Lightmine Field's "equal to
+		// the number of attacking creatures" damages the attackers, so
+		// "you control" is required: a token first is more damage.
+		strings.Contains(text, "number of attacking creatures you control") ||
+		strings.Contains(text, "for each other attacking creature")
 	others := strings.Contains(text, "for each token") || strings.Contains(text, "number of artifacts")
 	if !strings.Contains(text, " this way") {
 		creatures = creatures || countsKind(text, "for each creature") || countsKind(text, "for each other creature")
@@ -1651,6 +1781,16 @@ var triggerOrderRules = []triggerOrderRule{
 		counts := a.CountsOwnGraveyard && (!a.TakesFromOwnGraveyard || a.ChecksOwnGraveyardSize)
 		return b2f(counts && b.TakesFromOwnGraveyard && !ownFeeder)
 	}},
+	{"evolve before a boost of the others by the creature it compares", func(a, b TriggerTraits, _ int) float64 {
+		// #7376: Pollywog Prodigy's evolve for End-Raze Forerunners
+		// before End-Raze's "other creatures you control get +2/+2"
+		// (seed 601012, turn 11). Evolve compares the two creatures as it
+		// resolves (CR 702.100a, an intervening "if", CR 603.4); the boost
+		// raises the evolving creature but spares the one that entered,
+		// so first it can only fail the comparison. A boost from another
+		// source reaches both, and keeps its place.
+		return b2f(a.EvolvesFor != "" && b.BoostsOthers && b.SourceName == a.EvolvesFor)
+	}},
 	{"tokens before a sacrifice of your choice", func(a, b TriggerTraits, _ int) float64 {
 		// #7337: Mycoloth's Saprolings before Chitterspitter's "you may
 		// sacrifice a token" (seed 470405, turns 7 to 10). The tokens
@@ -1660,6 +1800,19 @@ var triggerOrderRules = []triggerOrderRule{
 		// maker of another player's tokens.
 		maker := a.MakesTokens && !a.TokensForOthers && !a.SacrificesChosen && !a.CountsDeaths && !a.CountsGraveyard
 		return b2f(maker && b.SacrificesChosen)
+	}},
+	{"your exiled cards back before a sacrifice of your choice", func(a, b TriggerTraits, _ int) float64 {
+		// #7403: Ghostway's "return the exiled creatures" before Birthing
+		// Ritual's "you may sacrifice a creature" (seed 770307, turn 11),
+		// and Gisa's put of the creature cards she exiled before Demonic
+		// Taskmaster's "sacrifice a creature other than this creature"
+		// (seed 770006, turn 11). The sacrifice is chosen as it resolves,
+		// so the returned cards first only widen the choice; the Ritual's
+		// "if you control a creature" was true when it triggered (CR
+		// 603.4). A return that counts deaths or the graveyard the
+		// sacrifice feeds keeps its place.
+		back := a.ReturnsExiled && !a.SacrificesChosen && !a.CountsDeaths && !a.CountsGraveyard
+		return b2f(back && b.SacrificesChosen)
 	}},
 }
 

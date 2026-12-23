@@ -278,6 +278,10 @@ type PurposeView struct {
 	// with at least this power and puts its EnteringCounters on any
 	// other (#6595).
 	DrawsAtPower int `json:"draws_at_power,omitempty"`
+	// UnlocksAtPower: the row puts a +1/+1 counter on its target, then
+	// checks for a creature of its controller's with at least this
+	// power (#7380): Fight Rigging 7. Not an amount: Priced ignores it.
+	UnlocksAtPower int `json:"unlocks_at_power,omitempty"`
 	// LoseLifeThatMuch: a life_gain row's target opponent loses as much
 	// life as its controller gained (#6595).
 	LoseLifeThatMuch bool `json:"lose_life_that_much,omitempty"`
@@ -561,6 +565,8 @@ func (p *PurposeView) Priced() bool {
 	// Nor is the damage it deals the creature that fired it, which a
 	// creature token's price reads (#7183, doomed_tokens.go).
 	q.EnteringDamage = 0
+	// Nor the power check after a counter (#7380, power_unlock.go).
+	q.UnlocksAtPower = 0
 	// A team counter doubling is read by its own price, which a Config
 	// may leave off (team_counters.go).
 	q.DoublesTeamCounters = false
@@ -979,6 +985,10 @@ type SweepView struct {
 	// Partial: some permanents of the class are spared by a condition
 	// the view does not name, so Matches is an upper bound.
 	Partial bool `json:"partial,omitempty"`
+	// KeepsOneOfEachType: each affected player keeps a permanent of
+	// each permanent type they control and sacrifices the rest
+	// (Liliana, Dreadhorde General's −9).
+	KeepsOneOfEachType bool `json:"keeps_one_of_each_type,omitempty"`
 }
 
 // EntryCounterView is one reliable own-entry counter amount.
@@ -1102,6 +1112,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		EnteringCounters:            p.EnteringCounters,
 		EnteringDamage:              p.EnteringDamage,
 		DrawsAtPower:                p.DrawsAtPower,
+		UnlocksAtPower:              p.UnlocksAtPower,
 		LoseLifeThatMuch:            p.LoseLifeThatMuch,
 		DrawerLosesLife:             p.DrawerLosesLife,
 		SacrificerPoison:            p.SacrificerPoison,
@@ -1247,6 +1258,8 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 			SparesTarget:  s.SparesTarget,
 			OpponentsOnly: s.OpponentsOnly,
 			Partial:       s.Partial,
+
+			KeepsOneOfEachType: s.KeepsOneOfEachType,
 		}
 	}
 	return v

@@ -472,6 +472,12 @@ type Purpose struct {
 	// Refused unless Fires is creature_enters and both Draws and
 	// EnteringCounters are declared.
 	DrawsAtPower int
+	// UnlocksAtPower: a triggered row that puts a +1/+1 counter on its
+	// target and then checks whether its controller controls a creature
+	// with at least this power (#7380): Fight Rigging 7, whose check
+	// lets its controller play the hidden card free. A reader picks the
+	// creature the counter takes to that power. Not an amount.
+	UnlocksAtPower int
 	// LoseLifeThatMuch: on a life_gain row, the opponent it targets
 	// loses as much life as its controller gained (#6595): Sanguine
 	// Bond. No printed number would be true. Refused unless Fires is
@@ -1746,6 +1752,15 @@ type Sweep struct {
 	// nonwhite, nontoken, without flying, power 4 or greater, with no
 	// counters, of a chosen type. Matches is then an upper bound.
 	Partial bool
+	// KeepsOneOfEachType is set when each affected player chooses a
+	// permanent they control of each permanent type and sacrifices the
+	// rest (#3615 judged37: Liliana, Dreadhorde General's −9). It is
+	// declared with How sacrifice, Matches all_permanents and Partial:
+	// a reader that does not know it prices an upper bound, and one
+	// that does keeps each player's best permanent of each type they
+	// control (CR 110.4: artifact, battle, creature, enchantment, land,
+	// planeswalker).
+	KeepsOneOfEachType bool
 }
 
 // IsZero reports whether the sweep is unset ("not a wipe").
@@ -2034,6 +2049,7 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 	// first half's declaration, else the second's.
 	out.Fires, out.EnteringCounters, out.DrawsAtPower, out.LoseLifeThatMuch, out.DrawerLosesLife = p.Fires, p.EnteringCounters, p.DrawsAtPower, p.LoseLifeThatMuch, p.DrawerLosesLife
 	out.EnteringDamage = p.EnteringDamage
+	out.UnlocksAtPower = max(p.UnlocksAtPower, o.UnlocksAtPower)
 	out.SacrificerPoison, out.SacrificedNoncreatureToken = p.SacrificerPoison, p.SacrificedNoncreatureToken
 	out.CastSpells = p.CastSpells
 	if out.Fires == "" {

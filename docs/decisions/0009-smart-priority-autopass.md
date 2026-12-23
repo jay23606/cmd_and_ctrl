@@ -2539,6 +2539,103 @@ move with a verdict of its own; every other step.
 what stays. Server-side only; the smart-pass agreement fixture holds no
 such frame and is unchanged.
 
+### Amendment of 2026-12-22 (#7334): a target on you matches by what the item does
+
+**Problem.** Q4 (a) had an opponent's item that targets you match
+`protect`, `prevent` and `sac_outlet` whatever the item does. A
+sacrifice outlet only trades away what an edict would take, and
+hexproof or a prevention shield only matters against something that
+harms you. In passaudit11's 96 four-player games, 42 idle stops came
+from items that neither sacrifice nor harm: Atogatog held 13 under
+Go-Shintai's "deals X damage to target player" and Lord Xander's
+discard, and Ms. Bumbleflower's "target opponent draws a card" held
+10.
+
+**The rule (the owner's decisions of 2026-12-22).** An opponent's item
+that targets you matches `sac_outlet` only when it makes you sacrifice,
+and `protect` and `prevent` only when it harms you: damage, life loss,
+discard, mill, or a sacrifice. Exile and destroy count as harm too.
+What the item does is read from Oracle text (`legal.targetOnYouKinds`):
+an ability's own printed clause first (`oracletext.AbilityText`, the
+text the stack shows, #3830), otherwise the whole text of the card it
+comes from, through the card database the server installs at boot
+(`game.OracleRulesText`). Each line is one ability, and an activated
+ability's cost (before the colon) is not read, so Atogatog's "Sacrifice
+an Atog:" is no edict. When the whole card is read for an ability (a
+reflexive trigger, such as Go-Shintai's), the player-targeting line
+whose words cover most of the stack item's label is read alone.
+
+**When it cannot tell, it keeps all three** (the triage suggestion on
+#7334): no card database (a bare engine, the arena), a source with no
+oracle ID (a token that is no copy), a source face down or in a hand or
+library, a copy, an ability granted by another permanent, a card with
+no clause the reading knows targets a player, or a player-targeting clause whose verb is neither harm nor
+one it reads as harmless (draw, gain life, create, scry, investigate,
+untap). A missed response costs the player more than an extra stop.
+
+**Unchanged.** A target on your permanent or your spell, an untargeted
+spell or an ability that declares a sweep or an edict, and the combat.
+
+**Tests.** `TestTargetOnYouReadsWhatTheItemDoes` and
+`TestTargetOnYouReadsTheAbilitysOwnClause` (internal/legal) fail without
+the change. `TestAnswersNowByKind`'s Lightning Bolt case is
+unchanged: its tests install no card database. Server-side only.
+
+### Amendment of 2026-12-22 (#7350): a grant of declaration keywords waits for nothing after blocks
+
+**Problem.** A row that gives its own creature only keywords that
+matter as attackers or blockers are declared (flying, reach, menace,
+fear, intimidate, shadow, horsemanship, skulk, vigilance) kept its
+`combat_grant` match in the declare blockers and first-strike damage
+steps of every fight its creature was in. Blocks are checked as
+blockers are declared (CR 509.1b) and a blocked creature stays blocked
+(CR 509.1h), so after blocks the grant changes nothing. In
+passaudit12's 108 four-player games, Olivia's Dragoon's flying and
+Migloz, Maze Crusher's vigilance and menace held idle stops there.
+
+**The rule.** `declarationOnlyGrant`: a self grant (no team or
+targeted pump, no power, toughness or counters) of only those keywords
+matches no `combat_grant` once blockers are declared. Unchanged: the
+declare attackers step (flying on a creature that could block a flier,
+menace on an attacker being declared), #7109's "can't be blocked" rule,
+and a grant with any other keyword (first strike, trample, deathtouch,
+protection). Haste is left out: it also lets a creature use a {T}
+ability. 66 self rows that declared `combat_grant` with no keyword body
+(Olivia's Dragoon, Cobalt Golem) now declare their keywords, so the rule
+reads them.
+
+**Tests.** `TestAnswersNowDeclarationOnlyGrantWaitsForNothingAfterBlocks`
+(internal/legal) fails 9 of 12 cases on develop. With the rule but
+without the bodies, Cobalt Golem's 3 after-blocks cases still fail.
+Server-side only.
+
+### Amendment of 2026-12-23 (#7373): a redirect matches your own trigger only when it has a target to move
+
+**Problem.** #6523's clause matches any move whose target is the
+viewer's own triggered ability on top of the stack. That is right for a
+copy (Strionic Resonator) or a counter of your own, which change what
+resolves. A redirect whose only slot declares `Redirects` (#6764:
+Deflecting Swat, Misdirection, Divert, Bolt Bend) can also target any
+trigger, but changing the targets of an item that has none does nothing
+(CR 115.7). In passaudit13's 108 four-player games (develop
+`a9711da6d`), Deflecting Swat was the only matched move in 78 idle stops
+on a stack of the viewer's own items: its own Ragavan, Reckless
+Fireweaver, Psychosis Crawler and Sword of the Animist triggers, none of
+which targets.
+
+**The rule.** A move aimed at the viewer's own top trigger matches
+through #6523 unless that target slot only redirects and the trigger has
+no target. A trigger with a target (Terror of the Peaks' damage) still
+matches a redirect. Copies, counters, the source clause (#7052), the
+Stella Lee clause and the copying-trigger clause (#6999) are unchanged.
+The move otherwise keeps its own verdict: Deflecting Swat declares
+`remove`, so it carries none and the own-stack carve-out (#323) passes.
+
+**Tests.** `TestAnswersNowRedirectAtOwnUntargetedTriggerKeepsItsVerdict`
+(internal/legal) fails without the change;
+`TestAnswersNowRedirectAtOwnTargetedTriggerAnswersIt` and the #6523 and
+#6999 tests pass. Server-side only, no fixture change.
+
 ## Context
 
 S13 shipped the per-step "stops" grid and a global `autoPassPriority`
@@ -2849,3 +2946,46 @@ row declares an extra combat).
 **Tests.** `TestAnswersNowExtraCombatGrantMatchesOnlyTheSeatsOwnCombat`
 and `TestAnswersNowNajeelaInAnOpponentsCombat` (internal/legal) fail
 without the change. Server-side only.
+
+### Amendment of 2026-12-23 (#7391): "target creature can't be blocked" matches only your attacker before blocks
+
+**Problem.** About 80 catalog rows and spells are built from
+`effects.CantBeBlockedUntilEOT(slot, 0, 0)` alone: Thassa, God of the
+Sea's "{1}{U}: Target creature you control can't be blocked this turn",
+Higure, the Still Wind, Merfolk Sovereign, Rogue's Passage, Deepfathom
+Skulker. Most declare no kind, so they kept the targeted class and
+stopped the viewer under every opponent's item, in their upkeep and draw
+step and at every opponent's end step; through #7132 they also matched
+the viewer's own attacker after blockers were declared. Infiltrate,
+Teleport and Key to the City declare `combat_grant` on the same body,
+which matched every combat that involves the viewer, an attack on them
+included. passaudit14 counted 80 idle stops held only by such rows in
+108 games.
+
+**The rule.** A cast or activation whose purpose is that clause and
+nothing else (no kind or only `combat_grant`, every target clause a
+benefit until end of turn whose pump is `cant_be_blocked` alone, no other
+field) carries `answers_now: true` only in the declare attackers step
+when it targets one of the viewer's attacking creatures, and `false`
+everywhere else. Evasion is checked as blockers are declared (CR 509.1b)
+and a blocked creature stays blocked (CR 509.1h), so after blocks, on a
+creature that isn't attacking, and in an attack on the viewer the grant
+changes nothing. With only the viewer's own items on the stack it is
+`false` there too: the viewer gets priority again in the step once they
+resolve (CR 117.3b), as #7166 reads the viewer's own items. At the viewer's own beginning of combat with no
+opponent's item on the stack it keeps no verdict, as the owner decided
+on 2026-10-31 for animate and `combat_grant` moves. This is #7109's rule
+for "this creature can't be blocked", extended to the targeted form.
+
+**Given up.** Nothing a player could use: a move that also pumps, grants
+a keyword, draws, or sacrifices something as a cost keeps its kinds
+(Taigam's Strike's "+2/+0 and can't be blocked" still matches as a pump).
+Manual priority and the stops grid are unchanged.
+
+**Tests.** `TestAnswersNowTargetedEvasionOnlyInYourDeclareAttackers`
+(internal/legal) pins Thassa and Infiltrate in your attack before and
+after blocks (and before blocks under your own trigger and under an
+opponent's ability), in an attack on you, under an opponent's Murder, at an
+opponent's end step and at your own beginning of combat; it fails
+without the change. `TestAnswersNowTargetedEvasionWithMoreKeepsItsVerdict`
+pins the pump case. Server-side only.

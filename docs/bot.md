@@ -499,7 +499,11 @@ answer of its own (`aiseat/heuristic/replacement.go`, `dredge.go`):
   cast more before the land would untap anyway (spells and its commander on
   its own turn, instants and flash otherwise), and only when the mana is
   worth more than the life at `LifeCostValue`'s price, which rises steeply
-  near death. At 2 life it never pays 2.
+  near death. At 2 life it never pays 2. With `Config.ShockPayNeedsTarget`
+  (#7378, judged36), a hand card whose spell needs a target it has none of
+  now (`handCardHasNoTarget`, as the land drop reads it since #6625) buys
+  nothing: on turn 1 Hallowed Fountain paid 2 life for Path to Exile with
+  no creature on the table. Off is the arena's `heuristic-shockpaysblind`.
 - **"Enter as a copy of"** (`copy_target`): the most valuable permanent on
   offer, as the bot's own. It used to take the first answer, which declines,
   so a Clone entered as a 0/0 and died. A legendary permanent the bot
@@ -734,6 +738,25 @@ top of `PriceClampDraws` and `ClampKillsFirst`:
 `BaselineConfig()` turns all three off; `heuristic-clampwholeloss`,
 `heuristic-clampdeathsfree` and `heuristic-impulsenomana` seat today's
 heuristic without one.
+
+**A token the clamp kills costs a one-mana card at most** (#7364
+`ClampCapsTokens`, `clamp_loss.go`). `ClampReplacementLoss` caps a card, but
+a token has no card to cast again, so its whole body was charged, and flying
+made a 1/1 Thopter 2.95 against the clamp's two cards at 2.40. The bot left
+six Thopters unclamped and re-equipped the clamp onto Wurmcoil Engine, its
+own host, about 20 times (judged35, `judged-8ed14473-2798-s2`). A token is
+now charged no more than a one-mana creature card: `Weights.Hand` plus one
+`PermanentPerMana` (1.70). `BaselineConfig()` turns it off;
+`heuristic-clamptokenbody` seats today's heuristic without it.
+
+**Myr Battlesphere taps its Myr** (#7365 `PriceTapXHits`, `tap_x_hit.go`).
+Its attack trigger asks "tap X untapped Myr you control" as a `choose_cards`
+whose rows declare nothing, so every answer was the flat 0.50 and the first,
+"choose nothing", won (`judged-6eddd497-3018-s0`). Each named permanent is
+now two points of `DamageToOpponent` (the X damage and the +X/+0) less what
+tapping it costs (`tapCreatureCost`). Battle Myrsphere asks the same question
+of its battles. `BaselineConfig()` turns it off; `heuristic-tapxflat` seats
+today's heuristic without it.
 
 **A pick is priced by where the card goes** (#7147, `library_pick.go`).
 Four picks used `cardValue`, a card's worth as a board piece:
@@ -2168,6 +2191,13 @@ bot's own winning board is worth less than nothing.
 - A sweep marked `partial` takes half of each permanent it matches,
   because the view does not say which ones it spares.
 - `opponents_only` spares the bot's own permanents.
+- `keeps_one_of_each_type` (#7399, #3615 judged37: Liliana, Dreadhorde
+  General's −9) is a sacrifice of all permanents, declared `partial`, in
+  which each affected player keeps one permanent of each type. With
+  `Config.PriceKeepOneOfEach` (`keep_one.go`) it takes every permanent but
+  each player's most valuable artifact, battle, creature, enchantment,
+  land and planeswalker, instead of half of each. `BaselineConfig()` turns
+  it off; `heuristic-keeponeflat` seats today's heuristic without it.
 - A counted amount (`amount_counted`, #6703) is counted on today's board
   with `CountSweeps` on (`sweep_count.go`): the bot's permanents of
   `count_subtype` (Olivia's Wrath's Vampires, Mutilate's Swamps), its
@@ -2399,7 +2429,24 @@ return before Gray Merchant of Asphodel's drain): devotion counts the
 mana symbols of the permanents there as the drain resolves, and a plain
 token has no mana cost, so it is not moved (#7096). Mimic Vat's optional
 imprint resolves before Patron of the Vein's exile of the same dying card,
-whose counters do not depend on the exile (#7100). A +1/+1 counter put on
+whose counters do not depend on the exile (#7100). Nightmare Shepherd's
+"you may exile it. If you do, create a token that's a copy" (Kinzu's
+"pay 2 life and exile it", Timothar's "pay {1}") is the same kind of take,
+so it resolves before Moldgraf Monstrosity's "exile it, then return two
+creature cards", whose return happens whether or not its exile found the
+card, and before Murderous Rider's move (#7390). Sage-Eye Avengers' "if
+its power is less than this creature's power" and Carmen, Cruel
+Skymarcher's "mana value less than or equal to Carmen's power" read their
+source's power as they resolve, so the Avengers' own Melee, or Gleam of
+Battle's counter on Carmen, goes first; another creature's Melee keeps its
+place (#7393). Morbid's "if a creature died this turn" right after the
+trigger condition is an intervening "if", already true when it triggered,
+so it is no count of deaths: Mobilize's sacrifice of the Warriors no longer
+goes before Muster the Departed's populate (#7402). A return of your exiled
+cards to the battlefield (Ghostway's "return the exiled creatures", Gisa,
+Glorious Resurrector's put) resolves before a sacrifice of your choice
+(Birthing Ritual, Demonic Taskmaster), which can then choose among them; a
+return to a hand or under an owner's control keeps its place (#7403). A +1/+1 counter put on
 the creature that entered (Llanowar Reborn's graft, The Great Henge)
 resolves before what reads that creature's toughness or power (Pantlaza,
 Sun-Favored's discover X, Trostani), #7101. "You draw a card and lose 1
@@ -2498,6 +2545,16 @@ A count of creatures "with power 2 or less" (Arabella, Abandoned Doll)
 resolves before a +1/+1 counter, a pump of +1 or more power or a
 doubling of power, which can only take a creature out of it; Haazda
 Vigilante's target with that ceiling goes first the same way (#7291).
+Kinscaer Sentry's "X is the number of attacking creatures you control"
+and Rampaging Classmate's "for each other attacking creature" count
+attackers, so Adeline's tapped and attacking Humans go first; Lightmine
+Field's damage "equal to the number of attacking creatures" keeps its
+place, since more attackers is more damage to them (#7363). Evolve goes
+before the creature that entered's own boost of the others (End-Raze
+Forerunners' "other creatures you control get +2/+2", Ridgescale Tusker's
+counters): evolve compares the two creatures as it resolves, and the boost
+raises only the evolving one. A boost from another source reaches both and
+keeps its place (#7376).
 The
 expert check behind these is
 in bot-testing.md, [Trigger prompts a player
@@ -3076,6 +3133,17 @@ colour earned 0.5: the bonus paid for the colour a spell added to the
 need, so a Commander's Sphere hand kept Benthic Anomaly, a blue
 seven-drop, over Talisman of Hierarchy beside two lands. The measurement
 is in [bot-testing.md](bot-testing.md#mulligan-audit-mull1-kept-hands-against-the-same-hands-thrown-back-3615-s75).
+
+`Config.OpeningRampCoversLand` (on; off in `BaselineConfig` and the
+arena's `heuristic-rampnocover`, #6768) is the opening's side of
+`Config.RockCoversLand`: a keep of six or more that holds ramp its lands
+cast early (the ramp `openingRamp` keeps at a land's floor) counts it as
+the last of its four wanted lands, so the fourth land is a surplus land
+and there is no half-price fifth. Before it, seed 123048 (boros-voltron,
+one mulligan) kept four lands, Sol Ring and Sword of Vengeance and put
+Swords to Plowshares, its only answer, on the bottom: Swords keeps its
+mana value, 1, below a fourth land's 2.5. It now bottoms a Mountain. A
+five-card keep's three lands are untouched.
 
 ### Which land a search takes (#2677)
 
@@ -3768,6 +3836,19 @@ life, Sacrifice another creature" used to leave a chump blocker to die
 for nothing where Viscera Seer sacrificed it. `BaselineConfig()` turns
 it off; `heuristic-nodoomedlife` seats today's heuristic without it.
 
+With `DoomedAtFirstSight` on (#7372, `doomed_first_sight.go`), only a
+permanent the bot already controlled when the item that dooms it was
+first seen on the stack takes that bar. A token made in response was
+never something the bot was about to lose, and when each sacrifice makes
+the next one nothing else bounds it: under Calamity of Cinders, every
+Squirrel sacrificed to Woe Strider made a Treasure (Pitiless Plunderer)
+and a new Squirrel (Chatterfang), and the bot activated Woe Strider 118
+times in one window until the table's wall clock ran out. Now it
+sacrifices the Squirrels that were there when the sweep was cast and
+stops. The sacrifice keeps its price; only the bar is withheld.
+`BaselineConfig()` turns it off; `heuristic-doomedreborn` seats today's
+heuristic without it.
+
 With `DoomedCounters` on (#6682, `doomed_counters.go`), counters a cost
 removes from such a permanent cost their price times the same chance of
 keeping it, and a move whose only non-mana costs are such counters (and
@@ -4315,6 +4396,17 @@ permanent", with "nontoken", "attacking" and "or" read too; a bullet the
 reader does not understand keeps its price. `heuristic-emptyedicts`
 turns it off.
 
+A modal bullet that grows a creature is not removal either (#7347). With
+`Config.CounterBulletIsGift` (`counter_bullets.go`) a chosen mode whose
+bullet reads "Put a +1/+1 counter (or N +1/+1 counters) on target
+creature" and declares nothing is priced by what the counters add to the
+picked creature's body: a gain at the bot's own creature (times its
+counter doublers), the same amount as a loss at another player's, and its
+removal price is taken back. Dromoka's Command's counter on an opponent's
+Twinblade Assassins had priced as removing the Assassins (+9.35 with the
+sacrifice against +2.20 on the bot's own Undercover Crocodelf); it now
+goes on the Crocodelf. `heuristic-counterbulletflat` seats the switch off.
+
 Three readings narrow it (#7088, #7086, S75). With
 `Config.ExileIgnoresIndestructible` a cast whose purpose (card, modes or
 kicker) declares `RemovesByExile` keeps the whole price at an
@@ -4434,6 +4526,19 @@ With `Config.BeneficialLandsSkipCreatures` (`beneficial_pick.go`), a
 Beneficial pick whose clause picks a land and no creature ranks a land
 that is also a creature (Forest Dryad) below the bot's other lands: the
 counter is lost with the creature. `heuristic-landpickcreatures` turns
+it off; `BaselineConfig` leaves it off.
+
+With `Config.PowerUnlockPicks` (`power_unlock.go`, #7380), a trigger of
+the bot's own that puts a +1/+1 counter on its pick and then checks for
+a creature with power N or greater declares N on its row
+(`Purpose.UnlocksAtPower`, `unlocks_at_power`: Fight Rigging's 7, whose
+check lets its controller play the hidden card free). When no creature
+of the bot's has that power yet and a pick on offer reaches it with the
+counter, a pick that reaches it is worth one card (`Weights.Hand`) and
+one that does not is worth nothing. Before it the pick had no price of
+its own. On dsc-jump-scare's round 6 (`judged-2f651eeb-987-s0`) the
+counter went on Zimone, 4/4 to 5/5, beside a 6/6 Fear of Sleep
+Paralysis that the counter takes to 7. `heuristic-powerunlockflat` turns
 it off; `BaselineConfig` leaves it off.
 
 With `Config.StunSkipsStunned` (`stun_picks.go`, #7099), a trigger of
@@ -6330,7 +6435,13 @@ over Read the Bones and Mana Drain (`judged-0dcc07de-1350-s3`).
 `Config.HoldAttackBounce` makes an attackers-only sweep (Aetherize) a hold
 card while an opponent can attack for the bot's life, at the shield's
 lethal chance. `heuristic-noeotdrawroom` and `heuristic-noattackbouncehold`
-turn them off. `Config.CounterGuardsKill` (`kill_guard.go`) holds a
+turn them off. `Config.AttackBounceSweepsBoard` also holds it, with no
+lethal attack, for the creature tokens of one opponent that can attack in
+its next turn, priced as a bounce sweep takes them (a returned token is
+gone, whoever the attack was at), at a 0.5 chance that opponent attacks:
+Aetherize kept up over a sorcery-speed Fact or Fiction against twenty
+tokens (`judged-ff35719f-804-s2`). A nontoken creature comes back from the
+hand, so it is not counted. `heuristic-attackbouncelethal` turns it off. `Config.CounterGuardsKill` (`kill_guard.go`) holds a
 counterspell at `KillGuardValue` (8.0), at the chance an opponent facing
 its death casts an answer (0.7 per live opponent with cards), while the
 bot's next swing already kills the one opponent left: Swan Song kept up
@@ -6431,6 +6542,19 @@ would not cast it: on curated A (seed 142006, round 6) Titania's Command at six 
 Benthic Druid behind Rejuvenating Springs, and the bot then cast Tatyova
 and Courser of Kruphix, which Tatyova first also pays for. A payoff the
 search cannot price (X, an additional cost) keeps the old condition.
+
+With `LandfallPayoffBestCast` (#7379, on; off in `BaselineConfig` and the
+arena's `heuristic-landbeforebestpayoff`) neither condition holds back a
+payoff that is the best-priced cast on offer, when the land makes no
+hand card payable that is not payable now. The bot casts it this turn
+whichever goes first, and the land's mana joins what is left. On
+dsc-jump-scare's round 4 (`judged-2f651eeb-520-s0`, judged36's seed
+951908) the spend search kept Island first for Fight Rigging and
+Experimental Lab (+1.50, +2.30), which the bot was not going to cast
+over Zimone, Mystery Unraveler (+6.65). The Island then went in before
+Zimone, and its manifest dread was lost. Zimone's landfall row now
+declares its body as `LandfallPayoff` `tokens: 1`. The face-down 2/2 is
+not a token, but it is the creature the turn's first land makes.
 
 **A landfall payoff is cast before a land spell** (#6765,
 `LandfallPayoffBeforeRamp`, `landfall_first.go`). The turn plan cast
@@ -7004,6 +7128,16 @@ Mystic Confluence's bounce mode now declares that it answers a creature
 (as Unsummon does), so returning the bot's own creature is priced as the
 loss it is: returning its own Sun Titan three times was the mode proxy,
 3.00, above drawing three (2.40), outside any kill line.
+
+Outside a kill, each counter was still priced on its own: the damage at
+the player against one counter's power and toughness. Close to death a
+seat's life is dear, so a 7/7 Ballista fired all seven counters at a
+seat on 8 and left it on 1, with no creature left (#7362). With
+`Config.PingsKeepTheBody` (on, `ping_body.go`), a ping at a player paid
+with the +1/+1 counters of the bot's own creature is held unless it is
+the `ping kill` above or the creature is dying anyway (#6682's
+`DoomedCounters`). A ping at a creature or a planeswalker keeps its
+price. Off is the arena's `heuristic-pingsspendbody`.
 
 `BaselineConfig()` turns the pings off; `heuristic-nopings` seats today's
 heuristic without them. The measurement is in
@@ -7916,7 +8050,7 @@ sees exactly the filtered `aiseat.Input` it would see at a real table.
 
 | Flag | What it does |
 |---|---|
-| `--seats` | one contestant per chair, comma-separated. 2–4 chairs. A contestant is a tier, `heuristic-baseline`, `heuristic-nohastetap`, `heuristic-delveflat`, `heuristic-sylvanflat`, `heuristic-discardmissesgraveyard`, `heuristic-noreturnedcards`, `heuristic-nomassgoad`, `heuristic-stealsdoomed`, `heuristic-owncastlifefree`, `heuristic-preconrowsflat`, `heuristic-blindpicks`, `heuristic-unusedrows`, `heuristic-rampcurve`, `heuristic-sourcecounters`, `heuristic-noexert`, `heuristic-noplan`, `heuristic-notemporary`, `heuristic-noidleanswers`, `heuristic-noreconfigure`, `heuristic-nooutnumber`, `heuristic-nolandorder`, `heuristic-nogrants`, `heuristic-nomanasink`, `heuristic-sparetokens`, `heuristic-noriders` or `heuristic-noteampumps`. `heuristic-noteampumps` disables only #4320's team-pump price (`PriceTeamPumps`). `heuristic-noriders` disables only #4978's rider prices (`PriceRiders`: scry, learn, discover, amass and the Ring). `heuristic-cantblock` turns ON #4977's price of "can't block" by the attack it opens (`PriceCantBlock`), which today's heuristic ships with off. `heuristic-noresolutionmana` disables only #4980's price of the mana a row adds on a counted resolution (`PriceResolutionMana`, Soulbright Seeker's third). `heuristic-sparetokens` turns ON #4991's spare-token sacrifice price (`PriceSpareTokens`), which today's heuristic ships with off. `heuristic-rampcurve` turns ON #5084's ramp curve for a land search that sacrifices its source (`PriceRampCurve`), which today's heuristic ships with off. `heuristic-sourcecounters` turns ON #5083's price of a row's +1/+1 counter on its own source (`PriceSourceCounters`), which today's heuristic ships with off. `heuristic-triggermana` turns ON #4770's count of triggered mana in the turn plan's mana model (`PlanTriggerMana`, [The mana model](#the-mana-model)), which today's heuristic ships with off. `heuristic-nosparemana` disables only #5085's spare mana-rock sacrifice price (`PriceSpareManaSources`). `heuristic-nomanasink` disables #4559's mana-sink ordering and graveyard-exile pricing (`SinkManaLast`, `PriceGraveyardExile`). `heuristic-nolandorder` disables only #4317's land-drop ordering (`OrderLandDrops`). `heuristic-nooutnumber` disables only #4316's late-attacker loss pricing (`PriceOutnumberLoss`). `heuristic-noreconfigure` disables only #4321's reconfigure pricing (`PriceReconfigure`). `heuristic-noidleanswers` disables only #4318's defensive-row pricing (`PriceAnswerOnlyRows`). `heuristic-baseline` is the heuristic frozen as it priced cards before S66 ([ADR 0126](decisions/0126-bots-that-play-their-decks.md) §1, `heuristic.BaselineConfig`). `heuristic-noexert` is today's heuristic with [ADR 0130](decisions/0130-exert.md) §9's exert pricing off, to measure that pricing alone. `heuristic-noplan` is today's heuristic with [ADR 0136](decisions/0136-planning-the-turns-mana.md)'s turn plan off (`PlanTurnMana`), to measure the plan alone. `heuristic-notemporary` is today's heuristic with #4302's pricing of a change until end of turn off (`PriceTemporaryEffects`). `heuristic-nogrants` is today's heuristic with #4312's grant saves and evasion grants off (`PriceGrantSaves`, `PriceEvasionGrants`). `heuristic-xpumps` turns ON #4976's price of a pump of the announced X (`PriceXPumps`), which today's heuristic ships with off. `heuristic-nohastetap` disables only #4324's price of haste by the {T} ability it unlocks (`PriceHasteTapRows`). `heuristic-nostackdoom` disables only #3615's price of removal at a permanent the stack already removes (`PriceStackDoom`), and `heuristic-noidlepumps` only #3615's hold on a toughness-only self pump with nothing to stop (`PriceIdlePumps`). `heuristic-noutilitybodies` disables only #3615's floor under a creature cast with ability rows (`PriceUtilityBodies`). `heuristic-nolethaltrim` disables only #3615's trim of an all-in swing to one seat and no overkill (`TrimLethalPush`). `heuristic-nocounterrelevance` disables only #3615's price of a counter by what the countered spell does to the bot (`PriceCounterRelevance`). `heuristic-noattackersweeps` reads Aetherize's attacking-creatures sweep as every opposing creature, as before #3615 (`PriceAttackerSweeps`). `heuristic-nowastedtargets` disables only #3615's price of an instant's or a sorcery's pick that removes nothing, an indestructible permanent or one picked twice (`PriceWastedTargets`), and `heuristic-nostackremoval` only its reading of undeclared removal on the stack (`PriceStackRemoval`). `heuristic-noownremoval` prices removal at the seat's own permanent as a pump again, as before #6566 (`PriceOwnRemoval`), and `heuristic-notokenremoval` one-for-one removal at an opposing token as at any permanent, as before #6568 (`TokenRemovalShare` 1). `heuristic-nobeneficialpicks` prices a trigger's beneficial pick as any other pick, as before #6572's flag (`PriceBeneficialPicks`). `heuristic-nodestroyindestructible` prices a destroy trigger's or row's pick of an indestructible permanent as removal, as before #6699 (`PriceDestroyIndestructible`). `heuristic-nobeneficialrows` prices an activation's beneficial pick and Liliana of the Dark Realms' sign as before #6715 (`PriceBeneficialRows`). `heuristic-nofreechoicevalue` answers Agitator Ant's counters, explore's graveyard confirm and Brainstorm's put-back order as before #6764 (`PriceFreeChoiceValue`). `heuristic-notargetoutcomes` prices a trigger's fight, undeclared ping, Terastodon, Druid Class and Bojuka Bog picks, and declared damage at a seat in danger, as before #6763 (`PriceTargetOutcomes`). `heuristic-nolifelinkdrain` prices a team lifelink grant after blocks by the power it adds, as before #6919 (`LifelinkTeamDrain`). `heuristic-nodrawpunishers` prices a draw under an opponent's Sheoldred by its cards alone, as before #6920 (`PriceDrawPunishers`). `heuristic-nosacpunishers` prices a sacrifice under an opponent's Bloodroot Apothecary by the permanent alone, as before #7023 (`PriceSacrificePunishers`). `heuristic-nospreadtriggers` aims each of its own triggers at the best pick even when a batch-mate already takes it, as before #7025 (`SpreadTriggerPicks`). `heuristic-noattackpunishers` reads Aurelia, the Law Above as a body, as before #6922 (`AttackPunishers`). `heuristic-nopunisherkill` declares an all-in kill's attackers in the push's own order past an opponent's Aurelia threshold, as before #6922's second item (`PunisherKill`). `heuristic-nopickedremoval` leaves Council's Judgment at the cast floor, votes by board value and prices Kalonian Hydra at its size now, as before #6921 (`PricePickedRemoval`, `RemovalSeesAttackGrowth`). `heuristic-nopressleader` chooses an attack's seat without pressing a runaway leader, as before #6985 (`PressRunawayLeader`). `heuristic-noblockdrains` calls a combat survivable without the life the attackers' lifelink drains (Marauding Blight-Priest) take, as before #6791's drain slice (`BlockLifeGainDrains`). `heuristic-nosacrificepayoffs` answers every optional "you may sacrifice X. When you do, …" prompt with nothing, as before #6984 (`PriceSacrificePayoffs`). `heuristic-noengines9` charges a land given up for Yuma's draw its board value, prices Ghostly Pilferer's "can't be blocked" as an answer and Chatterfang's "+X/-X" as a benefit, as before #6984 and #6809 (`SacrificeSurplusLands`, `PriceSelfEvasion`, `PricePlusMinusX`). `heuristic-noengines10` prices a copy of Hakbal of the Surging Soul's combat explore at nothing, as before #6809's last Strionic Resonator window (`PriceCopiedTeamCounters`). `heuristic-noanimateattacks` prices Llanowar Loamspeaker's animated land at the flat activation price, as before #6665's animate slice (`PriceAnimateAttacks`). `heuristic-noshrinkpicks` gives up the cheapest creature to Plague Belcher's -1/-1 counters, as before #6699 (`PriceShrinkPicks`). `heuristic-notappicks` prices a tap-only ability's pick of an opposing creature as removal, already tapped or not, as before #6968 (`PriceTapPicks`). `heuristic-holdthroughcleanup` holds an instant through the bot's own end step into the cleanup's discard, as before #6969 (`ReleaseBeforeCleanup`), and `heuristic-nokillmargin` prices a secured kill's spare attackers on their own, as before #6970 (`MarginAtAnswerableKill`). `heuristic-tutorweight1` prices a tutored card at one card drawn (`TutorWeight` 1.00), as before #3615's pass 5. `heuristic-nountappicks`, `heuristic-nopiles`, `heuristic-nosurveil`, `heuristic-nosacrificeloss`, `heuristic-noscrysources`, `heuristic-notaxbeforemain` and `heuristic-nodiscardsources` each disable one of #3615's [pending-choice answers](#pending-choice-answers-3615-s75), and `heuristic-nochoicepicks` the first five together. `heuristic-nocommanderfirst` prices the commander's first cast like a recast, as before #3615 (`CommanderFirstCastBonus`). `heuristic-nostrikeorder` disables only #3615's damage-step reading of an attack's blockers (`AttackStrikeOrder`). `heuristic-nodoomedlife` keeps a sacrifice outlet whose cost includes life off the dying-anyway bar, as before #6961 (`DoomedLifeOutlets`). `heuristic-noblockerremoval` leaves a removal spell's blocker out of the kill search, as before #6699 (`KillRemovesBlockers`). `heuristic-nofacedownblocker` counts a blocker gone when its removal hands its controller a face-down 2/2 (Reality Shift), as before #6724's manifest slice (`KillCountsFaceDown`). `heuristic-nolandspendrocks` prices the land drop's spend without a rock cast this turn or a land's trigger mana, as before #7050 (`LandSpendRocks`). `heuristic-freespecials` lets a special action spend a held answer's mana, as before #7115 (`HoldUpChargesSpecials`). `heuristic-shieldlifeonly` holds a shield against lethal life damage alone, `heuristic-millsfree` takes a "you may mill" or a self-mill row whatever its library holds, as before #7116 (`HoldCommanderShields`). `heuristic-lifeproxystack` adds the life-payment proxy to a declared payoff, as before #7117 (`DeclaredRowsPayLife`). `heuristic-threatenremoval` prices a threaten as removal, as before #7025 (`PriceThreatens`). `heuristic-earlyfaceburn` prices burn at a duel opponent's face out of reach as before #7186 (`DuelFaceBurnReach`). `heuristic-landaurashare` prices a buff Aura on the bot's own land at a quarter of the land, as before #7137 (`WholeLandAuraBenefit`). `heuristic-nopopulate` prices populate and proliferate riders at nothing, as before #7041 (`PricePopulateProliferate`). `heuristic-noforcedattacks` keeps Bident of Thassa's forced attack at the flat activation price, as before #7041 (`PriceForcedAttacks`). `heuristic-riderlifeproxy` pays the life-payment proxy on a rider row or a Harmful row, as before #7187 (`RiderRowsPayLife`). `heuristic-lostkeepscards` keeps its creature cards home when the next swing kills either way, as before #6791 (`BlockDeadEitherWay`). `heuristic-declinedrawsfree` ignores the card a declined land offer draws, as before #6764 (`PriceDeclineDraws`). `heuristic-walkerlandsflat` prices a planeswalker's cast by its body and loyalty alone, as before #6715 (`PriceLandingAbility`). `heuristic-clockflat` is today's heuristic with a commander's removal capped at its tax until its next hit kills (#6719). `heuristic-tokenengineflat` is today's heuristic with an opposing token maker about to kill the bot priced as its body (#6719). `heuristic-discardmissesgraveyard` prices a discard pick blind to a payable flashback and to a spell whose own life loss would kill the bot, as before #7242 (`DiscardSeesGraveyard`). `heuristic-nomassgoad` keeps a mass goad's cast (Disrupt Decorum) at the flat proxy, as before #7154 (`PriceMassGoad`). `heuristic-copylandflat` is today's heuristic with Copy Land copying the first land offered (#7260). `heuristic-sylvanflat` prices Sylvan Library's pick as a discard and pays life for a land it can't play this turn, as before #7302 (`PriceSylvanPick`). `heuristic-delveflat` is today's heuristic paying a delve spell in mana whenever it can, as before #7318 (`DelveSavesMana`). Arena names only; the lobby and `GET /bot/options` never offer them. |
+| `--seats` | one contestant per chair, comma-separated. 2–4 chairs. A contestant is a tier, `heuristic-baseline`, `heuristic-nohastetap`, `heuristic-delveflat`, `heuristic-doomedreborn`, `heuristic-sylvanflat`, `heuristic-discardmissesgraveyard`, `heuristic-noreturnedcards`, `heuristic-nomassgoad`, `heuristic-stealsdoomed`, `heuristic-owncastlifefree`, `heuristic-preconrowsflat`, `heuristic-blindpicks`, `heuristic-unusedrows`, `heuristic-rampcurve`, `heuristic-sourcecounters`, `heuristic-noexert`, `heuristic-noplan`, `heuristic-notemporary`, `heuristic-noidleanswers`, `heuristic-noreconfigure`, `heuristic-nooutnumber`, `heuristic-nolandorder`, `heuristic-nogrants`, `heuristic-nomanasink`, `heuristic-sparetokens`, `heuristic-noriders` or `heuristic-noteampumps`. `heuristic-noteampumps` disables only #4320's team-pump price (`PriceTeamPumps`). `heuristic-noriders` disables only #4978's rider prices (`PriceRiders`: scry, learn, discover, amass and the Ring). `heuristic-cantblock` turns ON #4977's price of "can't block" by the attack it opens (`PriceCantBlock`), which today's heuristic ships with off. `heuristic-noresolutionmana` disables only #4980's price of the mana a row adds on a counted resolution (`PriceResolutionMana`, Soulbright Seeker's third). `heuristic-sparetokens` turns ON #4991's spare-token sacrifice price (`PriceSpareTokens`), which today's heuristic ships with off. `heuristic-rampcurve` turns ON #5084's ramp curve for a land search that sacrifices its source (`PriceRampCurve`), which today's heuristic ships with off. `heuristic-sourcecounters` turns ON #5083's price of a row's +1/+1 counter on its own source (`PriceSourceCounters`), which today's heuristic ships with off. `heuristic-triggermana` turns ON #4770's count of triggered mana in the turn plan's mana model (`PlanTriggerMana`, [The mana model](#the-mana-model)), which today's heuristic ships with off. `heuristic-nosparemana` disables only #5085's spare mana-rock sacrifice price (`PriceSpareManaSources`). `heuristic-nomanasink` disables #4559's mana-sink ordering and graveyard-exile pricing (`SinkManaLast`, `PriceGraveyardExile`). `heuristic-nolandorder` disables only #4317's land-drop ordering (`OrderLandDrops`). `heuristic-nooutnumber` disables only #4316's late-attacker loss pricing (`PriceOutnumberLoss`). `heuristic-noreconfigure` disables only #4321's reconfigure pricing (`PriceReconfigure`). `heuristic-noidleanswers` disables only #4318's defensive-row pricing (`PriceAnswerOnlyRows`). `heuristic-baseline` is the heuristic frozen as it priced cards before S66 ([ADR 0126](decisions/0126-bots-that-play-their-decks.md) §1, `heuristic.BaselineConfig`). `heuristic-noexert` is today's heuristic with [ADR 0130](decisions/0130-exert.md) §9's exert pricing off, to measure that pricing alone. `heuristic-noplan` is today's heuristic with [ADR 0136](decisions/0136-planning-the-turns-mana.md)'s turn plan off (`PlanTurnMana`), to measure the plan alone. `heuristic-notemporary` is today's heuristic with #4302's pricing of a change until end of turn off (`PriceTemporaryEffects`). `heuristic-nogrants` is today's heuristic with #4312's grant saves and evasion grants off (`PriceGrantSaves`, `PriceEvasionGrants`). `heuristic-xpumps` turns ON #4976's price of a pump of the announced X (`PriceXPumps`), which today's heuristic ships with off. `heuristic-nohastetap` disables only #4324's price of haste by the {T} ability it unlocks (`PriceHasteTapRows`). `heuristic-nostackdoom` disables only #3615's price of removal at a permanent the stack already removes (`PriceStackDoom`), and `heuristic-noidlepumps` only #3615's hold on a toughness-only self pump with nothing to stop (`PriceIdlePumps`). `heuristic-noutilitybodies` disables only #3615's floor under a creature cast with ability rows (`PriceUtilityBodies`). `heuristic-nolethaltrim` disables only #3615's trim of an all-in swing to one seat and no overkill (`TrimLethalPush`). `heuristic-nocounterrelevance` disables only #3615's price of a counter by what the countered spell does to the bot (`PriceCounterRelevance`). `heuristic-noattackersweeps` reads Aetherize's attacking-creatures sweep as every opposing creature, as before #3615 (`PriceAttackerSweeps`). `heuristic-nowastedtargets` disables only #3615's price of an instant's or a sorcery's pick that removes nothing, an indestructible permanent or one picked twice (`PriceWastedTargets`), and `heuristic-nostackremoval` only its reading of undeclared removal on the stack (`PriceStackRemoval`). `heuristic-noownremoval` prices removal at the seat's own permanent as a pump again, as before #6566 (`PriceOwnRemoval`), and `heuristic-notokenremoval` one-for-one removal at an opposing token as at any permanent, as before #6568 (`TokenRemovalShare` 1). `heuristic-nobeneficialpicks` prices a trigger's beneficial pick as any other pick, as before #6572's flag (`PriceBeneficialPicks`). `heuristic-nodestroyindestructible` prices a destroy trigger's or row's pick of an indestructible permanent as removal, as before #6699 (`PriceDestroyIndestructible`). `heuristic-nobeneficialrows` prices an activation's beneficial pick and Liliana of the Dark Realms' sign as before #6715 (`PriceBeneficialRows`). `heuristic-nofreechoicevalue` answers Agitator Ant's counters, explore's graveyard confirm and Brainstorm's put-back order as before #6764 (`PriceFreeChoiceValue`). `heuristic-notargetoutcomes` prices a trigger's fight, undeclared ping, Terastodon, Druid Class and Bojuka Bog picks, and declared damage at a seat in danger, as before #6763 (`PriceTargetOutcomes`). `heuristic-nolifelinkdrain` prices a team lifelink grant after blocks by the power it adds, as before #6919 (`LifelinkTeamDrain`). `heuristic-nodrawpunishers` prices a draw under an opponent's Sheoldred by its cards alone, as before #6920 (`PriceDrawPunishers`). `heuristic-nosacpunishers` prices a sacrifice under an opponent's Bloodroot Apothecary by the permanent alone, as before #7023 (`PriceSacrificePunishers`). `heuristic-nospreadtriggers` aims each of its own triggers at the best pick even when a batch-mate already takes it, as before #7025 (`SpreadTriggerPicks`). `heuristic-noattackpunishers` reads Aurelia, the Law Above as a body, as before #6922 (`AttackPunishers`). `heuristic-nopunisherkill` declares an all-in kill's attackers in the push's own order past an opponent's Aurelia threshold, as before #6922's second item (`PunisherKill`). `heuristic-nopickedremoval` leaves Council's Judgment at the cast floor, votes by board value and prices Kalonian Hydra at its size now, as before #6921 (`PricePickedRemoval`, `RemovalSeesAttackGrowth`). `heuristic-nopressleader` chooses an attack's seat without pressing a runaway leader, as before #6985 (`PressRunawayLeader`). `heuristic-noblockdrains` calls a combat survivable without the life the attackers' lifelink drains (Marauding Blight-Priest) take, as before #6791's drain slice (`BlockLifeGainDrains`). `heuristic-nosacrificepayoffs` answers every optional "you may sacrifice X. When you do, …" prompt with nothing, as before #6984 (`PriceSacrificePayoffs`). `heuristic-noengines9` charges a land given up for Yuma's draw its board value, prices Ghostly Pilferer's "can't be blocked" as an answer and Chatterfang's "+X/-X" as a benefit, as before #6984 and #6809 (`SacrificeSurplusLands`, `PriceSelfEvasion`, `PricePlusMinusX`). `heuristic-noengines10` prices a copy of Hakbal of the Surging Soul's combat explore at nothing, as before #6809's last Strionic Resonator window (`PriceCopiedTeamCounters`). `heuristic-noanimateattacks` prices Llanowar Loamspeaker's animated land at the flat activation price, as before #6665's animate slice (`PriceAnimateAttacks`). `heuristic-noshrinkpicks` gives up the cheapest creature to Plague Belcher's -1/-1 counters, as before #6699 (`PriceShrinkPicks`). `heuristic-notappicks` prices a tap-only ability's pick of an opposing creature as removal, already tapped or not, as before #6968 (`PriceTapPicks`). `heuristic-holdthroughcleanup` holds an instant through the bot's own end step into the cleanup's discard, as before #6969 (`ReleaseBeforeCleanup`), and `heuristic-nokillmargin` prices a secured kill's spare attackers on their own, as before #6970 (`MarginAtAnswerableKill`). `heuristic-tutorweight1` prices a tutored card at one card drawn (`TutorWeight` 1.00), as before #3615's pass 5. `heuristic-nountappicks`, `heuristic-nopiles`, `heuristic-nosurveil`, `heuristic-nosacrificeloss`, `heuristic-noscrysources`, `heuristic-notaxbeforemain` and `heuristic-nodiscardsources` each disable one of #3615's [pending-choice answers](#pending-choice-answers-3615-s75), and `heuristic-nochoicepicks` the first five together. `heuristic-nocommanderfirst` prices the commander's first cast like a recast, as before #3615 (`CommanderFirstCastBonus`). `heuristic-nostrikeorder` disables only #3615's damage-step reading of an attack's blockers (`AttackStrikeOrder`). `heuristic-nodoomedlife` keeps a sacrifice outlet whose cost includes life off the dying-anyway bar, as before #6961 (`DoomedLifeOutlets`). `heuristic-noblockerremoval` leaves a removal spell's blocker out of the kill search, as before #6699 (`KillRemovesBlockers`). `heuristic-nofacedownblocker` counts a blocker gone when its removal hands its controller a face-down 2/2 (Reality Shift), as before #6724's manifest slice (`KillCountsFaceDown`). `heuristic-nolandspendrocks` prices the land drop's spend without a rock cast this turn or a land's trigger mana, as before #7050 (`LandSpendRocks`). `heuristic-freespecials` lets a special action spend a held answer's mana, as before #7115 (`HoldUpChargesSpecials`). `heuristic-shieldlifeonly` holds a shield against lethal life damage alone, `heuristic-millsfree` takes a "you may mill" or a self-mill row whatever its library holds, as before #7116 (`HoldCommanderShields`). `heuristic-lifeproxystack` adds the life-payment proxy to a declared payoff, as before #7117 (`DeclaredRowsPayLife`). `heuristic-threatenremoval` prices a threaten as removal, as before #7025 (`PriceThreatens`). `heuristic-earlyfaceburn` prices burn at a duel opponent's face out of reach as before #7186 (`DuelFaceBurnReach`). `heuristic-landaurashare` prices a buff Aura on the bot's own land at a quarter of the land, as before #7137 (`WholeLandAuraBenefit`). `heuristic-nopopulate` prices populate and proliferate riders at nothing, as before #7041 (`PricePopulateProliferate`). `heuristic-noforcedattacks` keeps Bident of Thassa's forced attack at the flat activation price, as before #7041 (`PriceForcedAttacks`). `heuristic-riderlifeproxy` pays the life-payment proxy on a rider row or a Harmful row, as before #7187 (`RiderRowsPayLife`). `heuristic-lostkeepscards` keeps its creature cards home when the next swing kills either way, as before #6791 (`BlockDeadEitherWay`). `heuristic-declinedrawsfree` ignores the card a declined land offer draws, as before #6764 (`PriceDeclineDraws`). `heuristic-walkerlandsflat` prices a planeswalker's cast by its body and loyalty alone, as before #6715 (`PriceLandingAbility`). `heuristic-clockflat` is today's heuristic with a commander's removal capped at its tax until its next hit kills (#6719). `heuristic-tokenengineflat` is today's heuristic with an opposing token maker about to kill the bot priced as its body (#6719). `heuristic-discardmissesgraveyard` prices a discard pick blind to a payable flashback and to a spell whose own life loss would kill the bot, as before #7242 (`DiscardSeesGraveyard`). `heuristic-nomassgoad` keeps a mass goad's cast (Disrupt Decorum) at the flat proxy, as before #7154 (`PriceMassGoad`). `heuristic-copylandflat` is today's heuristic with Copy Land copying the first land offered (#7260). `heuristic-sylvanflat` prices Sylvan Library's pick as a discard and pays life for a land it can't play this turn, as before #7302 (`PriceSylvanPick`). `heuristic-delveflat` is today's heuristic paying a delve spell in mana whenever it can, as before #7318 (`DelveSavesMana`). `heuristic-doomedreborn` gives the dying-anyway bar to a token made after the item that dooms it, as before #7372 (`DoomedAtFirstSight`). Arena names only; the lobby and `GET /bot/options` never offer them. |
 | `--decks` | one curated deck id per chair, or none at all — a partial list is refused. No `--decks` deals a synthetic 65-card red deck that needs no Scryfall dump, and `exert-battle` (also synthetic) is that deck in red and white with fifteen exert cards, for [ADR 0130](decisions/0130-exert.md) §9's measurement, `monolith-battle` is that deck with six Basalt Monoliths and four Grim Monoliths, for #2500's, `answers-battle` is that deck with ten Basalt Gargoyles and eight Selfless Spirits, for [#2939](https://github.com/krakenhavoc/cmd_and_ctrl/issues/2939)'s answer-pricing checks, `tricks-battle` is that deck with Brute Force, Dismember, Mother of Runes, Center Soul and a Rogue's Passage, for [#4312](https://github.com/krakenhavoc/cmd_and_ctrl/issues/4312)'s, and `thopter-battle` is a mono-blue deck led by Sai, Master Thopterist with Ornithopters, Memnites, Hangarback Walkers, Burnished Harts and Mind Stones, for [#4991](https://github.com/krakenhavoc/cmd_and_ctrl/issues/4991)'s, and `ghast-battle` is a black-green deck with six Crypt Ghasts and four Zendikar Resurgents, for [#4770](https://github.com/krakenhavoc/cmd_and_ctrl/issues/4770)'s, and `xpumps-battle` is the battle deck in red and green with Tyvar's Stand, Mishra's Command, Primal Might and two Kessig Wolf Runs, for [#4976](https://github.com/krakenhavoc/cmd_and_ctrl/issues/4976)'s. `cantblock-battle` is the synthetic deck with four Daring Discovery and four Untimely Malfunction, for [#4977](https://github.com/krakenhavoc/cmd_and_ctrl/issues/4977)'s. `haste-battle` is the synthetic deck with six Expedite, four Hanweir Battlements and twelve creatures with a {T} ability (Frostwielder, Goblin Sharpshooter, Fervent Paincaster), for [#4981](https://github.com/krakenhavoc/cmd_and_ctrl/issues/4981)'s. |
 | `--names` | one tally name per chair. Use it when every chair is the same tier and the thing being compared is the deck or the configuration. |
 | `--games`, `--seed` | game *i* uses `seed+i`, so two policies can be compared on the same deals. By default the seats run one goroutine each, so the seed fixes the deal and the policies' randomness, not the interleaving — a rerun is the same deals, not always the same games (#1409). Add `--lockstep` for the same games. |
@@ -8018,11 +8152,16 @@ while a seat holds":
   float sum keyed by ID is a different order in every run. `ScoreEval`
   sums the opposition in value order for this reason (#2730 sorted by
   seat ID and still forked seeds 13 and 52 of a rotated four-deck run,
-  #2904).
+  #2904), and the cleanup release breaks a tie between two equally
+  priced cards by hand position, as the discard itself does (#7387: on
+  the ID's value it forked a `boteval strength` deal between two runs of
+  one binary, which looked like CPU load and was not).
 - **Model seats are only as reproducible as their endpoint.** Lockstep
   removes the scheduler, not the model's own sampling, and a decision
   that overruns `--max-think` falls back — the one place wall clock
-  still reaches a lockstep game.
+  still reaches a lockstep game. A heuristic window reads its deadline
+  too (plan, rank and lookahead stop early once it has passed), so
+  `boteval strength` sets it to the game's wall clock (#7387).
 - **It is not how a live table runs.** Use it to reproduce and to
   compare two policies move for move; keep the default for a run whose
   numbers should reflect production's scheduling, races included. The
@@ -10203,6 +10342,18 @@ With `Config.AttackBounceOff` (on, `attack_bounce_off.go`):
 - Like an attack at an open seat, the best bounce-off attack above zero
   with no downside is sent when no attack clears `PassThreshold`.
 
+A row that counts its tokens off its source as it fires
+(`tokens_counted`, as Elenda's dies trigger does, #6917) is priced with
+`Config.AttackCountedTokens` (#7381, on; off in `BaselineConfig` and the
+arena's `heuristic-attacktokensflat`). Jacked Rabbit's attack trigger
+now declares `{fires: self_attacks, tokens_counted: source_power}` with
+1/1 tokens: a 2/3 Rabbit's attack makes two 1/1 Rabbits. On
+blc-peace-offering's round 4 (`judged-20d9b08a-650-s0`, judged36's seed
+951706) the Rabbit stayed home with two seats whose blockers could not
+kill it, where the pin attacked. With the tokens priced it attacks one
+of them. Neither the attack reserve (#7284) nor the crack-back kept it
+home: the trigger was unpriced.
+
 The keep-home price is unchanged (#6652). `BaselineConfig()` turns it
 off; `heuristic-nobounceoff` seats today's heuristic with it off. The
 measurement is in
@@ -10828,6 +10979,12 @@ against the boost the host loses. This also prevents a detach/reattach
 cycle from replacing the repeated attach. The engine still offers both
 halves. `heuristic-noreconfigure` disables this pricing in the arena;
 `BaselineConfig` disables it too.
+
+An Equipment that is itself a creature (an animated Skullclamp) and has
+no reconfigure falls off whatever it equips (CR 301.5c, CR 704.5n), so
+with `Config.IdleEquipWhileCreature` (`equip_creature.go`, #7400) its
+equip is priced below passing. `BaselineConfig()` turns it off;
+`heuristic-equipascreature` seats today's heuristic without it.
 
 **A haste Equipment follows the creature the planner would send**
 ([#7207](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7207),

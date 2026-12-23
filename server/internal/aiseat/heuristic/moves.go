@@ -456,6 +456,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		// judged19 (clamp_draws.go): an equip that kills its new host
 		// for the Equipment's death draws, Skullclamp's.
 		if !across && src != nil {
+			// judged37 (equip_creature.go): an Equipment that is a
+			// creature falls off whatever it equips (CR 301.5c).
+			if p.cfg.IdleEquipWhileCreature && equipsAsCreature(src, cp) {
+				return idleEquipMove, "equip by an Equipment that is a creature, which falls off"
+			}
 			if cv, ok := p.clampDrawValue(st, src, cp); ok {
 				return cv, "equip kills its host for the draws"
 			}
@@ -495,6 +500,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		// (empty_activations.go).
 		if p.cfg.RefuseEmptyActivations && !across && zeroXGivesUpSource(src, rowAt(src, cp.AbilityIndex)) {
 			return emptyActivation, "activate: X is 0, so it only gives up its source"
+		}
+		// #7362: a counter ping at a player that kills no one, from a
+		// creature that is not dying (ping_body.go).
+		if !across && p.pingKeepsBody(st, src, cp.AbilityIndex, cp.Targets) {
+			return valueInResponse, "ping: a counter at a player that kills no one keeps the body"
 		}
 		// #7134: a row that untaps target lands is worth the mana it nets
 		// (untap_lands.go), not its picks as removal.
@@ -1243,6 +1253,9 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	// data35: an edict bullet at a player with nothing to sacrifice
 	// (edict_bullets.go).
 	targetV -= p.emptyEdictWaste(st, card, cp, targets, castEntry)
+	// #7347: a modal +1/+1 counter bullet is a gift at an opponent's
+	// creature, not removal (counter_bullets.go).
+	targetV += p.counterBulletDelta(st, card, cp, targets, castEntry)
 	// #6568: one-for-one removal at a token (token_removal.go).
 	targetV -= p.tokenRemovalWaste(st, card, cp, targets, castEntry)
 	// #4977: an "up to" can't-block cast that names no creature is
