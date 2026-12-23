@@ -477,12 +477,15 @@ func TestParseContestant(t *testing.T) {
 		"heuristic-overkilluncapped":        {Tier: tiers.Heuristic, Variant: botarena.VariantOverkillUncapped},
 		"heuristic-opptopflat":              {Tier: tiers.Heuristic, Variant: botarena.VariantOppTopFlat},
 		"heuristic-countersummaryblind":     {Tier: tiers.Heuristic, Variant: botarena.VariantCounterSummaryBlind},
+		"heuristic-countereachblind":        {Tier: tiers.Heuristic, Variant: botarena.VariantCounterEachBlind},
 		"heuristic-becomecopyflat":          {Tier: tiers.Heuristic, Variant: botarena.VariantBecomeCopyFlat},
 		"heuristic-mvanimateflat":           {Tier: tiers.Heuristic, Variant: botarena.VariantMVAnimateFlat},
 		"heuristic-putzerobody":             {Tier: tiers.Heuristic, Variant: botarena.VariantPutZeroBody},
 		"heuristic-noshroudwindow":          {Tier: tiers.Heuristic, Variant: botarena.VariantNoShroudWindow},
 		"heuristic-equipleavesfresh":        {Tier: tiers.Heuristic, Variant: botarena.VariantEquipLeavesFresh},
 		"heuristic-ninjaholdopen":           {Tier: tiers.Heuristic, Variant: botarena.VariantNinjaHoldOpen},
+		"heuristic-destroyreadscost":        {Tier: tiers.Heuristic, Variant: botarena.VariantDestroyReadsCost},
+		"heuristic-freecreaturesac":         {Tier: tiers.Heuristic, Variant: botarena.VariantFreeCreatureSac},
 		"heuristic-counterbulletflat":       {Tier: tiers.Heuristic, Variant: botarena.VariantCounterBulletFlat},
 		"heuristic-clamptokenbody":          {Tier: tiers.Heuristic, Variant: botarena.VariantClampTokenBody},
 		"heuristic-tapxflat":                {Tier: tiers.Heuristic, Variant: botarena.VariantTapXFlat},
@@ -492,6 +495,9 @@ func TestParseContestant(t *testing.T) {
 		"heuristic-racekeepsextras":         {Tier: tiers.Heuristic, Variant: botarena.VariantRaceKeepsExtras},
 		"heuristic-zeroxdamage":             {Tier: tiers.Heuristic, Variant: botarena.VariantZeroXDamage},
 		"heuristic-untapuntapped":           {Tier: tiers.Heuristic, Variant: botarena.VariantUntapUntapped},
+		"heuristic-countpickflat":           {Tier: tiers.Heuristic, Variant: botarena.VariantCountPickFlat},
+		"heuristic-modepickdamage":          {Tier: tiers.Heuristic, Variant: botarena.VariantModePickDamage},
+		"heuristic-payuntapped":             {Tier: tiers.Heuristic, Variant: botarena.VariantPayUntapped},
 	} {
 		got, err := botarena.ParseContestant(in)
 		if err != nil {

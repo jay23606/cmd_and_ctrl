@@ -4649,6 +4649,14 @@ type Config struct {
 	// `heuristic-countersummaryblind`) only the "put" wording is read, and
 	// Heliod's counter went on Heliod while it was not a creature.
 	CounterPickReadsSummary bool
+	// CounterPickReadsEachOf reads #7098's undeclared +1/+1 counter pick
+	// in its "each of up to N" form too: Rishkar, Peema Renegade's,
+	// Weftblade Enhancer's and Miles Morales' "put a +1/+1 counter on
+	// each of up to two target creatures" (counter_picks.go, #7431). Off
+	// (the baseline and the arena's `heuristic-countereachblind`) that
+	// wording is not read, and the pick is priced as removal: a counter
+	// goes on an opponent's biggest creature.
+	CounterPickReadsEachOf bool
 	// PriceBecomeCopyPicks prices a pick among the bot's own permanents
 	// whose source becomes a copy of the pick (Sunfrill Imitator's "becomes
 	// a copy of another target Dinosaur you control") as
@@ -4697,6 +4705,23 @@ type Config struct {
 	// `heuristic-ninjaholdopen`) only an unblockable attacker holds the
 	// Ninja.
 	HoldNinjasPastBlockers bool
+	// DestroyLabelSkipsCost reads a row's "destroy target" text for
+	// PriceDestroyIndestructible without its cost, the words before the
+	// first ": " (destroy_targets.go, #3615 judged42). Off (the baseline
+	// and the arena's `heuristic-destroyreadscost`) a cost that sacrifices,
+	// taps or exiles counts as something the row does to its pick, so Seal
+	// of Cleansing's "Sacrifice this enchantment: Destroy target artifact
+	// or enchantment." was aimed at an indestructible Thassa, God of the
+	// Sea at +10.84.
+	DestroyLabelSkipsCost bool
+	// ChargeCreatureSelfSacrifice charges an unpriced, untargeted row of a
+	// nontoken creature's own that sacrifices it for the creature, scaled by
+	// the chance it is dying anyway (creature_self_sacrifice.go, #3615
+	// judged42). Off (the baseline and the arena's
+	// `heuristic-freecreaturesac`) such a row keeps the flat activation price
+	// with the creature free, and Whisperwood Elemental was sacrificed with
+	// no sweep in sight.
+	ChargeCreatureSelfSacrifice bool
 	// CounterBulletIsGift prices a chosen mode's "put a +1/+1 counter
 	// (or N +1/+1 counters) on target creature" bullet by whose creature
 	// it picks (counter_bullets.go, #7347): at an opponent's creature it
@@ -4766,6 +4791,27 @@ type Config struct {
 	// keeps the flat activation price, and Kiora's Follower untapped an
 	// untapped Chasm Skulker over cracking a Clue.
 	IdleUntapPicks bool
+	// PickCountsTargetsPermanents sends a "target opponent" pick whose X
+	// is "the number of <subtype>s target opponent controls" to the
+	// opponent with the most of them (counted_pick.go, #3615 judged41):
+	// Carpet of Flowers at the seat with the Islands. Off (the baseline
+	// and the arena's `heuristic-countpickflat`) the pick keeps the
+	// ordinary target price.
+	PickCountsTargetsPermanents bool
+	// UndeclaredModePicks prices a pick of another player by a bullet that
+	// declares nothing, on a modal row declared `value`, at nothing, and charges
+	// such a bullet that sacrifices its own source in its words for the source
+	// (mode_player_pick.go, #7421). Off (the baseline and the arena's
+	// `heuristic-modepickdamage`) the pick is priced as damage at that player, and
+	// Survivor's Med Kit's RadAway was sacrificed at the leader over a Stimpak
+	// draw with no rad counter anywhere.
+	UndeclaredModePicks bool
+	// IdleUntapPayments declines a "you may pay … to untap it?" of the bot's
+	// own permanent while that permanent is already untapped: the payment buys
+	// nothing (untap_payment.go, #7425). Off (the baseline and the arena's
+	// `heuristic-payuntapped`) the bot paid Mana Vault's upkeep {4} with the
+	// Vault untapped, tapping four lands for nothing.
+	IdleUntapPayments bool
 }
 
 // DefaultConfig is the shipped tuning.
@@ -5932,6 +5978,8 @@ func DefaultConfig() Config {
 		CastSeesOpponentCards: true,
 		// #3615 judged31: a counter pick named by its trigger summary.
 		CounterPickReadsSummary: true,
+		// #7431: a counter pick on "each of up to two target creatures".
+		CounterPickReadsEachOf: true,
 		// #7315: a "becomes a copy of" pick by the body it copies.
 		PriceBecomeCopyPicks: true,
 		// judged32: Karn's +1 kills only a 0 (mv_animate.go).
@@ -5944,6 +5992,10 @@ func DefaultConfig() Config {
 		EquipKeepsFreshHaste: true,
 		// #7352: a Ninja waits for an attacker no blocker can profit from.
 		HoldNinjasPastBlockers: true,
+		// judged42: a destroy row's cost is not what it does to its pick.
+		DestroyLabelSkipsCost: true,
+		// judged42: a creature's own undeclared sacrifice row pays for it.
+		ChargeCreatureSelfSacrifice: true,
 		// #7347: a modal +1/+1 counter bullet is priced by whose creature.
 		CounterBulletIsGift: true,
 		// #7364: a token a clamp kills costs at most a one-mana card.
@@ -5962,6 +6014,12 @@ func DefaultConfig() Config {
 		ZeroXDamageIsEmpty: true,
 		// judged39: an untap of an untapped permanent nets nothing.
 		IdleUntapPicks: true,
+		// judged41: Carpet of Flowers at the seat with the Islands.
+		PickCountsTargetsPermanents: true,
+		// #7421: an undeclared bullet's player pick on a `value` row is no damage.
+		UndeclaredModePicks: true,
+		// #7425: no untap paid for a permanent already untapped.
+		IdleUntapPayments: true,
 	}
 }
 
@@ -6648,12 +6706,15 @@ func BaselineConfig() Config {
 	c.FuelReadsAltCosts = false
 	c.OpponentTopWorst = false
 	c.CounterPickReadsSummary = false
+	c.CounterPickReadsEachOf = false
 	c.PriceBecomeCopyPicks = false
 	c.PriceManaValueAnimate = false
 	c.PutSeesZeroBody = false
 	c.RemovalBeforeShroud = false
 	c.EquipKeepsFreshHaste = false
 	c.HoldNinjasPastBlockers = false
+	c.DestroyLabelSkipsCost = false
+	c.ChargeCreatureSelfSacrifice = false
 	c.CounterBulletIsGift = false
 	c.ClampCapsTokens = false
 	c.PriceTapXHits = false
@@ -6663,6 +6724,9 @@ func BaselineConfig() Config {
 	c.RaceSendsFreeExtras = false
 	c.ZeroXDamageIsEmpty = false
 	c.IdleUntapPicks = false
+	c.PickCountsTargetsPermanents = false
+	c.UndeclaredModePicks = false
+	c.IdleUntapPayments = false
 	return c
 }
 

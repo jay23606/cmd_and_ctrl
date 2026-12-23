@@ -15598,3 +15598,370 @@ the switch off it does again. The suite is unchanged: 1799 of 2156.
 The games cannot tell the fix from noise (two more wins in 64). It is kept
 because it removes a clearly wrong decision with no regression in the
 suite or the games.
+
+## Judged positions, judged41 (#3615, S75)
+
+judged30's method on develop `3ded33523` (roll-up 45), on cube and
+combat tables. 128 all-heuristic four-seat games on 16 new lineups
+drawn with Python's `random.Random(7471000)` and checked against every
+lineup named on #6980: twelve of four of tapaudit11's 40-card `ta11c-*`
+cube decks and four of two cube decks beside two combat curated decks
+(mono-green-stompy, jund-landfall, mono-red-aggro, boros-voltron,
+mono-white-weenie, gruul-counters). Table *t* (1–16) played 8 games at
+seeds 7471000 + 100·*t* + *g*, *g* = 0–7 (`--rotate --lockstep
+--block-grace 0`, turn budget 60, decision logs, decks from the
+`work/s82-cards` dump with its 35 `reversible_card` printings flattened;
+the cube decks were built into the measuring binary only, as in
+data33–43). 0 stalls, 0 draws.
+
+The sample is judged30's (two or more distinct non-mana moves, no two
+sharing a label; ×4 for a seat that lost, ×3 for rounds 4–10, ×1.5 for
+three or more non-mana moves; at most one window per game and kind),
+with judged40's combat quota per table: 4 attack, 4 block, 2 target, 1
+cast, 1 activate, 1 choice (`random.Random(7471022 + t)`). That is 208
+windows. Eight blind passes judged them (two tables each). Two second
+reviews re-derived the 20 clear windows the bot got wrong, with its
+move and the rest of the turn shown: 10 kept, 3 arguable, 7 where the
+judge was wrong (a blocker already declared, a move the bot made later
+in the turn, Changeling Outcast that can't block). `suite run`
+reproduced the in-game pick on all 114 clear windows.
+
+| kind | judged (arguable, trivial) | heuristic agrees | misses | pin agrees |
+|---|---:|---|---:|---:|
+| attack | 64 (31, 0) | 32 of 33 (97%, 85–99) | 1 | 24 |
+| block | 64 (29, 5) | 27 of 30 (90%, 74–97) | 3 | 27 |
+| target | 32 (11, 2) | 16 of 19 (84%, 62–94) | 3 | 11 |
+| cast | 16 (4, 0) | 10 of 12 (83%, 55–95) | 2 | 8 |
+| activate | 16 (6, 0) | 10 of 10 (100%, 72–100) | 0 | 10 |
+| choice | 16 (3, 3) | 9 of 10 (90%, 60–98) | 1 | 9 |
+| **all** | **208 (84, 10)** | **104 of 114 (91%, 85–95)** | **10 (4.8%, 3–9)** | **89** |
+
+Over all 208 windows the miss rate is 4.8% (3–9), inside judged33–37's
+intervals and above judged40's 1.4% (0–4). Over the clear windows it is
+10 of 114, 8.8% (5–15), against judged40's 3.8% (1–11). The judges
+called 84 windows arguable (40%, judged40 62%), most of them combat.
+Attacks and blocks miss 4 of 63 clear windows. The pin misses 25 of the
+114, 9 of the 10 misses among them, so today's lead is 15 windows. Two
+causes are new and fixed here: #7430 (Carpet of Flowers at a seat with
+no Island, 2 windows, below) and #7431 (Love Song of Night and Day's
+chapter III counter on an opponent's creature, 1 window,
+`feat/bot-r11-judged41-2`). The other misses are evidence on open
+issues: #7235 (no block by a lifelink Startled Relic Sloth that kills
+the 4/2 Army), #7141 (a Goblin Army chump into flanking at 36 life; a
+block that missed Raph and Leo's second combat), #7242 (Mindlash
+Sliver's discard keeps Elvish Healer over High Priest of Penance),
+#6724 (This Is How It Ends at the only creature of a seat on 8, which
+with the unblocked attackers eliminates it, not cast) and two on #3615
+(a free vigilance attack by Standing Troops skipped; Morbid Bloom's
+graveyard exile before Black Widow's drain).
+
+**In the suite.** 32 more `judged` positions, tagged by kind with a
+third tag for the reviewer's cause, `pin-miss` or `agree`: the 10
+misses, with the bot's move as a reject (each has a `known-misses.txt`
+line until a fix removes it), the 16 clear windows only the pin misses,
+and one agreement per kind. On develop `3ded33523` plus the positions,
+today's heuristic passes 1790 of 2137 and the pin 670.
+
+### Carpet of Flowers at the seat with the Islands (#7430)
+
+`Config.PickCountsTargetsPermanents` (bot.md [A count of what the
+target opponent controls](bot.md#a-count-of-what-the-target-opponent-controls-7430-s75)).
+Off, as the arena's `heuristic-countpickflat`, Carpet of Flowers went
+at heuristic2 (Sol Ring and a Raven, no Island) with only heuristic3
+holding one (`judged-7ea0c192-313-s0`), and at heuristic2's one Island
+over heuristic3's Island and Hallowed Fountain
+(`judged-a64e442d-685-s0`). Both pass, and leave `known-misses.txt`:
+1792 of 2137, no other position changes.
+`TestCarpetOfFlowersTargetsTheSeatWithIslands` and
+`TestCarpetOfFlowersCountsEveryIsland` pin the two windows.
+
+| measurement | seeds | games | result |
+|---|---|---:|---|
+| head to head against `heuristic-countpickflat` on judged41's T2 (ta11c-07-bg, ta11c-10-wub, ta11c-00-wu, ta11c-13-wrg) and T6 (ta11c-12-brg, ta11c-09-ug, ta11c-13-wrg, ta11c-15-wbg), both seatings, rotated, lockstep | 7473000–7473015, 7473100–7473115 | 64 | 32 / 64, 50.0% (38.1–61.9), Elo +0; pairs 0 / 0 / 32 split |
+| `boteval strength --seeds 8` against the pin, develop then the branch with both judged41 fixes | 7473200–7473207 | 48 | 30 / 48 on both, 62.5% (48.4–74.8), Elo +89; pairs 10 / 4 / 10; all 48 games the same winner on the same turn |
+| against the pin on judged41's T3 (ta11c-18-wbr, ta11c-03-rg, ta11c-12-brg, ta11c-15-wbg) and T6, the Carpet and Love Song tables, both seatings, rotated, lockstep: develop `3ded33523`, then the branch with both judged41 fixes | 7474300–7474315, 7474600–7474615 | 64 | develop 33 / 64, 51.6% (39.6–63.4), Elo +11, pairs 5 / 4 / 23; branch 34 / 64, 53.1% (41.1–64.8), Elo +22, pairs 6 / 4 / 22; 12 of the 32 deals end differently |
+
+The games cannot tell the switch from noise: the window is a rare
+trigger on one deck. It is kept because it removes a clearly wrong
+decision with no regression in the games or the suite.
+
+### Love Song of Night and Day's counters on the bot's own creatures (#7431)
+
+Chapter III ("put a +1/+1 counter on each of up to two target
+creatures") declared its clause neither Beneficial nor Harmful, and its
+summary label ("— III: a +1/+1 counter on each of up to two creatures")
+is not #6563's undeclared-counter wording, which wants "on target
+creature". So the pick was priced as removal, and the counter went on
+heuristic2's Hydra Omnivore 8/8 with Gravewaker 5/5 flying at home and
+the last opponent on 11 (`judged-7ad67a21-1842-s0`). The clause is now
+`effects.Beneficial` (#6572), read by the existing
+`Config.PriceBeneficialPicks` (off in the arena's
+`heuristic-nobeneficialpicks`), so there is no new Config field.
+`TestLoveSongChapterThreeIsBeneficial` pins the declaration.
+
+The judged view was frozen without the flag, so it stays a known miss.
+`beneficial-pick-7ad67a21-1842-s0` is the same board with today's view
+of the card (`pick_target.beneficial`); it passes and the pin misses it.
+The suite is 1793 of 2138 (pin 670), no other position changes. The
+games are the table above: the curated strength run is identical game
+for game, and the two cube tables against the pin are within noise.
+
+### An undeclared bullet's player pick on a value row (#7421)
+
+`Config.UndeclaredModePicks` (`mode_player_pick.go`) prices a pick of
+another player by an undeclared bullet of a modal row declared `value` at
+nothing, and charges such a bullet that sacrifices its own source for it
+([bot.md](bot.md#an-undeclared-bullets-player-pick-on-a-value-row-7421-s75)).
+Off, as the arena's `heuristic-modepickdamage`, Survivor's Med Kit's
+RadAway was priced +2.30 at the leader over Stimpak's +0.50 with no rad
+counter anywhere (`judged-58d72452-925-s2`). With it RadAway is −1.10 at
+an opponent and the bot draws; the window passes and leaves
+`known-misses.txt`, and no other position changes: 1800 of 2156 (pin 672).
+`TestMedKitDrawsOverRadAwayPosition` pins the window with the switch on
+and off; `TestAnUndeclaredRowKeepsItsPlayerPickPrice` is its guard.
+
+| measurement | seeds | games | result |
+|---|---|---:|---|
+| head to head against `heuristic-modepickdamage`, two tables with blc-squirreled-away (the only precon or curated deck with Survivor's Med Kit): blc-squirreled-away, lcc-explorers-of-the-deep, mkc-revenant-recon, otc-quick-draw; and blc-squirreled-away, dsc-death-toll, m3c-graveyard-overdrive, lcc-veloci-ramp-tor; both seatings, rotated | 7421000–7421015 and 7421100–7421115 | 64 | 32 / 32, 50.0% (38.1–61.9), Elo +0; pairs 1 / 1 / 30 split |
+| `boteval strength --tables precon --seeds 4` against the pin, with the change | 7394000–7394003 | 48 | 30 / 18, 62.5% (48.4–74.8), Elo +89; pairs 8 / 2 / 14 |
+| the same deals on judged39-1 | 7394000–7394003 | 48 | identical: every game the same winner on the same turn |
+
+The games cannot tell the fix from noise: the Med Kit is in one deck and
+is used once a game at most. It is kept because it removes a clearly
+wrong decision with no regression in the suite or the games.
+
+### Aurora Shifter's copy pick names the copy (#7422)
+
+Aurora Shifter's reflexive "becomes a copy of another target creature you
+control" asked its pick with the reason "another target creature you
+control", and nothing else in the view named the copy, so
+`PriceBecomeCopyPicks` (`copy_pick.go`) never read it and
+`own_pick_gain.go` ranked the biggest body first: the bot copied Satya,
+Aetherflux Genius, its legendary commander (`judged-0dce49f8-1253-s3`).
+The reason is now "another target creature you control for this creature
+to become a copy of" ([bot.md](bot.md), the `PriceBecomeCopyPicks` paragraph),
+read under the existing switches, so there is no new Config field. The
+frozen window predates the wording and stays a known miss;
+`TestAuroraShifterDoesNotCopyItsLegendaryCommanderPosition` plays a copy
+of it with the new reason, which takes a creature that is not legendary,
+while the frozen view still copies Satya. Aurora Shifter is the only
+reflexive "becomes a copy of" trigger in the catalog.
+
+| measurement | seeds | games | result |
+|---|---|---:|---|
+| `boteval strength` against the pin on two tables with m3c-creative-energy (the only precon or curated deck with Aurora Shifter): m3c-creative-energy, lcc-explorers-of-the-deep, mkc-revenant-recon, otc-quick-draw; and m3c-creative-energy, blc-family-matters, dsc-death-toll, mkc-blame-game | 7422000–7422007 | 32 | 19 / 13, 59.4% (42.3–74.5), Elo +66; pairs 5 / 2 / 9. judged39-1 on the same deals: the same totals, 31 games identical and one with the same winner a turn later |
+| `boteval strength --tables precon --seeds 4` against the pin | 7394000–7394003 | 48 | 30 / 18, 62.5% (48.4–74.8), Elo +89; identical to judged39-1 game for game |
+
+The suite is 1799 of 2156 on both (pin 672). The change is a card's
+wording, so it cannot be seated against itself; it is kept because it
+removes a clearly wrong decision with no regression.
+
+### An untap paid for a permanent already untapped (#7425)
+
+`Config.IdleUntapPayments` (`untap_payment.go`) declines a "you may pay …
+to untap it?" of the bot's own permanent while it is already untapped
+([bot.md](bot.md#an-untap-paid-for-a-permanent-already-untapped-7425-s75)).
+Off, as the arena's `heuristic-payuntapped`, the bot paid Mana Vault's
+upkeep {4} with the Vault untapped (tapaudit18: 6 upkeeps in 64 games).
+`TestManaVaultUpkeepIsDeclinedWhileTheVaultIsUntapped` is the 103300 round
+7 upkeep, with the switch on and off; `TestATappedManaVaultIsAnsweredAsBefore`
+is its guard.
+
+No precon or curated deck has Mana Vault, and tapaudit18's `ta21k` decks
+are not in the tree, so the games were played on a local build (not
+committed) with Mind Stone swapped for Mana Vault in otc-quick-draw,
+mkc-revenant-recon, lcc-explorers-of-the-deep and blc-family-matters, at
+one table of those four.
+
+| measurement | seeds | games | result |
+|---|---|---:|---|
+| four seats of today's heuristic, decision log on | 7425000–7425023 | 24 | the rule declined 17 upkeep payments in 12 games; against four `heuristic-payuntapped` seats on the same deals, 2 games end differently |
+| head to head against `heuristic-payuntapped`, both seatings, rotated | 7425000–7425023 | 48 | 24 / 24, 50.0% (36.4–63.6), Elo +0; pairs 0 / 0 / 24 split |
+| `boteval strength --tables precon --seeds 4` against the pin, develop then the branch | 7394000–7394003 | 48 | identical: 30 / 18, 62.5% (48.4–74.8), Elo +89; pairs 8 / 2 / 14 |
+
+The suite is 1768 of 2105 on both (pin 663). The games cannot tell the
+fix from noise; it is kept because it removes a clearly wrong payment with
+no regression.
+
+## Up to two +1/+1 counters on the bot's own creatures (#7431, S75)
+
+judged41 (cube 7471301 T3, round 18, `ta11c-15-wbg`, window
+`judged-7ad67a21-1842-s0`): Love Song of Night and Day's chapter III, "put
+a +1/+1 counter on each of up to two target creatures", declared neither
+Beneficial nor Harmful, and its summary ("— III: a +1/+1 counter on each of
+up to two creatures") is not #7098's undeclared-counter wording, so the
+pick was priced as removal. With Gravewaker and Twinblade Assassins at
+home, a counter went on an opponent's Hydra Omnivore. The clause is now
+declared `Beneficial` in the catalog, so `PriceBeneficialPicks` puts both
+counters on the bot's own creatures. Rishkar, Peema Renegade, Weftblade
+Enhancer and Miles Morales enter with the same clause, also undeclared.
+`Config.CounterPickReadsEachOf` (`counter_picks.go`) lets #7098's reader
+take the "on each of up to N target creatures" form too.
+`heuristic-countereachblind` seats the switch off.
+
+`TestHeuristicPutsLoveSongsChapterThreeCountersOnItsOwnCreatures`
+(`aiseat`, the window's board: Gravewaker 5/5 flying and Assassins at
+home, an opponent's 8/8 Hydra) fails on develop, where the counters go on
+Gravewaker and the Hydra. With the declaration they go on Gravewaker and
+the Assassins, and with `PriceBeneficialPicks` off one goes on the Hydra
+again. `TestHeuristicPutsRishkarsCountersOnItsOwnCreatures` is the same
+check for Rishkar's enters trigger with the switch on and off, and
+`TestCounterEachOfWording` covers the wording. The judged window
+itself is not in the suite: judged41's cube decks are not on any branch.
+
+None of the curated, wide or precon decks holds these four cards. So the
+games used a measurement-only copy of `selesnya-tokens` with Myr
+Battlesphere, Nettlecyst and Oketra's Monument swapped for Rishkar,
+Weftblade Enhancer and Love Song. That copy is not committed. Measured on
+develop `2bdd60e58` plus the change, decks from the `work/s82-cards` dump
+with its 35 `reversible_card` printings flattened, lockstep,
+`--block-grace 0`, turn budget 60, Wilson 95% intervals:
+
+| run | seeds | games | result |
+|---|---|---:|---|
+| head to head against `heuristic-countereachblind`, rotated, both seatings; the copy with azorius-counters, golgari-reanimator and mardu-vampires, and with mono-red-aggro, esper-control and gruul-counters | 2200000–2200015, 2210000–2210015 | 64 | 34 / 30, 53.1% (41.1–64.8), Elo +22; pairs 2 / 0 / 30 split |
+| develop against the change, all four chairs heuristic, the copy in chair 0, the same two tables | 2230000–2230015, 2240000–2240015 | 64 | the copy wins 9 / 32 on both; 10 of 32 deals play differently |
+| `boteval strength --seeds 8`, against the pin, develop and the change | 1000–1007 | 48 | identical: 25 / 48, 52.1% (38.3–65.5), Elo +14; pairs 5 / 4 / 15; all 48 games the same winner on the same turn |
+
+Strength suite: 1768 of 2105 on both (pin 663), no new miss. The games
+can't tell the change from noise. It is kept because it removes a clearly
+wrong decision with no regression.
+
+
+## Judged positions, judged42 (#3615, S75)
+
+judged39's method on develop `2bdd60e58` (roll-up 46), with precon decks
+only. 240 all-heuristic four-seat games on 20 new lineups of four of the
+24 precon decks, each from a different Commander set, drawn with Python's
+`random.Random(7481000)`; none is one of the six `--tables precon`
+lineups or a judged39 table. Table *t* (1–20) played 12 games at seeds
+7481000 + 100·*t* + *g*, *g* = 0–11 (`--rotate --lockstep --block-grace 0
+--decision-log --decision-log-mode all`, turn budget 60, decks from the
+`work/s82-cards` dump with its 35 `reversible_card` printings flattened to
+their front face and its art-series rows dropped). No earlier round used
+these seeds. 0 stalls, 0 draws, median game 12 rounds.
+
+The sample is judged39's: windows with two or more distinct non-mana moves
+and no two moves sharing a label, ×4 for a seat that lost (287 of the 330
+windows), ×3 for rounds 4–10, ×1.5 for three or more non-mana moves, at
+most one window per game and kind, and a quota per table of 5 target, 3
+activate, 2 cast, 2 block, 2 attack, 1 pass/hold, 1 choice and, on odd
+tables, 1 land drop (each table sampled with `random.Random(7481022 +
+t)`). London mulligan bottoms, trigger orders and commander returns are
+left out. That is 330 windows. Ten blind passes judged the sheets, two
+tables each (the board, hands, graveyards, commander damage, the stack,
+the choice's source, the last 30 log lines, the moves without mana taps
+and the oracle text of every card in view). Two second reviews re-derived
+the 45 clear windows the bot got wrong, with its move shown and the log of
+the rest of the turn: 32 kept, 7 arguable and 6 where the judge was wrong
+(among them a Karn +1 that kills an opponent's Everflowing Chalice as a
+0/0, a block beside a Rogue token that was already blocking, and a
+Master of the Pearl Trident copy whose islandwalk made the kill).
+`suite run` reproduced the in-game pick on all 153 clear windows.
+
+| kind | judged (arguable, trivial) | heuristic agrees | misses | pin agrees | judged39 misses |
+|---|---:|---|---:|---|---:|
+| cast | 40 (17, 1) | 19 of 22 (86%, 67–95) | 3 (8%) | 15 (68%) | 8% |
+| activate | 60 (31, 9) | 10 of 20 (50%, 30–70) | 10 (17%) | 7 (35%) | 10% |
+| target | 100 (48, 12) | 25 of 40 (62%, 47–76) | 15 (15%) | 10 (25%) | 10% |
+| block | 40 (10, 9) | 20 of 21 (95%, 77–99) | 1 (2%) | 19 (90%) | 2% |
+| attack | 40 (16, 3) | 18 of 21 (86%, 65–95) | 3 (8%) | 16 (76%) | 2% |
+| pass / hold | 20 (8, 4) | 8 of 8 (100%, 68–100) | 0 (0%) | 6 (75%) | 0% |
+| choice | 20 (5, 2) | 13 of 13 (100%, 77–100) | 0 (0%) | 11 (85%) | 0% |
+| land | 10 (1, 1) | 8 of 8 (100%, 68–100) | 0 (0%) | 8 (100%) | 0% |
+| **all** | **330 (136, 41)** | **121 of 153 (79%, 72–85)** | **32 (9.7%, 7–13)** | **92 (60%)** | 6.4% (4–10) |
+
+The arguable count holds the 129 windows the blind passes called
+arguable and the 7 clear ones the review set aside; the 6 the judge got
+wrong count as clear agreements. The overall rate, 9.7% (7–13), is the
+highest since judged33 but overlaps judged39's 6.4% (4–10) and judged33's
+7.6% (5–11). Activations and targets carry 25 of the 32 misses, and most
+of the activation misses are one shape: an undeclared row at the flat
+`ActivateBase` that spends mana the hand needed (Nephalia Drownyard twice,
+Phyrexian Reclamation, Tocasia's Dig Site and Mastery of the Unseen with a
+counterspell held, Benthic Biomancer's adapt over a castable Cold-Eyed
+Selkie, Ozolith's counter on itself). The pin misses 61 of the 153 clear
+windows, 31 of the 32 misses among them, so today's lead is 29 windows.
+
+Three miss classes are new: #7437 (a destroy row's sacrifice cost read
+as an effect, so Seal of Cleansing went at an indestructible Thassa;
+fixed below), #7438 (Whisperwood Elemental sacrificed with nothing
+threatening it, two windows; fixed on `feat/bot-r11-judged42-2`) and
+#7439 (Mimic Vat activated with no card exiled with it; open). The other
+misses are windows on #7242 (3 discard picks: the only Island, Ulvenwald
+Hydra over Anger with a Mountain out, a Swamp over a Forest Titania
+replays), #6770 (3), #6655 (4), #7420 (a Suffer the Past at its own
+graveyard, which `feat/bot-r11-judged39-2` fixes for new games), #7422
+(Benthic Anomaly copying Gemrazer over Pantlaza), #7381, #7332, #7141,
+#6719 and twelve single windows on #3615.
+
+| window | kind | seed, table, round (deck) | issue |
+|---|---|---|---|
+| `judged-0373f8f3-1810-s2` | activate | 7481602, T6, round 11 (dsc-jump-scare) | #7438 |
+| `judged-143c9467-610-s0` | target | 7482310, T13, round 4 (otc-quick-draw) | #6655 |
+| `judged-14a6038e-1834-s1` | target | 7482409, T14, round 10 (dsc-death-toll) | #7242 |
+| `judged-14a6038e-621-s0` | activate | 7482409, T14, round 4 (mkc-deep-clue-sea) | #3615 |
+| `judged-187c1d3e-1088-s1` | target | 7481905, T9, round 7 (mkc-revenant-recon) | #6770 |
+| `judged-1c616c15-1656-s0` | target | 7481500, T5, round 9 (mkc-blame-game) | #7437 |
+| `judged-1d81f8a9-1496-s2` | target | 7481302, T3, round 10 (m3c-graveyard-overdrive) | #7420 |
+| `judged-204aadcf-2078-s3` | block | 7481706, T7, round 10 (blc-animated-army) | #7141 |
+| `judged-2eb709a2-589-s1` | cast | 7482003, T10, round 4 (dsc-miracle-worker) | #6655 |
+| `judged-399f079e-532-s0` | activate | 7482104, T11, round 4 (mkc-deep-clue-sea) | #3615 |
+| `judged-42c4382e-1797-s0` | target | 7482309, T13, round 9 (m3c-graveyard-overdrive) | #7242 |
+| `judged-520d49c6-507-s1` | target | 7481901, T9, round 4 (mkc-revenant-recon) | #7242 |
+| `judged-5707d650-1445-s3` | target | 7482009, T10, round 8 (dsc-miracle-worker) | #6719 |
+| `judged-5a261eed-1970-s1` | activate | 7482803, T18, round 11 (mkc-deadly-disguise) | #7438 |
+| `judged-5f1c08d8-1349-s3` | target | 7482406, T14, round 7 (blc-peace-offering) | #3615 |
+| `judged-64736e7c-1923-s1` | attack | 7481106, T1, round 10 (m3c-creative-energy) | #7381 |
+| `judged-66ef9675-857-s3` | activate | 7483000, T20, round 5 (blc-squirreled-away) | #3615 |
+| `judged-6900c381-1341-s3` | activate | 7482605, T16, round 8 (mkc-revenant-recon) | #6770 |
+| `judged-6d22fb27-1708-s1` | activate | 7481410, T4, round 8 (lcc-explorers-of-the-deep) | #3615 |
+| `judged-803493ee-2548-s2` | activate | 7481100, T1, round 15 (blc-squirreled-away) | #3615 |
+| `judged-90083d92-1256-s3` | attack | 7483007, T20, round 6 (dsc-death-toll) | #7332 |
+| `judged-982a753d-1523-s0` | activate | 7482300, T13, round 9 (mkc-blame-game) | #6770 |
+| `judged-9ee8978a-780-s1` | cast | 7481811, T8, round 5 (m3c-eldrazi-incursion) | #6655 |
+| `judged-b299375a-1676-s1` | target | 7481301, T3, round 9 (m3c-graveyard-overdrive) | #3615 |
+| `judged-ba78ca9d-1686-s1` | attack | 7482004, T10, round 8 (otc-quick-draw) | #3615 |
+| `judged-c5e5ca43-668-s1` | cast | 7483011, T20, round 4 (m3c-tricky-terrain) | #6655 |
+| `judged-e2e0dba4-706-s3` | target | 7481903, T9, round 5 (mkc-revenant-recon) | #3615 |
+| `judged-e950a20d-1124-s1` | target | 7482805, T18, round 6 (blc-squirreled-away) | #3615 |
+| `judged-ea036c30-1680-s2` | target | 7481707, T7, round 9 (m3c-eldrazi-incursion) | #7422 |
+| `judged-ea036c30-2047-s1` | activate | 7481707, T7, round 10 (lcc-veloci-ramp-tor) | #7439 |
+| `judged-ed701d2a-1511-s1` | target | 7481804, T8, round 9 (lcc-ahoy-mateys) | #3615 |
+| `judged-f7132d57-1226-s2` | target | 7482700, T17, round 8 (lcc-ahoy-mateys) | #3615 |
+
+**In the suite.** 70 more `judged` positions, tagged by kind with a third
+tag, `miss`, `pin-miss` or `agree`: the 32 misses with the bot's move as
+a reject (each with a `known-misses.txt` line until a fix removes it),
+the 30 clear windows only the pin misses, and one agreement per kind. On
+develop `2bdd60e58` plus the positions today's heuristic passes 1806 of
+2175 and the pin 672.
+
+### A destroy row's cost is not what it does to its pick (#7437)
+
+`Config.DestroyLabelSkipsCost` (`destroy_targets.go`) reads #6699's
+destroy-only label without its cost, the text before the first ": "
+([bot.md](bot.md), beside #6699's `PriceDestroyIndestructible`).
+Off, as the arena's `heuristic-destroyreadscost`, Seal of Cleansing's
+"Sacrifice this enchantment: Destroy target artifact or enchantment." was
+never destroy-only, and the bot sacrificed it at an indestructible Thassa,
+God of the Sea at +10.84 (`judged-1c616c15-1656-s0`). With it that window
+passes and leaves `known-misses.txt`, and no other position changes: 1807
+of 2175. `TestSealOfCleansingSparesIndestructibleThassa` pins the window
+with the switch on and off; `TestDestroyOnlyLabelSkipsTheCost` holds the
+label reading.
+
+### A creature's own undeclared sacrifice row pays for it (#7438)
+
+`Config.ChargeCreatureSelfSacrifice` (`creature_self_sacrifice.go`)
+charges an untargeted row with no priced purpose that sacrifices its own
+nontoken creature for the creature, scaled by `dyingAnyway`, as #7079
+charges a granted row. Off, as the arena's `heuristic-freecreaturesac`,
+Whisperwood Elemental was sacrificed at the flat +0.50 in its own second
+main with no sweep in sight (`judged-0373f8f3-1810-s2`) and in answer to a
+stun (`judged-5a261eed-1970-s1`). With it both windows pass and leave
+`known-misses.txt`, and no other position changes: 1809 of 2175.
+`TestWhisperwoodWindowsKeepTheElemental` pins both windows with the switch
+on and off; `TestWhisperwoodIsSacrificedOnlyIntoASweep` keeps the
+sacrifice into a Wrath, and `TestATokensOwnSacrificeRowKeepsTheProxy`
+leaves a token at the flat price.

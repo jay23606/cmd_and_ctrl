@@ -3041,6 +3041,15 @@ const VariantCounterSummaryBlind = "countersummaryblind"
 // CounterSummaryBlindContestant is an arena name only.
 const CounterSummaryBlindContestant = string(tiers.Heuristic) + "-" + VariantCounterSummaryBlind
 
+// VariantCounterEachBlind leaves an undeclared "+1/+1 counter on each of
+// up to two target creatures" pick unread, as before
+// Config.CounterPickReadsEachOf (#7431: Rishkar, Peema Renegade, Weftblade
+// Enhancer, Miles Morales), seated as `heuristic-countereachblind`.
+const VariantCounterEachBlind = "countereachblind"
+
+// CounterEachBlindContestant is an arena name only.
+const CounterEachBlindContestant = string(tiers.Heuristic) + "-" + VariantCounterEachBlind
+
 // VariantBecomeCopyFlat prices a "becomes a copy of" pick among the bot's
 // own permanents flat, as before #7315's Config.PriceBecomeCopyPicks
 // (Sunfrill Imitator copying the first Dinosaur offered), seated as
@@ -3090,6 +3099,20 @@ const VariantNinjaHoldOpen = "ninjaholdopen"
 
 // NinjaHoldOpenContestant is an arena name only.
 const NinjaHoldOpenContestant = string(tiers.Heuristic) + "-" + VariantNinjaHoldOpen
+
+// VariantDestroyReadsCost is today's heuristic reading a destroy row's cost as something it does to its pick, so a sacrifice cost keeps an indestructible pick priced, as before #3615 judged42
+// (Config.DestroyLabelSkipsCost false), seated as `heuristic-destroyreadscost`.
+const VariantDestroyReadsCost = "destroyreadscost"
+
+// DestroyReadsCostContestant is an arena name only.
+const DestroyReadsCostContestant = string(tiers.Heuristic) + "-" + VariantDestroyReadsCost
+
+// VariantFreeCreatureSac is today's heuristic leaving a nontoken creature's own undeclared self-sacrifice row uncharged for the creature, as before #3615 judged42
+// (Config.ChargeCreatureSelfSacrifice false), seated as `heuristic-freecreaturesac`.
+const VariantFreeCreatureSac = "freecreaturesac"
+
+// FreeCreatureSacContestant is an arena name only.
+const FreeCreatureSacContestant = string(tiers.Heuristic) + "-" + VariantFreeCreatureSac
 
 // VariantCounterBulletFlat is today's heuristic pricing a modal +1/+1 counter bullet's pick of an opponent's creature as removal, as before #7347
 // (Config.CounterBulletIsGift false, #7347), seated as `heuristic-counterbulletflat`.
@@ -3160,6 +3183,27 @@ const VariantUntapUntapped = "untapuntapped"
 
 // UntapUntappedContestant is an arena name only.
 const UntapUntappedContestant = string(tiers.Heuristic) + "-" + VariantUntapUntapped
+
+// VariantCountPickFlat is today's heuristic pricing a "target opponent" pick whose X counts what that opponent controls at the ordinary target price, as
+// before #3615 judged41 (Config.PickCountsTargetsPermanents false), seated as `heuristic-countpickflat`.
+const VariantCountPickFlat = "countpickflat"
+
+// CountPickFlatContestant is an arena name only.
+const CountPickFlatContestant = string(tiers.Heuristic) + "-" + VariantCountPickFlat
+
+// VariantModePickDamage is today's heuristic pricing an undeclared bullet's player pick on a modal row declared `value` as damage at that player, and not charging the bullet's own sacrifice, as before #7421
+// (Config.UndeclaredModePicks false), seated as `heuristic-modepickdamage`.
+const VariantModePickDamage = "modepickdamage"
+
+// ModePickDamageContestant is an arena name only.
+const ModePickDamageContestant = string(tiers.Heuristic) + "-" + VariantModePickDamage
+
+// VariantPayUntapped is today's heuristic paying a "you may pay … to untap it?" while its permanent is already untapped, Mana Vault's upkeep {4}, as before #7425
+// (Config.IdleUntapPayments false), seated as `heuristic-payuntapped`.
+const VariantPayUntapped = "payuntapped"
+
+// PayUntappedContestant is an arena name only.
+const PayUntappedContestant = string(tiers.Heuristic) + "-" + VariantPayUntapped
 
 // VariantNoSweepDrains is today's heuristic pricing a sweep without the opponents' death drains it sets off, as before #6712
 // (Config.PriceSweepDrains false), seated as `heuristic-nosweepdrains`.
@@ -5184,6 +5228,8 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantOppTopFlat}, nil
 	case CounterSummaryBlindContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantCounterSummaryBlind}, nil
+	case CounterEachBlindContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantCounterEachBlind}, nil
 	case BecomeCopyFlatContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantBecomeCopyFlat}, nil
 	case MVAnimateFlatContestant:
@@ -5196,6 +5242,10 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantEquipLeavesFresh}, nil
 	case NinjaHoldOpenContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNinjaHoldOpen}, nil
+	case DestroyReadsCostContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantDestroyReadsCost}, nil
+	case FreeCreatureSacContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantFreeCreatureSac}, nil
 	case CounterBulletFlatContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantCounterBulletFlat}, nil
 	case ClampTokenBodyContestant:
@@ -5214,6 +5264,12 @@ func ParseContestant(s string) (SeatSpec, error) {
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantZeroXDamage}, nil
 	case UntapUntappedContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantUntapUntapped}, nil
+	case CountPickFlatContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantCountPickFlat}, nil
+	case ModePickDamageContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantModePickDamage}, nil
+	case PayUntappedContestant:
+		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantPayUntapped}, nil
 	case NoSweepDrainsContestant:
 		return SeatSpec{Tier: tiers.Heuristic, Variant: VariantNoSweepDrains}, nil
 	case NoSweepPlanContestant:
@@ -6184,13 +6240,15 @@ func knownVariant(v string) bool {
 		return true
 	case VariantNoLeftoverDiscards, VariantReshield, VariantFuelPrintedOnly, VariantKeepOneFlat, VariantEquipAsCreature, VariantShockPaysBlind, VariantClampTokenBody, VariantTapXFlat, VariantNoShroudWindow, VariantEquipLeavesFresh, VariantOverkillUncapped, VariantOppTopFlat:
 		return true
-	case VariantCounterSummaryBlind, VariantBecomeCopyFlat:
+	case VariantCounterSummaryBlind, VariantCounterEachBlind, VariantBecomeCopyFlat:
 		return true
 	case VariantMVAnimateFlat, VariantPutZeroBody:
 		return true
-	case VariantNinjaHoldOpen, VariantUntapUntapped, VariantRaceKeepsExtras, VariantZeroXDamage:
+	case VariantNinjaHoldOpen, VariantDestroyReadsCost, VariantFreeCreatureSac, VariantUntapUntapped, VariantModePickDamage, VariantRaceKeepsExtras, VariantZeroXDamage:
 		return true
-	case VariantCounterBulletFlat:
+	case VariantCounterBulletFlat, VariantPayUntapped:
+		return true
+	case VariantCountPickFlat:
 		return true
 	case VariantNoAttackPumps, VariantNoCrackBackTrample, VariantNoNextKill, VariantRaceFocusFirst, VariantBlindGoad:
 		return true
@@ -8653,6 +8711,10 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 		h := heuristic.DefaultConfig()
 		h.CounterPickReadsSummary = false
 		opt.Heuristic = &h
+	case VariantCounterEachBlind:
+		h := heuristic.DefaultConfig()
+		h.CounterPickReadsEachOf = false
+		opt.Heuristic = &h
 	case VariantBecomeCopyFlat:
 		h := heuristic.DefaultConfig()
 		h.PriceBecomeCopyPicks = false
@@ -8676,6 +8738,14 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantNinjaHoldOpen:
 		h := heuristic.DefaultConfig()
 		h.HoldNinjasPastBlockers = false
+		opt.Heuristic = &h
+	case VariantDestroyReadsCost:
+		h := heuristic.DefaultConfig()
+		h.DestroyLabelSkipsCost = false
+		opt.Heuristic = &h
+	case VariantFreeCreatureSac:
+		h := heuristic.DefaultConfig()
+		h.ChargeCreatureSelfSacrifice = false
 		opt.Heuristic = &h
 	case VariantCounterBulletFlat:
 		h := heuristic.DefaultConfig()
@@ -8712,6 +8782,18 @@ func newSeat(cfg Config, spec SeatSpec, seed uint64, pos int) (aiseat.Policy, se
 	case VariantUntapUntapped:
 		h := heuristic.DefaultConfig()
 		h.IdleUntapPicks = false
+		opt.Heuristic = &h
+	case VariantCountPickFlat:
+		h := heuristic.DefaultConfig()
+		h.PickCountsTargetsPermanents = false
+		opt.Heuristic = &h
+	case VariantModePickDamage:
+		h := heuristic.DefaultConfig()
+		h.UndeclaredModePicks = false
+		opt.Heuristic = &h
+	case VariantPayUntapped:
+		h := heuristic.DefaultConfig()
+		h.IdleUntapPayments = false
 		opt.Heuristic = &h
 	case VariantNoAttackPumps:
 		h := heuristic.DefaultConfig()
