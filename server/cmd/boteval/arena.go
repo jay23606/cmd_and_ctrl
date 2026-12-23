@@ -145,6 +145,7 @@ func parseArenaFlags(args []string, out io.Writer) (*arenaFlags, error) {
 	// One line per variant, off the --seats line above: every bot change edits
 	// that one, and two of them in flight always conflict.
 	for _, v := range []string{
+		"heuristic-without:<Switch> or heuristic-with:<Switch> (today's heuristic with any heuristic.Config switch off or on; join several with +)",
 		"heuristic-copyasremoval (today's heuristic pricing a pick a token copies among other players' permanents as removal)",
 		"heuristic-commanderkillcap (today's heuristic pricing a commander its combat damage kills at a removal target's cap)",
 		"heuristic-blockignoresselfsave (today's heuristic crediting a block the whole kill of an attacker that can save itself for free, Yahenni's sacrifice-a-creature indestructible, as before #7477)",
