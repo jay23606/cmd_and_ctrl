@@ -706,6 +706,14 @@ Both comparators rank lower `Keep` first. In the coloured pass the key sits belo
 
 ---
 
+### Amendment 2026-12-23: one more mana left beats a held-back rider ([#7366](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7366))
+
+**Why.** #3853 holds a source back when its spend rider would be wasted on the spell: Path of Ancestry's scry fires only for a creature that shares a type with the commander. #3604's overshoot fit never crossed that line, so Cliffhaven Kitesail {1} tapped Sol Ring and floated a {C} with Path of Ancestry untapped beside it.
+
+**What changes** (the owner's decision, 2026-12-23). When the generic recruit's pick would float a mana and no source of its own group fits, a source held back only for its rider pays instead, if it pays what is owed exactly (`exactHeldRider`). A pick that floats nothing, a pick whose own rider fires, and a rider source that differs in any other tier (pain, sacrifice, a colour the hand needs) are unchanged. Ordering only: what can be paid does not change.
+
+**Tests.** `TestAutoTapPaysWithAHeldRiderRatherThanFloat` fails without the change.
+
 ### Amendment 2026-12-22: a Ramos artifact's tap before a land it could spare ([#7326](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7326))
 
 **Why.** tapaudit15 found 3 of its 4 worse payments in 6,516 audited casts on the Ramos artifacts (Heart, Skull, Eye and Horn of Ramos: "{T}: Add one" and "Sacrifice this: Add one", the second with no {T}). The planner books one candidate per permanent (ADR 0093 Decision 6), so one payment reaches one of the two rows. Reiterate {1}{R}{R} (seed 86104 r7) was paid with a Forest and two Mountains beside an untapped Skull of Ramos, where the Skull's {T} pays the {1} and leaves the Forest and the Skull's sacrifice row: two mana the auto-tapper can reach, not one. Change of Plans with X=1 and Invert // Invent (seed 86603) did the same beside Heart of Ramos.
