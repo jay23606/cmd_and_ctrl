@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 )
@@ -544,7 +545,19 @@ func (g *Game) autoTapWishedDearLocked(
 		return nil, false, planSpends{}
 	}
 	cost = cost.unfolded()
-	sources := gatherWishedSources(g, controller, excluded, wish)
+	// perf9: the candidates go into a pooled buffer, handed back (cleared)
+	// when the plan is made. Nothing the solve returns keeps a candidate:
+	// a plan entry and the spends are copies (plannedEntry, spendsOf).
+	bufp := tapSourceBufs.Get().(*[]tapSource)
+	sources := gatherSourcesInto(*bufp, g, controller, excluded, wish, false)
+	defer func() {
+		if cap(sources) > cap(*bufp) {
+			*bufp = sources
+		}
+		clear((*bufp)[:cap(*bufp)])
+		*bufp = (*bufp)[:0]
+		tapSourceBufs.Put(bufp)
+	}()
 	if len(sources) == 0 && (len(cost.Required) > 0 || cost.GenericWithX(xValue) > 0) {
 		return nil, false, planSpends{}
 	}
@@ -582,6 +595,11 @@ func (g *Game) autoTapWishedDearLocked(
 	// `unkept`; the candidates are the same.
 	return plan, ok, spendsOf(plan, sources)
 }
+
+// tapSourceBufs holds the candidate buffers autoTapWishedDearLocked reuses
+// (perf9). Each Get is one plan's alone, so concurrent trials under the
+// read lock never share one.
+var tapSourceBufs = sync.Pool{New: func() any { return new([]tapSource) }}
 
 // dearSource reports whether paying with the candidate spends more than
 // a tap: the thrift tiers above #6690's Keep (a sacrifice or a granted
@@ -1431,9 +1449,18 @@ func gatherWishedSources(g *Game, controller uuid.UUID, excluded map[uuid.UUID]b
 // the hand: a Spirit Guide owes no mana. Each costed candidate carries
 // its priced cost (tapSource.Cost).
 func gatherSources(g *Game, controller uuid.UUID, excluded map[uuid.UUID]bool, wish *autoTapWish, costed bool) []tapSource {
+	return gatherSourcesInto(nil, g, controller, excluded, wish, costed)
+}
+
+// gatherSourcesInto is gatherSources that writes a memoised gather into
+// buf's array when it has the room (perf9, #3615): the copy of the memo's
+// candidates each payment sorts and stamps was a tenth of a big board's
+// allocation. A walk without the memo builds its own slice as before.
+// The result is the caller's until it hands buf on again.
+func gatherSourcesInto(buf []tapSource, g *Game, controller uuid.UUID, excluded map[uuid.UUID]bool, wish *autoTapWish, costed bool) []tapSource {
 	// #6736: a pass that prices many payments gathers each seat once.
 	if m := wish.memoFor(g); m != nil {
-		out := m.gather(g, controller, excluded, wish, costed)
+		out := m.gatherInto(buf, g, controller, excluded, wish, costed)
 		stampDoomed(out, excluded)
 		stampKeepsTapless(out)
 		return out
@@ -3075,6 +3102,7 @@ func recruitGeneric(
 	} else {
 		candidateOrder = orderUnusedByGenericPreference(sources, used)
 	}
+	var swappedIn []int // the picks #3604's fit swapped in (dropCoveredRecruits)
 	eligible := func(i int) bool {
 		// #779: same exclusion the coloured pass makes — a colour
 		// candidate whose permanent is already tapped by this plan is
@@ -3108,13 +3136,14 @@ func recruitGeneric(
 		// beside it pays exactly. The first candidate that fits replaces
 		// the first candidate overall, so with no overshoot the pick is
 		// the one the order already named.
+		fitted := false
 		if len(sources[pick].Slots) > deficit {
 			for _, i := range candidateOrder {
 				if i == pick || !eligible(i) || len(sources[i].Slots) > deficit {
 					continue
 				}
 				if sameGenericGroup(sources[pick], sources[i]) {
-					pick = i
+					pick, fitted = i, true
 					break
 				}
 			}
@@ -3132,9 +3161,53 @@ func recruitGeneric(
 		entry := sources[pick].plannedEntry()
 		entry.Prefer = spread.colorFor(sources[pick])
 		*plan = append(*plan, entry)
+		if fitted {
+			swappedIn = append(swappedIn, pick)
+		}
 		deficit -= len(sources[pick].Slots)
 	}
+	dropCoveredRecruits(sources, used, plan, swappedIn, -deficit, pain)
 	return true
+}
+
+// dropCoveredRecruits leaves out again a source #3604's overshoot fit
+// swapped in when a later recruit covers its mana (tap19, #7361). The fit
+// swaps a pick that overshoots for one that fits, so for {3} it took
+// Model of Unity's one in Scorched Ruins' four's place, and then took
+// Scorched Ruins anyway for the two still owed: Model of Unity's mana
+// floated beside the Ruins' spare. `fitted` holds only the picks the fit
+// changed, in pick order; a pick the order named itself stays, so the
+// plan is the one the order (and the held-card climbs after it) chose.
+// `over` is how much the recruit made beyond the need. The latest fitted
+// pick goes first, and only while what is left still covers the need.
+//
+// A source the spell reads (Wanted, ReadsColor), one whose rider fires
+// (RiderRank < 0) or one the converge spread booked a colour on stays.
+// Ordering only: the plan taps a subset of what it tapped before and
+// pays the same cost.
+func dropCoveredRecruits(sources []tapSource, used []bool, plan *tapPlan, fitted []int, over int, pain *spendBudget) {
+	for r := len(fitted) - 1; r >= 0 && over > 0; r-- {
+		i := fitted[r]
+		s := sources[i]
+		n := len(s.Slots)
+		if n > over || s.Wanted || s.ReadsColor || s.RiderRank < 0 {
+			continue
+		}
+		at := -1
+		for p := range *plan {
+			if (*plan)[p].CardID == s.CardID && (*plan)[p].Ref == s.Ref {
+				at = p
+				break
+			}
+		}
+		if at < 0 || (*plan)[at].Prefer != "" {
+			continue
+		}
+		*plan = append((*plan)[:at], (*plan)[at+1:]...)
+		used[i] = false
+		pain.refund(s)
+		over -= n
+	}
 }
 
 // swapBookedForFullerSiblings moves the coloured pass's bookings off a

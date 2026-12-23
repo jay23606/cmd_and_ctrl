@@ -202,6 +202,7 @@ func TestParseContestant(t *testing.T) {
 		"heuristic-paysupkeep":              {Tier: tiers.Heuristic, Variant: botarena.VariantPaysUpkeep},
 		"heuristic-emptyactivations":        {Tier: tiers.Heuristic, Variant: botarena.VariantEmptyActivations},
 		"heuristic-keepdoomedcounters":      {Tier: tiers.Heuristic, Variant: botarena.VariantKeepDoomedCounters},
+		"heuristic-doomedreborn":            {Tier: tiers.Heuristic, Variant: botarena.VariantDoomedReborn},
 		"heuristic-keepwipes":               {Tier: tiers.Heuristic, Variant: botarena.VariantKeepWipes},
 		"heuristic-nowalkerattacks":         {Tier: tiers.Heuristic, Variant: botarena.VariantNoWalkerAttacks},
 		"heuristic-hitblind":                {Tier: tiers.Heuristic, Variant: botarena.VariantHitBlind},
@@ -298,6 +299,9 @@ func TestParseContestant(t *testing.T) {
 		"heuristic-shockfirst":              {Tier: tiers.Heuristic, Variant: botarena.VariantShockFirst},
 		"heuristic-landspendoff":            {Tier: tiers.Heuristic, Variant: botarena.VariantLandSpendOff},
 		"heuristic-nolandfacts":             {Tier: tiers.Heuristic, Variant: botarena.VariantNoLandFacts},
+		"heuristic-powerunlockflat":         {Tier: tiers.Heuristic, Variant: botarena.VariantPowerUnlockFlat},
+		"heuristic-landbeforebestpayoff":    {Tier: tiers.Heuristic, Variant: botarena.VariantLandBeforeBestPayoff},
+		"heuristic-attacktokensflat":        {Tier: tiers.Heuristic, Variant: botarena.VariantAttackTokensFlat},
 		"heuristic-nocommanderengine":       {Tier: tiers.Heuristic, Variant: botarena.VariantNoCommanderEngine},
 		"heuristic-nocounteddrawslast":      {Tier: tiers.Heuristic, Variant: botarena.VariantNoCountedDrawsLast},
 		"heuristic-nolandspendrocks":        {Tier: tiers.Heuristic, Variant: botarena.VariantNoLandSpendRocks},
@@ -375,6 +379,7 @@ func TestParseContestant(t *testing.T) {
 		"heuristic-foreignexileflat":        {Tier: tiers.Heuristic, Variant: botarena.VariantForeignExileFlat},
 		"heuristic-convertflat":             {Tier: tiers.Heuristic, Variant: botarena.VariantConvertFlat},
 		"heuristic-filterlandsnone":         {Tier: tiers.Heuristic, Variant: botarena.VariantFilterLandsNone},
+		"heuristic-pingsspendbody":          {Tier: tiers.Heuristic, Variant: botarena.VariantPingsSpendBody},
 		"heuristic-copypickflat":            {Tier: tiers.Heuristic, Variant: botarena.VariantCopyPickFlat},
 		"heuristic-walkerkillnet":           {Tier: tiers.Heuristic, Variant: botarena.VariantWalkerKillNet},
 		"heuristic-switchpickflat":          {Tier: tiers.Heuristic, Variant: botarena.VariantSwitchPickFlat},
@@ -465,6 +470,9 @@ func TestParseContestant(t *testing.T) {
 		"heuristic-equipleavesfresh":        {Tier: tiers.Heuristic, Variant: botarena.VariantEquipLeavesFresh},
 		"heuristic-ninjaholdopen":           {Tier: tiers.Heuristic, Variant: botarena.VariantNinjaHoldOpen},
 		"heuristic-counterbulletflat":       {Tier: tiers.Heuristic, Variant: botarena.VariantCounterBulletFlat},
+		"heuristic-clamptokenbody":          {Tier: tiers.Heuristic, Variant: botarena.VariantClampTokenBody},
+		"heuristic-tapxflat":                {Tier: tiers.Heuristic, Variant: botarena.VariantTapXFlat},
+		"heuristic-shockpaysblind":          {Tier: tiers.Heuristic, Variant: botarena.VariantShockPaysBlind},
 	} {
 		got, err := botarena.ParseContestant(in)
 		if err != nil {

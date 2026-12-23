@@ -382,6 +382,11 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 				return st.goadTargetsValue(p.cfg, targets), "pick target: goad the biggest body"
 			}
 		}
+		// #7380: a counter that takes its pick to the power the same
+		// trigger then checks (Fight Rigging's 7, power_unlock.go).
+		if v, ok := p.powerUnlockPickValue(st, ch, targets); ok {
+			return v, "pick target: the counter reaches the power check"
+		}
 		// #6572: the clause helps what it picks (Bristly Bill's +1/+1
 		// counter), so it goes to the bot's own permanent
 		// (beneficial_pick.go).
@@ -662,6 +667,10 @@ func (p *Policy) valueOfChoice(st *state, m legal.Move) (float64, string) {
 		// #6764: Ugin's Mastery's free turn face up (free_face_up.go).
 		if v, ok := p.faceUpGiftValue(st, ch, cp.CardIDs); ok {
 			return v, "turn our own face up for free"
+		}
+		// #7365: Myr Battlesphere's tap X for X damage (tap_x_hit.go).
+		if v, ok := p.tapXHitValue(st, ch, cp.CardIDs, lookup); ok {
+			return v, "tap X for X damage"
 		}
 		// #3664: an edict's pick ("each player sacrifices a creature")
 		// is a sacrifice, priced as the sacrifice_choice kind above

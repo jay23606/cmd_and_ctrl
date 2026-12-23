@@ -840,6 +840,16 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-nodoomedlife`.
 	DoomedLifeOutlets bool
+	// DoomedAtFirstSight gives SacrificeDyingAnyway's bar only to a
+	// permanent the bot already controlled when the opponent's item that
+	// dooms it was first seen on the stack (doomed_first_sight.go,
+	// #7372). A token made in response is not one the bot was
+	// about to lose: Chatterfang's Squirrel from each Pitiless Plunderer
+	// Treasure fed Woe Strider 118 times under Calamity of Cinders, and
+	// the table ran out its wall clock. Off (BaselineConfig and the
+	// arena's `heuristic-doomedreborn`) every doomed permanent takes the
+	// bar.
+	DoomedAtFirstSight bool
 	// DoomedCounters charges counters a cost removes from a permanent
 	// the bot is about to lose only for the share it would keep, and
 	// gives such a move the dying-anyway bar (doomed_counters.go, #6682):
@@ -1729,6 +1739,13 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-nopings`.
 	PingKills bool
+	// PingsKeepTheBody holds a ping at a player paid with the +1/+1
+	// counters of the bot's own creature unless it is part of a kill
+	// (PingKills' pingFinish) or the creature is dying anyway
+	// (DoomedCounters): Walking Ballista's seven counters are not fired
+	// at a seat on 8 (ping_body.go, #7362). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-pingsspendbody`.
+	PingsKeepTheBody bool
 	// LifelinkBlocks counts, in every check that asks whether a swing
 	// kills a seat, the life that seat's untapped lifelink creatures
 	// gain by blocking (lifelink_blocks.go, #6727). On in DefaultConfig;
@@ -3490,6 +3507,22 @@ type Config struct {
 	// cast (landfall_first.go, #6765). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-oldpayofforder`.
 	LandfallPayoffBySpend bool
+	// LandfallPayoffBestCast lets LandfallPayoffFirst cast the payoff
+	// before the land drop when it is the best-priced cast on offer and
+	// the land makes no hand card payable that is not payable now, even
+	// when the spend search prefers other cards (#7379): the bot casts
+	// it this turn either way, and the land's mana joins what is left.
+	// Zimone, Mystery Unraveler then manifests dread off the Island. On
+	// in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-landbeforebestpayoff`.
+	LandfallPayoffBestCast bool
+	// PowerUnlockPicks puts a trigger's +1/+1 counter on the bot's
+	// creature it takes to the power the same trigger then checks
+	// (Purpose.UnlocksAtPower, power_unlock.go, #7380): Fight Rigging's
+	// counter on the 6/6, which turns the hidden card on, not on a 4/4.
+	// On in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-powerunlockflat`.
+	PowerUnlockPicks bool
 	// OpeningBottom prices the London mulligan's bottom pick (CR 103.5)
 	// by the hand it keeps as a whole: the lands it wants, the colours
 	// its spells need, and its ramp kept as a land drop
@@ -4009,6 +4042,14 @@ type Config struct {
 	// 2026-12-21). Off (the baseline and the arena's
 	// `heuristic-nobounceoff`) AttackFreeBlocks prices it at nothing.
 	AttackBounceOff bool
+	// AttackCountedTokens adds to AttackBounceOff's attack triggers the
+	// creature tokens a row counts off its source as it fires
+	// (Purpose.TokensCounted on a self_attacks row, #7381): Jacked
+	// Rabbit's 1/1 Rabbits, one per point of its power, make its attack
+	// at a seat whose blockers can't kill it worth sending. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-attacktokensflat`.
+	AttackCountedTokens bool
 	// AttackForCrown prices an attack at the opponent holding the
 	// monarch or the initiative that is expected to connect (no
 	// blocker can take it, or the attackers outnumber the blockers) by
@@ -4549,6 +4590,28 @@ type Config struct {
 	// counters it gains. Off (the baseline and the arena's
 	// `heuristic-counterbulletflat`) such a pick is priced as any pick.
 	CounterBulletIsGift bool
+	// ClampCapsTokens charges a token a clamp kills at most what a one-mana
+	// creature card costs to have again (Weights.Hand plus one
+	// PermanentPerMana), as ClampReplacementLoss caps a card (clamp_loss.go,
+	// #7364). Off (the baseline and the arena's `heuristic-clamptokenbody`)
+	// a token's whole body is charged: a 1/1 flying Thopter at 2.95 against
+	// Skullclamp's two cards at 2.40.
+	ClampCapsTokens bool
+	// PriceTapXHits prices Myr Battlesphere's "tap X untapped Myr you
+	// control" attack pick by the damage and power each tapped Myr adds,
+	// less the blocker it costs (tap_x_hit.go, #7365). Off (the baseline and
+	// the arena's `heuristic-tapxflat`) every answer is the flat 0.50 and
+	// the bot taps none.
+	PriceTapXHits bool
+	// ShockPayNeedsTarget leaves out of a shockland's "pay 2 life so it
+	// enters untapped?" a hand card whose spell needs a target it has none
+	// of now (handCardHasNoTarget, as LandSpellNeedsTarget reads the land
+	// drop, #6625) (replacement.go's untappedManaBuysSomething, #3615
+	// judged36): on turn 1 Hallowed Fountain paid 2 life for Path to Exile
+	// with no creature on the table, and the mana went unused. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-shockpaysblind`.
+	ShockPayNeedsTarget bool
 }
 
 // DefaultConfig is the shipped tuning.
@@ -4759,6 +4822,8 @@ func DefaultConfig() Config {
 		// #7121: the swing at a taxed seat is what the mana pays for.
 		KillPaysAttackTax: true,
 		PingKills:         true,
+		// #7362: no counter pings at a player short of a kill.
+		PingsKeepTheBody: true,
 		// #6762: a locked life total and protection from everything.
 		ReadLockedLife: true,
 		// #6727: a lifelink blocker's gain counts against a kill.
@@ -5423,6 +5488,10 @@ func DefaultConfig() Config {
 		LandfallPayoffFirst:      true,
 		LandfallPayoffBeforeRamp: true,
 		LandfallPayoffBySpend:    true,
+		// #7379: the best-priced cast goes before the land it pays on.
+		LandfallPayoffBestCast: true,
+		// #7380: the counter goes where the power check turns on.
+		PowerUnlockPicks: true,
 		// The London mulligan's bottom keeps the opening's ramp.
 		OpeningBottom:       true,
 		OpeningBottomSpells: true,
@@ -5493,8 +5562,10 @@ func DefaultConfig() Config {
 		SacrificeDyingAnyway: true,
 		// The mixed-table study (#3615): Warren Soultrader's 1 life.
 		DoomedLifeOutlets: true,
-		DoomedCounters:    true,
-		DoomedCounterBar:  -1.00,
+		// #7372: no dying-anyway bar for a token made in response.
+		DoomedAtFirstSight: true,
+		DoomedCounters:     true,
+		DoomedCounterBar:   -1.00,
 		// #6850: and certainly when an exile is taking it.
 		SacrificeExiledAnyway: true,
 		// #6850: Oblivion Ring's trigger too.
@@ -5541,6 +5612,8 @@ func DefaultConfig() Config {
 		// #6795: a vigilant attack that bounces off a blocker, or one
 		// whose attack triggers pay, is not passed.
 		AttackBounceOff: true,
+		// #7381: the tokens an attack trigger counts off its source.
+		AttackCountedTokens: true,
 		// #7225: an attack that connects on the monarch takes the crown.
 		AttackForCrown: true,
 		CrownCards:     2,
@@ -5693,6 +5766,12 @@ func DefaultConfig() Config {
 		HoldNinjasPastBlockers: true,
 		// #7347: a modal +1/+1 counter bullet is priced by whose creature.
 		CounterBulletIsGift: true,
+		// #7364: a token a clamp kills costs at most a one-mana card.
+		ClampCapsTokens: true,
+		// #7365: Myr Battlesphere taps its Myr for the damage.
+		PriceTapXHits: true,
+		// judged36: a shockland's life buys only a spell that can be cast.
+		ShockPayNeedsTarget: true,
 	}
 }
 
@@ -5800,6 +5879,7 @@ func BaselineConfig() Config {
 	// §7, sacrifice outlets (PR 8).
 	c.SacrificeDyingAnyway = false
 	c.DoomedLifeOutlets = false
+	c.DoomedAtFirstSight = false
 	c.DoomedCounters = false
 	c.SacrificeExiledAnyway = false
 	c.SacrificeExiledTriggers = false
@@ -5846,6 +5926,7 @@ func BaselineConfig() Config {
 	c.AttackWide = false
 	c.AttackOpenFree = false
 	c.AttackBounceOff = false
+	c.AttackCountedTokens = false
 	c.AttackForCrown = false
 	c.PriceSaddleAttacks = false
 	c.AttackFreeBlocks = false
@@ -5987,6 +6068,7 @@ func BaselineConfig() Config {
 	c.SearchLethal = false
 	c.KillPaysAttackTax = false
 	c.PingKills = false
+	c.PingsKeepTheBody = false
 	c.LifelinkBlocks = false
 	c.DamageAmplifiers = false
 	c.CantBlockSpells = false
@@ -6329,6 +6411,8 @@ func BaselineConfig() Config {
 	c.LandfallPayoffFirst = false
 	c.LandfallPayoffBeforeRamp = false
 	c.LandfallPayoffBySpend = false
+	c.LandfallPayoffBestCast = false
+	c.PowerUnlockPicks = false
 	c.OpeningBottom = false
 	c.OpeningBottomSpells = false
 	c.CrackOneShots = false
@@ -6368,6 +6452,9 @@ func BaselineConfig() Config {
 	c.EquipKeepsFreshHaste = false
 	c.HoldNinjasPastBlockers = false
 	c.CounterBulletIsGift = false
+	c.ClampCapsTokens = false
+	c.PriceTapXHits = false
+	c.ShockPayNeedsTarget = false
 	return c
 }
 
@@ -6379,6 +6466,10 @@ func BaselineConfig() Config {
 // without a race.
 type Policy struct {
 	cfg Config
+
+	// computedMana is withComputedMana's battlefield copy of the last
+	// view (perf9, computed_mana.go).
+	computedMana computedManaMemo
 
 	mu sync.Mutex
 	// agg is the aggression rotation (threat.go).
@@ -6427,6 +6518,10 @@ type Policy struct {
 	// a state built from it may outlive the lock.
 	enterSeen map[string]int
 	enterGame string
+	// doomWitness is, per seat and stack item, the permanents the seat
+	// controlled when the policy first saw the item
+	// (Config.DoomedAtFirstSight, doomed_first_sight.go).
+	doomWitness map[string]map[string]bool
 }
 
 // New returns a heuristic policy with the default tuning.
@@ -6462,6 +6557,7 @@ func (p *Policy) Reset() {
 	p.benefitsThisTurn = nil
 	p.libMarks, p.libGame = nil, ""
 	p.enterSeen, p.enterGame = nil, ""
+	p.doomWitness = nil
 }
 
 // state is everything one decision needs, computed once. Building it
@@ -6653,7 +6749,7 @@ type state struct {
 func (p *Policy) newState(in aiseat.Input) *state {
 	if p.cfg.ReadComputedMana {
 		// #7249: a computed mana row reads as what it adds now.
-		in.View = withComputedMana(in.View)
+		in.View = withComputedMana(in.View, &p.computedMana)
 	}
 	v := &in.View
 	st := &state{
@@ -6868,6 +6964,7 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 	defer p.mu.Unlock()
 
 	st := p.newState(in)
+	p.noteDoomWitness(st)
 
 	// Windows where the enumerator offers one family of moves and
 	// nothing else. Each is answered on its own terms.

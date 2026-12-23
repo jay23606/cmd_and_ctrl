@@ -718,6 +718,26 @@ Both comparators rank lower `Keep` first. In the coloured pass the key sits belo
 
 **Back-outs** are in `autotap_tap17_test.go`. Dropping both order keys fails `TestAutoTapTapsHeartOfRamosForAGenericBesideThreeLands`; dropping them and the `manaLeftAfter` count fails `TestAutoTapTapsARamosArtifactBeforeALandItCouldSpare`. `TestAutoTapNeverSacrificesARamosArtifactWhereItsTapPays` is the guard.
 
+### Amendment 2026-12-23: a generic recruit a later recruit covers is left out again ([#7361](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7361))
+
+**Why.** tap18's audit found Coal Stoker {3}{R} (seed 88705 r12) paid with a Mountain, Scorched Ruins ({C}{C}{C}{C}) and Model of Unity, floating two, where the Mountain and Scorched Ruins pay it and float one. #3604's overshoot fit in `recruitGeneric` swapped Scorched Ruins (4 for a deficit of 3) for Model of Unity (1), and the recruit then took Scorched Ruins anyway for the two still owed. Nothing took Model of Unity back out, so its mana floated beside the Ruins' spare.
+
+**What changes.** The recruit notes each pick the overshoot fit swapped in. When it has met the deficit, `dropCoveredRecruits` walks those picks, latest first, and leaves out each one whose mana the overshoot still covers. A pick the order named itself stays, so the climbs after the recruit see the plan they saw before (tap17's Ancient Ziggurat board keeps its Forest). A source the spell reads (`Wanted`, `ReadsColor`), one whose rider fires (`RiderRank < 0`) and one the converge spread booked a colour on (`Prefer`) stay.
+
+**Never weaker or stronger.** Ordering only: the plan taps a subset of what it tapped before and pays the same cost, and the pain budget is refunded for each source left out. A caller's locks and exclusions are untouched, and manual tapping is unchanged.
+
+**Back-out** is in `autotap_tap19_test.go`. Dropping the call fails `TestAutoTapLeavesModelOfUnityOutWhenScorchedRuinsCoversIt`; `TestAutoTapStillTapsASmallSourceScorchedRuinsDoesNotCover` ({5}{R}) is the guard.
+
+### Amendment 2026-12-23: the neighbour try leaves the untapped dear sources out too ([#7370](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7370))
+
+**Why.** tap19's audit found David and Carol Marcus {2}{G} (seed 93101 r6) paid with Canopy Vista, a Forest enchanted with Gift of Paradise (for its own {G}) and a Plains, two Treasures untapped, where the Forest's two and the Plains pay and Canopy Vista stays. `fullerPlanLocked`'s neighbour try (tapaudit7, #7029) left Canopy Vista out, but the coloured pass then booked the Forest's {G} and the greedy recruit cracked a Treasure for the mana still owed: #6778's sibling retry runs only when the recruit fails. The plan spent a Treasure, so `heldThrift` dropped it. Hippo-Cows {4}{G} beside a Forest under Weirding Wood (seed 93711 r8) is the same.
+
+**What changes.** Each neighbour try is also made with every dear source (`dearSource`) the plan leaves untapped left out, except one the spell asks for (`Wanted`) and one a caller named. With the Treasures out of the solve the recruit fails, the sibling retry reaches the Forest's two, and the held cards' judge weighs that plan as before.
+
+**Never weaker or stronger.** Ordering only, under the climb's bounds: the same cost from a subset of the same candidates, nothing dearer by `heldThrift`, a caller's locks and exclusions kept, and the plan carried out on a clone first. Manual tapping is unchanged.
+
+**Back-out** is in `autotap_tap19_dear_test.go`. Dropping the extra try fails `TestAutoTapPaysAnEnchantedLandsTwoBesideUntappedTreasures`; `TestAutoTapStillCracksTreasuresTheLandsCannotCover` ({5}{G}) is the guard.
+
 ## Worked: the evidence windows under the plan
 
 Prices are today's (re-ranked on `a5f7d2639`). Mana counts use the model in §2.

@@ -462,7 +462,12 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 		has("equal to its toughness") ||
 		// #7336: Pathbreaker Ibex's "+X/+X …, where X is the greatest
 		// power among creatures you control", read as it resolves.
-		has("is the greatest power among") {
+		has("is the greatest power among") ||
+		// #7393: Sage-Eye Avengers' "if its power is less than this
+		// creature's power" and Carmen, Cruel Skymarcher's "mana value
+		// less than or equal to Carmen's power" compare with their
+		// source's power as they resolve (CR 608.2b).
+		powerComparison.MatchString(text) {
 		t.ReadsPower = true
 	}
 	// #7101: Pantlaza, Sun-Favored's "discover X, where X is that
@@ -626,6 +631,14 @@ func TriggerTraitsOf(item *StackItemView, pu *PurposeView) TriggerTraits {
 	}
 	// The Vat's stack label reads "exile that card; if you do, …".
 	if has("exile that card") && (has("you may") || has("if you do")) {
+		t.TakesDyingCard = true
+	}
+	// #7390: Nightmare Shepherd's "dies, you may exile it. If you do,
+	// create a token that's a copy of that creature" (Kinzu's "you may
+	// pay 2 life and exile it", Timothar's "pay {1}") takes the dying
+	// card the same way; its label reads "exile it; if you do, …".
+	if dyingCardTake.MatchString(strings.ToLower(withoutQuotedAbilities(item.AbilityText))) ||
+		strings.TrimSpace(item.AbilityText) == "" && labelDyingCardTake.MatchString(strings.ToLower(item.Label)) {
 		t.TakesDyingCard = true
 	}
 	if has("put it on the bottom of its owner's library") || has("shuffle it into its owner's library") {
@@ -1033,9 +1046,27 @@ func countersOnNewToken(text string) bool {
 // card, lose 1 life".
 var drawAndLose = regexp.MustCompile(`(?:\byou [^.;]*?\band|— draw [^.;]*?,) lose (\d+|x) life`)
 
+// powerComparison matches a comparison with a creature's power named by
+// its owner, "if its power is less than this creature's power", "mana
+// value less than or equal to Carmen's power" (#7393).
+var powerComparison = regexp.MustCompile(`\bless than (?:or equal to )?[a-z][a-z ,'-]*?'s power\b`)
+
 // dyingCardExile matches a dies trigger's plain exile of the dying card,
-// "dies, exile it and …" or "dies, exile it." (#7100).
-var dyingCardExile = regexp.MustCompile(`\bdies, exile it(?: and\b|\.|$)`)
+// "dies, exile it and …" or "dies, exile it." (#7100), and "dies, exile
+// it, then return two creature cards at random …" (Moldgraf
+// Monstrosity, #7390): what follows "then" happens whether or not the
+// exile found the card (CR 608.2c).
+var dyingCardExile = regexp.MustCompile(`\bdies, exile it(?: and\b|\.|$|, then\b)`)
+
+// dyingCardTake matches an optional take of the dying card whose rest
+// needs it, "dies, you may exile it. If you do, …" and "dies, you may
+// pay {1} and exile it. If you do, …" (Nightmare Shepherd, Timothar,
+// #7390). labelDyingCardTake is the same on a stack label alone,
+// "<source> — exile it; if you do, …".
+var (
+	dyingCardTake      = regexp.MustCompile(`\bdies, you may (?:pay [^.;]*? and )?exile it\. if you do\b`)
+	labelDyingCardTake = regexp.MustCompile(`^[^—]+ — (?:you may )?(?:pay [^;]*? and )?exile it; if you do\b`)
+)
 
 // permanentCardPut matches a permanent card put onto the battlefield
 // (#7096): "return up to one target creature card from your graveyard
@@ -1180,7 +1211,9 @@ func ownPowerSites(item *StackItemView, pu *PurposeView) (boostsSelf, readsOwn b
 			owner = "its"
 		}
 		for _, p := range []string{s + " deals damage equal to its power", s + " fights target creature you don't control",
-			s + " fights up to one target creature you don't control", "equal to " + owner + " power"} {
+			s + " fights up to one target creature you don't control", "equal to " + owner + " power",
+			// #7393: the target's power is not its controller's to raise.
+			"its power is less than " + owner + " power", "less than or equal to " + owner + " power"} {
 			reads += strings.Count(rest, p)
 			rest = strings.ReplaceAll(rest, p, "")
 		}
