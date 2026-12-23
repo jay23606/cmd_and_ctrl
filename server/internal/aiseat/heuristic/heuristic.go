@@ -2738,6 +2738,13 @@ type Config struct {
 	SacrificeDiesCredit bool
 	DamageByKills       bool
 	FoodByLife          bool
+	// CommanderKillByRecast prices an opposing commander that a division
+	// of the bot's combat damage kills by what the death costs its owner:
+	// the mana of its next cast, its counters and a turn of it
+	// (commander_kill.go, #7316). Off (the baseline and the arena's
+	// `heuristic-commanderkillcap`) it keeps the cap a removal spell's
+	// target has, its tax and a turn, and two small blockers outrank it.
+	CommanderKillByRecast bool
 	// PriceDestroyIndestructible prices the pick of an opposing
 	// indestructible permanent by the bot's own trigger or activated row
 	// whose text only destroys its target at nothing (destroy_targets.go,
@@ -2857,6 +2864,15 @@ type Config struct {
 	// `heuristic-copypickflat`) every candidate keeps the flat
 	// OwnPermanentTarget and the enumerator's first offer wins.
 	PriceTokenCopyPicks bool
+	// PriceOpposingCopyPicks prices a pick a token copies among other
+	// players' permanents (Venser, Fervent Forger's "Create two tokens
+	// that are copies of target permanent an opponent controls") by the
+	// copies the bot keeps, and a legendary one by the legend rule: one
+	// copy, or none when the bot already controls that permanent
+	// (copy_opposing_pick.go, #7256). Off (the baseline and the arena's
+	// `heuristic-copyasremoval`) the pick is priced as if it removed the
+	// permanent, and a Venser copying a Venser never stops.
+	PriceOpposingCopyPicks bool
 	// ActivationsWaitOffTurn holds, in the bot's own main phase, an
 	// instant-speed activation that costs no mana and gives nothing usable
 	// this turn: a card-flow row (scry, surveil, draw) with no mana or land
@@ -5170,7 +5186,9 @@ func DefaultConfig() Config {
 		// #6901: Solemn's draw, the lord's kill, Food at low life.
 		SacrificeDiesCredit: true,
 		DamageByKills:       true,
-		FoodByLife:          true,
+		// #7316: a commander killed by the damage division.
+		CommanderKillByRecast: true,
+		FoodByLife:            true,
 		// #6699: no destroy at an indestructible permanent.
 		PriceDestroyIndestructible: true,
 		// #6917: a kill pays the death drains it sets off.
@@ -5197,6 +5215,8 @@ func DefaultConfig() Config {
 		// #7183: an activation that only costs the bot is not made.
 		RefuseEmptyActivations: true,
 		PriceExilePuts:         true,
+		// #7256: a token copy of another player's permanent.
+		PriceOpposingCopyPicks: true,
 		// #7217: free activations wait for a later window.
 		ActivationsWaitOffTurn: true,
 		// #7306: an undeclared mode bullet read from its text.
@@ -6316,6 +6336,7 @@ func BaselineConfig() Config {
 	c.UntaxedFocus = false
 	c.SacrificeDiesCredit = false
 	c.DamageByKills = false
+	c.CommanderKillByRecast = false
 	c.FoodByLife = false
 	c.PriceDestroyIndestructible = false
 	c.PriceKillDrains = false
@@ -6334,6 +6355,7 @@ func BaselineConfig() Config {
 	c.PriceForeignExilePuts = false
 	c.PriceConvertPicks = false
 	c.PriceTokenCopyPicks = false
+	c.PriceOpposingCopyPicks = false
 	c.TapStopsAttackers = false
 	c.ActivationsWaitOffTurn = false
 	c.ModeBulletsReadText = false

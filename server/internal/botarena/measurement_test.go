@@ -16,6 +16,9 @@ import (
 
 func TestParseContestant(t *testing.T) {
 	for in, want := range map[string]botarena.SeatSpec{
+		"heuristic-copyasremoval":    {Tier: tiers.Heuristic, Variant: botarena.VariantCopyAsRemoval},
+		"heuristic-commanderkillcap": {Tier: tiers.Heuristic, Variant: botarena.VariantCommanderKillCap},
+
 		"heuristic":                 {Tier: tiers.Heuristic},
 		"random":                    {Tier: tiers.Random},
 		"heuristic-baseline":        {Tier: tiers.Heuristic, Variant: botarena.VariantBaseline},

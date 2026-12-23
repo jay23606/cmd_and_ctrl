@@ -142,6 +142,14 @@ func parseArenaFlags(args []string, out io.Writer) (*arenaFlags, error) {
 	printMD := fs.Bool("md", false, "print the Markdown report to stdout (the default when neither --md nor --json is given)")
 	printJSON := fs.Bool("json", false, "print the summary as JSON to stdout")
 	autopass := fs.Bool("autopass", false, "measure smart auto-pass (#4734 slice 8): read every priority window through the browser's rule at the default settings and report stops, passes, false stops and missed answers by window kind")
+	// One line per variant, off the --seats line above: every bot change edits
+	// that one, and two of them in flight always conflict.
+	for _, v := range []string{
+		"heuristic-copyasremoval (today's heuristic pricing a pick a token copies among other players' permanents as removal)",
+		"heuristic-commanderkillcap (today's heuristic pricing a commander its combat damage kills at a removal target's cap)",
+	} {
+		fs.Lookup("seats").Usage += ", " + v
+	}
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}

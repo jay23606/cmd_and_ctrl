@@ -297,7 +297,6 @@ judged-4bab941e-518-s1 judged (activate): Goreclaw is 0/1 from Warkite until end
 judged-598499cf-848-s3 judged (attack): heuristic0 has only a 1/1 to block; heuristic1 can double-block and kill Gonti. [#3615]; chose "Attack heuristic1 with Gonti, Canny Acquisitor"
 judged-5e9bbe7f-332-s3 judged (target): Choosing the card makes a 2/2 Rogue; choosing nothing wastes the activation. [#6764]; chose "Currency Converter — put a card exiled with this artifact into its owner's graveyard: choose nothing"
 judged-7aeb0df0-1296-s2 judged (target): A free land from an opponent's exile; declining it is pure loss. [#6764]; chose "Oblivion Sower — put any number of these land cards onto the battlefield under your control: choose nothing"
-judged-41d8b2be-2253-s3 judged (target): Kill the 13/15 commander Mirko rather than two small blockers. [#7316]
 judged-8055d270-2764-s3 judged (cast): Casting Mind Stone uses spare mana; moving Greaves off Gonti would cost Gonti its haste and Cactus Preserve does nothing in main phase. [#3615]
 judged-9eaa3917-3901-s2 judged (attack): Indestructible Rain of Riches can attack the player safely to draw a card; the walkers' loyalty is too high to matter and Rain is not a blocker on their turn anyway. [#3615]
 judged-22e86ecc-1700-s0 judged (pass): My 3 open Swamps have nothing else to do before I untap; copying the Wanderglyph trigger for an extra Gnome is free value. [#7150]
@@ -307,7 +306,6 @@ judged-da80e21d-2070-s3 judged (target): At 2 life with Kaervek out, casting Tho
 judged-344461ff-435-s3 judged (cast): There is no blue source; cracking the Bauble for an Island sets up Satya next turn, while the Harvester has no crew. [#6655]
 judged-3f9daae6-1343-s3 judged (target): Master of Death returns to hand next upkeep for 1 life, so discarding it costs nothing; keep the land drop and the other spells. [#7242]
 judged-54012eb0-1554-s2 judged (land): With 10 lands, Windgrace +2 discarding the City of Brass draws two cards, worth far more than an 11th land; play a land afterwards if one is drawn. [#6765]
-judged-54a793ea-2392-s2 judged (target): Kill Meren, the opponent's commander and recursion engine, rather than the lesser Warren Soultrader [#7316]
 judged-79e6a8b4-1785-s2 judged (target): Cinder Glade is the only red source; a Mountain enables Thrill of Possibility and Disa (the Swamp is already in hand). [#7147]
 judged-7edad8b7-1886-s0 judged (cast): Gemcutter Buccaneer is a Pirate, so it retriggers Coercive Recruiter to steal the 17-power Necrogoyf with haste (and makes a Treasure), a huge swing. [#7317]
 judged-858221b7-1418-s3 judged (attack): Indestructible Skitterspike pings on attack for free, and Florian only bounces off Y'shtola if blocked; attacking with both is safe pressure. [#3615]

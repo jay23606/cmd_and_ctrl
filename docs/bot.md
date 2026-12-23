@@ -5028,6 +5028,33 @@ all counters, such as Walking Ballista, adds nothing either: its copy
 enters as a 0/0 and dies. Before it, Satya copied the Ballista over Cayth
 in data28 (mixed 55601 A). `heuristic-copyzerobody` turns it off.
 
+With `Config.PriceOpposingCopyPicks` (`copy_opposing_pick.go`, #7256), a
+pick a token copies among other players' permanents (Venser, Fervent
+Forger's "Create two tokens that are copies of target permanent an opponent
+controls") is worth its body times the copies the bot keeps. The legend rule
+keeps one copy of a legendary permanent, and none when the bot already
+controls one with that name. Before it the pick was priced as removal, so
+the best permanent to destroy won. A Venser copied an opponent's Venser,
+each copy's trigger did the same, and the game never ended (seed 49605 on
+the `ta11c` cube decks, turn 5). The loop breaker does not count that loop:
+each time round has a new token as its source and two answered prompts in it
+(ADR 0055 §3). A modal trigger's wording comes from the prompt's
+`target_mode_label`, since its `reason` is only the target clause.
+`heuristic-copyasremoval` turns it off; `BaselineConfig` leaves it off.
+
+With `Config.CommanderKillByRecast` (`commander_kill.go`, #7316), an
+opposing commander that a division of the bot's combat damage kills counts
+at what the death costs its owner: the mana of its next cast (its mana
+value and {2} for each earlier cast, CR 903.8), its counters, which are
+lost, and one turn of it, never above its uncapped price. Before it the
+division used #2679's removal cap, the tax and one turn, which is about
+whether to spend a card. A division spends none, and it killed a 2/1 and a
+Zombie token over a 13/15 Mirko, Obsessive Theorist, and Warren Soultrader
+over a Meren of Clan Nel Toth due to cost ten mana (#3615's judged31).
+Removal spells keep the cap. A blocker's own death trigger (Scrap Trawler)
+is still not read. `heuristic-commanderkillcap` turns it off;
+`BaselineConfig` leaves it off.
+
 With `Config.ActivationsWaitOffTurn` (`activation_wait.go`, #7217), an
 activation that costs no mana and works at instant speed waits in the
 bot's own main phase when it gives nothing usable this turn. A card-flow
