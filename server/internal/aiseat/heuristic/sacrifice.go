@@ -75,6 +75,10 @@ func (p *Policy) sacrificeCost(st *state, ids []string) float64 {
 		if p.spareToken(st, c, ids) {
 			lost = min(lost, p.spareTokenCost(st, c))
 		}
+		// #7626: a Food while the bot can't gain life (gain_lock.go).
+		if st.lockedGainToken(p.cfg, c) {
+			lost = min(lost, lockedGainTokenCost)
+		}
 		// #5085: a spare mana rock costs what is left of it
 		// (spare_mana.go).
 		lost = p.spareManaCost(st, c, ids, lost)
@@ -126,6 +130,11 @@ func (p *Policy) dyingAnyway(st *state, c *protocol.CardView) float64 {
 	}
 	if s := st.stackSweepShare(c); s > d {
 		d = s
+	}
+	// bot52 (ramp_creature_wait.go): a ramp creature kept waiting answers
+	// an opposing creature sweep whose counted amount it cannot read.
+	if d < 1 && p.cfg.RampCreatureWaits && st.rampCreature(c) && st.stackSweepUnread(c) {
+		d = 1
 	}
 	if d < 1 && st.step == "declare_blockers" && st.losingCombat(c) {
 		d = 1

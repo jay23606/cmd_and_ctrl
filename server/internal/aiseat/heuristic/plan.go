@@ -264,6 +264,7 @@ func (p *Policy) searchPlan(ctx context.Context, st *state, cands []*planCandida
 		sources: st.manaSourcesTotal(),
 		minSize: 2,
 		hold:    p.cfg.PlanHoldInstants,
+		oneShot: p.oneShotMana(st, cands),
 	})
 	if !ok {
 		return out, false
@@ -305,6 +306,9 @@ type setSearch struct {
 	// hold applies §5: an instant-speed member is held for the end step
 	// before the bot's turn unless this turn needs it (holdsFor).
 	hold bool
+	// oneShot is one-shot mana that may pay only for a member that
+	// untaps lands (#7628, plan_oneshot_refunds.go).
+	oneShot []manaUnit
 }
 
 // bestSet is the feasible set worth most (§3), with the order its
@@ -313,7 +317,7 @@ type setSearch struct {
 // context deadline with the best set so far.
 func (p *Policy) bestSet(ctx context.Context, s setSearch) (uint, float64, []int, uint, bool) {
 	cands := s.cands
-	maxMana := len(s.base)
+	maxMana := len(s.base) + len(s.oneShot)
 	for _, c := range cands {
 		for _, a := range c.adds {
 			if n := a.net(); n > 0 {
@@ -385,6 +389,10 @@ func (p *Policy) bestSet(ctx context.Context, s setSearch) (uint, float64, []int
 			if !ok {
 				// #6767: the lands a member untaps may still pay for it.
 				h, used, ok = s.refunded(cands, order, mask, units)
+			}
+			if !ok {
+				// #7628: or with a Treasure to start it.
+				h, used, ok = s.oneShotRefunded(cands, plain, order, mask, units)
 			}
 			if !ok {
 				// #7614: a member that makes a later one cheaper goes first.
@@ -574,6 +582,8 @@ func (p *Policy) rankCandidates(st *state, out []*planCandidate) []*planCandidat
 	p.orderBodiesAfterSweeps(st, out)
 	// #6655 (plan_counted_draw.go): a counted draw after what it counts.
 	p.orderCountedDrawsLast(st, out)
+	// #7622 (plan_payoff_payment.go): a cast payoff first, paid for with care.
+	p.orderCastPayoffsFirst(st, out)
 	// #7589 (plan_enter_payoff.go): a creature-enter payoff before the
 	// creatures it pays on.
 	p.orderEnterPayoffsFirst(out)
@@ -1458,6 +1468,8 @@ func (p *Policy) decidePlan(ctx context.Context, st *state, moves []legal.Move, 
 	if pl.value <= p.setBar(st, moves, pl.members, threshold, leftover) {
 		return aiseat.Decision{}, nil, pl, true, false
 	}
+	// #7654 (plan_payoff_payment.go): a cast payoff first, paid for with care.
+	pl = p.castPayoffFirst(st, pl)
 	// §5: the first member cast this turn. The held members come last,
 	// so when the first is held every member is, and the bot passes.
 	d = aiseat.Decision{Index: pl.members[0].index, Reason: planReason(pl)}

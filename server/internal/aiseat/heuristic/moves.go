@@ -415,6 +415,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 				return v, why
 			}
 		}
+		// #7150: a free outlet's creature the bot's end step brings back
+		// (recurred_sacrifice.go).
+		if v, ok := p.recurredOutletValue(st, st.bf[cp.SourceCardID], rowAt(st.bf[cp.SourceCardID], cp.AbilityIndex), cp); ok {
+			return v, "activate (the end step brings its sacrifice back)"
+		}
 		// #7120: an outlet's counter for a creature the end step returns
 		// (free_activation.go).
 		if v, ok := p.recurredSacrificeValue(st, st.bf[cp.SourceCardID], rowAt(st.bf[cp.SourceCardID], cp.AbilityIndex), cp.SacrificeIDs); ok {
@@ -495,7 +500,17 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		if !across && p.clampOntoFodder(st, src, cp) {
 			return clampFodderValue, "equip onto the creature a sacrifice takes next"
 		}
-		if !across && src != nil && st.idleEquip(p.cfg, src, cp) && !hastePlanned {
+		// #7626: after combat a shield Equipment is judged by the shield it
+		// gives the commander (shield_commander.go).
+		shieldMoved := false
+		if !across {
+			if pays, ruled := p.shieldAfterCombat(st, src, cp, st.manaSpentBy(m)); ruled && !pays {
+				return idleEquipMove, "equip: the shield is worth more where it is"
+			} else if ruled {
+				shieldMoved = true
+			}
+		}
+		if !across && src != nil && st.idleEquip(p.cfg, src, cp) && !hastePlanned && !shieldMoved {
 			return idleEquipMove, "equip or reconfigure for no proven gain"
 		}
 		// #7205: nor is a move that gives the new host only what it has
@@ -525,6 +540,10 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		// (empty_activations.go).
 		if p.cfg.RefuseEmptyActivations && !across && zeroXGivesUpSource(src, rowAt(src, cp.AbilityIndex)) {
 			return emptyActivation, "activate: X is 0, so it only gives up its source"
+		}
+		// #7626: life the bot can't gain (gain_lock.go).
+		if !across && st.lockedGainToken(p.cfg, src) {
+			return emptyActivation, "activate: it only gains life, and I can't gain life"
 		}
 		// #7439: a copy of a card exiled with the source, and none is
 		// (empty_copy_rows.go).
@@ -655,6 +674,20 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 				var picks []*protocol.CardView
 				rowTargets, picks = st.splitTapPicks(rowTargets)
 				tapV = p.tapPicksValue(st, picks)
+			}
+		}
+		// #7620: a row that taps and stuns its pick (stun_rows.go).
+		stunned := false
+		if p.cfg.PriceStunRows && !across && src != nil {
+			if row := rowAt(src, cp.AbilityIndex); row != nil {
+				if n := stunsTarget(row); n > 0 {
+					var picks []*protocol.CardView
+					rowTargets, picks = st.splitTapPicks(rowTargets)
+					if stunned = len(picks) > 0; stunned {
+						tapV += p.stunPicksValue(st, picks, n)
+						reason += stunNote(n)
+					}
+				}
 			}
 		}
 		// #6715: a Beneficial clause's pick that helps an opponent
@@ -805,6 +838,13 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 				// A row that taps a creature pays for it below, by when the
 				// tap happens (tapCreatureCost): a loot before combat
 				// costs the attack it replaces.
+			}
+			// #7620: a card for each opponent who lost life this turn
+			// (after_combat_rows.go) keeps the flat price for the rest of
+			// the row, which nothing declares.
+			if p.lifeLossDrawRow(row) {
+				v += p.cfg.ActivateBase
+				reason = "activate (a card for each opponent who lost life)"
 			}
 			// #6788: a loot that would throw away a card the bot can cast
 			// in this window waits for the cast (cast_before_loot.go).
@@ -1015,6 +1055,9 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			if p.modeSacrificesSource(row, cp.Modes) {
 				v -= p.selfSacrificeCost(st, src)
 			}
+			// #7671 (last_mana_tap.go): and for the mana ability it leaves
+			// with nothing to tap.
+			v -= p.lastManaTapCost(st, src, row)
 			// ADR 0142 decision 6 (answers.go): a row declared `value`
 			// waits for the stack, and a protect, pump or prevent row on
 			// a creature the stack would remove is priced by what it
@@ -1057,9 +1100,16 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			}
 		}
 		v += targetV - hostShort
+		// #7620: loyalty the bot won't live to use (doomed_loyalty.go).
+		if !across && (purposed || targetsPriced || stunned) {
+			if back := p.doomedLoyaltyBack(st, src, m); back > 0 {
+				v += back
+				reason += " (loyalty it won't live to use)"
+			}
+		}
 		// ADR 0126 §7: priced by the chance the bot would have kept
 		// each permanent, less its death payoffs (sacrifice.go).
-		v -= p.sacrificeCost(st, cp.SacrificeIDs)
+		v -= p.sacrificeCost(st, cp.SacrificeIDs) + p.costLandColors(st, cp.SacrificeIDs)
 		// #4799: an Equipment unattached to pay the cost stays on the
 		// board and can be attached again, so it costs part of itself,
 		// the share a bounced permanent costs.
@@ -1170,7 +1220,7 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			if c == nil || c.Tapped {
 				continue
 			}
-			if c.Power > 0 {
+			if c.Power > 0 && !p.stationFull(src) {
 				v += stationPowerPayoff * float64(c.Power)
 			}
 			if p.cfg.TapByTiming {
@@ -1520,10 +1570,19 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 			// #6595: an engine is also worth what its declared rows and
 			// counter statics yield over the next turns (engine_yield.go).
 			v += p.engineYieldValue(st, card)
+			// #7671: and a creature by the counters the bot's own combat
+			// trigger puts on it this turn (combat_counters_cast.go).
+			v += p.combatCountersCastValue(st, card)
 			// #6638: an amplifier is worth the damage it adds to the bot's
 			// sources (damage_bonus.go).
 			v += p.amplifierYield(st, card)
+			// #7653: its own attack's counters (attack_doubling.go).
+			v += p.attackDoublingValue(st, card, cp.XValue)
 		}
+		// #7653: the token copy a paid offspring cost makes (offspring.go).
+		v += p.offspringValue(st, card, cp)
+		// #7653: and the extra bodies' blocks at low life (extra_blockers.go).
+		v += p.extraBlockersValue(st, card, cp, ps)
 		// #6655: an enters trigger with nothing in the graveyard to
 		// return (idle_return.go).
 		v -= p.idleReturnCost(st, card)
@@ -1688,7 +1747,7 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	for _, id := range cp.DiscardIDs {
 		v += st.discardPayoff(p.cfg, st.mine[id])
 	}
-	v -= p.sacrificeCost(st, cp.SacrificeIDs)
+	v -= p.sacrificeCost(st, cp.SacrificeIDs) + p.costLandColors(st, cp.SacrificeIDs)
 	// #3402: and the permanent an exile-a-permanent additional cost
 	// gives up leaves the board as surely.
 	v -= p.sacrificeCost(st, cp.ExilePermanentIDs)
@@ -1835,6 +1894,12 @@ func (p *Policy) manaWant(st *state, card *protocol.CardView) int {
 // manaWantFull is manaWant without the RampWantCap: the most mana any
 // one card in the bot's hand or command zone (its tax included) costs.
 func (p *Policy) manaWantFull(st *state, card *protocol.CardView) int {
+	return st.dearestCast(card)
+}
+
+// dearestCast is manaWantFull's count: the dearest cost in the bot's hand
+// and command zone, tax included, leaving out `card`.
+func (st *state) dearestCast(card *protocol.CardView) int {
 	if st.seat == nil {
 		return 0
 	}
