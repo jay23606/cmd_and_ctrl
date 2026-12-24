@@ -871,6 +871,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 					return valueInResponse, "combat grant: no creature is in combat"
 				}
 			}
+			// #8010: "can't attack or block this turn" once the turn's
+			// blocks are declared (idle_restrict.go).
+			if p.cfg.IdleRestrictRows && st.idleRestrictRow(row) {
+				return valueInResponse, "restrict: this turn's blocks are declared"
+			}
 			// #3146: a fetch land keeps the flat ActivateBase, and the
 			// lands it puts down add what the bot's landfall payoffs pay
 			// (landfall.go). Its declared lands are read nowhere else.
@@ -1773,6 +1778,11 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		if st.ownReturnEmpty(p.cfg, card) {
 			return emptyReturnValue, "cast declined: its graveyard holds nothing it returns"
 		}
+		// #8012 (own_return_value.go): and the creatures it returns.
+		if rv, ok := p.ownReturnCreaturesValue(st, card); ok && rv != 0 {
+			v += rv
+			reason = "cast spell (the creatures it returns)"
+		}
 		// #7939 (goaded_return.go): a goaded return to the last opponent.
 		if st.goadedReturnGift(p.cfg, card) {
 			return goadedReturnDeclined, "cast declined: the creature it returns has no one to attack but me, and can't"
@@ -1865,6 +1875,12 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 			// #7976 (alt_cost_sacrifice.go): Flare of Denial's creature
 			// is sacrificed, not pitched.
 			v -= p.altSacrificeCost(st, id)
+			continue
+		}
+		if p.altDiscardByCard(st, card, cp, id) {
+			// #7983 (alt_cost_discard.go): a discarded land costs what
+			// an additional cost's discard costs.
+			v -= p.discardCost(st, id, cp.InstanceID, cp.AltCostIDs)
 			continue
 		}
 		v -= p.fuelValue(st, id)

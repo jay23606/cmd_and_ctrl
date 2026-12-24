@@ -901,6 +901,17 @@ top of `PriceClampDraws` and `ClampKillsFirst`:
 `heuristic-clampdeathsfree` and `heuristic-impulsenomana` seat today's
 heuristic without one.
 
+**A second clamp's kill draws for both clamps** (#8007
+`ClampCountsHostDraws`, `clamp_host_draws.go`). A killing equip is priced by
+the equipping clamp's draws plus those of every other clamp the bot already
+has on that host, since each one's "whenever equipped creature dies" trigger
+fires on the same death. judged66's 6666103 round 14: two Skullclamps, one
+on Ukkima, Stalking Shadow (3/1), and a hand of five lands at 8 life. The
+second clamp onto Ukkima draws four, but was priced as two at −0.40, and the
+bot clamped a creature it did not kill. `BaselineConfig()` turns it off;
+`heuristic-without:ClampCountsHostDraws` seats today's heuristic without it.
+[Measurement](bot-measurements/8007-a-second-clamp-draws-for-both.md).
+
 **A token the clamp kills costs a one-mana card at most** (#7364
 `ClampCapsTokens`, `clamp_loss.go`). `ClampReplacementLoss` caps a card, but
 a token has no card to cast again, so its whole body was charged, and flying
@@ -2890,6 +2901,19 @@ applied too. Thrill of Possibility pitching that Swamp was priced
 −1.30, and it was cast once in 607 offers over data67's 32 precon games.
 `heuristic-without:DiscardCountsAllSources` seats the old count.
 
+With `AltDiscardByCard` (on, #7983, `alt_cost_discard.go`), a land an
+alternative cost discards from hand (jump-start, retrace, Snag's Forest)
+costs what an additional cost's discard costs (`discardCost`), not
+`fuelValue`'s full card in hand on top. A spell keeps `fuelValue`: its
+`cardValue` can be below the card in hand its own cast is charged, which
+made Radical Idea pitch the Ponder that Arcane Bombardment wanted cast. Radical Idea's jump-start pitching
+a spare land at 11 lands was −1.40 against Thrill of Possibility's +0.90
+for the same discard. With Radical Idea's new `Draws: 1` declaration it is
++1.00. A jump-start is still not a leftover-window move, because it costs
+a card as well as mana, so on an opponent's turn it waits for
+`InstantThreshold`. `heuristic-without:AltDiscardByCard` seats the old
+price.
+
 With `DiscardKeepsHeldPick` (on, #7177), a removal card the window holds
 for an opponent's turn (`hold_removal.go`) costs at least its best held
 cast (`held_pick.go`'s `heldPickBest`) when a cost would discard it. A
@@ -3947,6 +3971,16 @@ or another effect declares nothing;
 `TestEntersDestroysMatchesThePrintedCard` holds every declaration to the
 printed text both ways. `BaselineConfig()` turns it off. Measured in
 [7716-7718-enters-destroy-and-modal-holds.md](bot-measurements/7716-7718-enters-destroy-and-modal-holds.md).
+
+`Config.PriceEnterExileEach` (`enter_exile_each.go`, #7986) prices "When
+this enters, for each opponent, exile up to one target nonland permanent
+that player controls until this leaves" (Grasp of Fate, Bronzebeak
+Foragers). The card declares `enters_exiles_each_opponent`, and each live
+opponent's best nonland permanent is priced as a removal spell's pick on
+it, one per opponent. Grasp of Fate had declared nothing, so it was a
++0.90 enchantment and was never cast in 36 offers (judged65).
+`BaselineConfig()` turns it off; `heuristic-without:PriceEnterExileEach`
+seats today's heuristic without it.
 
 `Config.PriceEnterReanimation` (`enter_reanimate.go`, #7900) prices an
 enters trigger that returns a creature card from the bot's own graveyard
@@ -6007,6 +6041,36 @@ life and took 27 (seed 170012, table A), and held Mana Drain off a Dread
 Return on Sheoldred, the Apocalypse, whose caster won (170013).
 `heuristic-pumpcountersflat` turns both off in the arena;
 `BaselineConfig` leaves them off.
+
+### What a counter pays the countered player (#7977, S75)
+
+Three of the curated decks' counters pay the player whose spell they
+counter:
+
+- Swan Song: a 2/2 flying Bird;
+- Arcane Denial: two cards at the next upkeep;
+- An Offer You Can't Refuse: two Treasures.
+
+Each now declares the payment as its spell target's `returns`, #2679's
+removal gift. The fields are the additive `draws` and `treasures`, and a
+clause that targets a spell may carry one. With `Config.CounterPaysBack`
+(`counter_pays_back.go`), the counter's price is net of the payment, as
+that seat would value it:
+
+- the token at its body;
+- a card at `Hand`;
+- a Treasure at half a `ManaSource`.
+
+In bot74's games, two casts went the other way before the switch:
+
+- 7400403 turn 11: Swan Song on a Lightning Bolt at the bot's face, at
+  28 life (+2.40).
+- 7400402 turn 14: Arcane Denial on Hero's Blade (+3.45), drawing an
+  empty-handed boros-voltron two cards.
+
+`heuristic-without:CounterPaysBack` seats the heuristic without the
+switch; `BaselineConfig` leaves it off.
+[Measurement](bot-measurements/7977-what-a-counter-pays-the-countered-player.md).
 
 ### A counter priced by what it saves (#6717, S75)
 
@@ -9341,6 +9405,19 @@ Zimone, and its manifest dread was lost. Zimone's landfall row now
 declares its body as `LandfallPayoff` `tokens: 1`. The face-down 2/2 is
 not a token, but it is the creature the turn's first land makes.
 
+With `LandfallPayoffMostSpend` (#7995, on; off in `BaselineConfig`;
+`heuristic-without:LandfallPayoffMostSpend` seats today's heuristic without
+it), when several payoffs may go before the land, the one whose first cast
+lets the turn spend the most by that search goes first. It counts its own
+landfall mana for the land it is about to see, and it only wins if it spends
+more than the highest-priced payoff. A tie, or a payoff the search can't
+price, keeps the price order. In bot75's seed 7507304 turn 6
+(`jund-landfall`) the bot cast Bristly Bill (+4.92) and Courser of Kruphix
+(+3.88) before its Forest. Nissa, Resurgent Animist (+3.70) stayed in hand
+with two lands idle. With Nissa first, the Forest's Nissa mana pays for
+Courser after Bill: eight mana value, not five.
+[Measurement](bot-measurements/7995-the-landfall-payoff-that-spends-most-first.md).
+
 **A landfall payoff is cast before a land spell** (#6765,
 `LandfallPayoffBeforeRamp`, `landfall_first.go`). The turn plan cast
 Three Visits and then Tatyova, so Three Visits' Forest drew nothing
@@ -12453,6 +12530,27 @@ lethal attack coming. `BaselineConfig()` turns it off;
 `heuristic-without:TapKeepCountsTokens` seats today's heuristic without it.
 [Measurement](bot-measurements/7935-a-token-makers-tap-keeps-its-tokens.md).
 
+### A creature that untaps on others' turns loses no block (#8010, S75)
+
+Endbringer reads "Untap this creature during each other player's untap step".
+The view now stamps such a permanent `untaps_on_others_turns`
+(`game.OtherUntapStepCheckerLocked`, `stampNoUntap`): a live untap-step
+permission untaps it in the untap step of every other live player, as
+Endbringer's, Thousand Moons Infantry's and Seedborn Muse's do. With
+`Config.TapUntapsOnOthersTurns` (`untap_others.go`), tapping such a creature
+on the bot's own turn, or on an opponent's turn once that turn's blockers are
+declared, is charged no lost block. That covers `tapCreatureCost` and
+`tapKeepExtra`. Its attack is charged no crack-back either (`keepValue`), as
+a vigilant attacker's. Before an opponent's blocks it is still that combat's
+blocker.
+
+In judged66's seed 6666302, Endbringer was offered 145 pings, 97 "can't
+attack or block" and 24 draws, and none was used. Its controller was at 11
+life 1v1 against two 5/6 Pyrogoyfs, and each tap was priced about −20 as
+"taps blockers it needs at home". `BaselineConfig()` turns it off;
+`heuristic-without:TapUntapsOnOthersTurns` seats today's heuristic without
+it. [Measurement](bot-measurements/8010-a-creature-that-untaps-on-others-turns.md).
+
 ### A combat's drains before a block calls it survivable (#6791, S75)
 
 `Config.BlockLifeGainDrains` (on, `block_drains.go`) takes, before a
@@ -13423,6 +13521,28 @@ drop is kept. Such a land is also priced as the cheapest discard
 does not need at all is `Config.LandLootBeforeDrop`'s (#7652). In every
 other hand the land is played first
 (`TestALandTheBotWantsIsPlayedNotDiscarded`).
+
+### The land on top of the library before the one in hand (#7989, S75)
+
+`Config.LibraryTopLandFirst` (`land_library_top.go`). Under a permission
+to play lands from the top of the library (Oracle of Mul Daya, Courser of
+Kruphix), the top land is a card the bot gains by playing it. The hand land
+stays for a later drop, and the next card is revealed, which may be a second
+land for Oracle's extra drop. Both were priced at about `LandValue`, so the
+hand land's tie-breaks chose. In bot75's games that cost a card in three of
+five windows (`jund-landfall`). Seed 7507301 turn 4 played Blood Crypt
+tapped over Oracle's Swamp with no mana left to spend. Seed 7507401 turn 7
+played Woodland Cemetery over Courser's Sulfurous Springs.
+
+With the switch, a land offered from the library is priced 0.05 above the
+best land in hand, when every other land on offer is in the hand and the
+hand land leads by a tie-break (`libraryTopGap`, 0.80) and not by a payout.
+A land from a zone it lapses from (Valakut Exploration's exile) keeps its
+place. With one drop left, a hand land that enters untapped and buys a play
+the top land doesn't buy still goes first. With two drops left, both lands
+are played this turn, so the top one goes first. Off in `BaselineConfig`;
+`heuristic-without:LibraryTopLandFirst` seats today's heuristic without it.
+[Measurement](bot-measurements/7989-the-land-on-top-of-the-library-first.md).
 
 ### Removal kept for a real threat (#6626, S75)
 
@@ -14602,6 +14722,22 @@ sent like a race plan, one declaration per window, and finished before
 anything else is declared. `BaselineConfig()` turns it off;
 `heuristic-nowide` seats today's heuristic without it. The measurement
 is in [the measurement](bot-measurements/6640-a-swing-wider-than-the-defenders-blockers.md).
+
+With `Config.WideFindsGangKill` (on, `attack_wide_gang.go`, #7988) the
+defender in that model also gang-blocks. After the one-to-one blocks,
+each attacker left unblocked is tried from the one worth most down
+(`attackerWorth`, the commander's tax included), and `anchoredGang` (the
+race's gang, #7545 and #7845) finds the cheapest group of the blockers
+still free that kills it for less than it is worth. The defender makes
+that block when it gains by it on the one-to-one scale: the damage
+stopped, plus the attacker killed, less the blockers it loses. In data75's
+seed 7575205, round 14, the swing sent Yuma, Proud Protector (6/6, the
+commander) beside Rumbleweed at a seat whose two first-strike Phyrexian
+Golems killed it for nothing, read as "14 through". Gangs whose every
+blocker dies to the attacker alone are still not looked for, as in the
+race. `heuristic-without:WideFindsGangKill` turns it off; `BaselineConfig()`
+leaves it off. The measurement is in
+[the measurement](bot-measurements/7988-a-gang-in-the-wide-swing.md).
 
 ### Hellrider's pings in a swing that does not kill (#6868, S75)
 

@@ -182,6 +182,10 @@ type PurposeView struct {
 	// EntersStealsUpToX: that target's mana value is at most the cast's X
 	// (#7654, Thieving Skydiver kicked).
 	EntersStealsUpToX bool `json:"enters_steals_up_to_x,omitempty"`
+	// EntersExilesEachOpponent: its enters trigger exiles up to one
+	// nonland permanent of each opponent until it leaves (#7986, Grasp of
+	// Fate).
+	EntersExilesEachOpponent bool `json:"enters_exiles_each_opponent,omitempty"`
 	// EntersReturnsToHand: the card types its enters trigger returns from
 	// its controller's graveyard to their hand, comma-separated,
 	// "permanent" or "card" (#6655, Eternal Witness "card").
@@ -373,6 +377,13 @@ type PurposeView struct {
 	// class ("artifacts_and_enchantments") from its controller's
 	// graveyard to the battlefield (#7709: Redress Fate).
 	ReturnsOwnGraveyard string `json:"returns_own_graveyard,omitempty"`
+	// ReturnedPower, ReturnedToughness and ReturnedKeywords: each
+	// creature card ReturnsOwnGraveyard returns enters as this size with
+	// these keywords, its own abilities kept (#8012: Storm of Souls'
+	// 1/1 Spirits with flying). Zero when it enters as printed.
+	ReturnedPower     int    `json:"returned_power,omitempty"`
+	ReturnedToughness int    `json:"returned_toughness,omitempty"`
+	ReturnedKeywords  string `json:"returned_keywords,omitempty"`
 	// SurveilsThenReturnsCreature: the spell surveils, then returns a
 	// creature card its controller picks from their own graveyard to the
 	// battlefield (#7331: Charnel Serenade, Concoct). Not priced: only the
@@ -944,6 +955,9 @@ func (p *PurposeView) Priced() bool {
 	// Or its steal, or a token doubling (#7654, enter_steal.go,
 	// token_doubling.go).
 	q.EntersSteals, q.EntersStealsUpToX, q.DoublesTokens = "", false, false
+	// And one that exiles a permanent of each opponent (#7986,
+	// enter_exile_each.go).
+	q.EntersExilesEachOpponent = false
 	// And an enters trigger's return to hand (#6655, idle_return.go).
 	q.EntersReturnsToHand = ""
 	// And one that draws or makes Treasures by the board (#6655,
@@ -1231,6 +1245,12 @@ type TargetReturnView struct {
 	// FaceDown is the face-down 2/2 creatures the target's controller
 	// puts onto the battlefield (a manifest, a manifest dread), #6724.
 	FaceDown int `json:"face_down,omitempty"`
+	// Draws and Treasures are the cards the target's controller draws
+	// and the Treasures it creates: a counter's price paid to the
+	// countered spell's controller (Arcane Denial, An Offer You Can't
+	// Refuse), #7977.
+	Draws     int `json:"draws,omitempty"`
+	Treasures int `json:"treasures,omitempty"`
 }
 
 // SavesView is game.Saves on the wire: the class of its controller's
@@ -1659,6 +1679,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		EntersDestroys:              p.EntersDestroys,
 		EntersSteals:                p.EntersSteals,
 		EntersStealsUpToX:           p.EntersStealsUpToX,
+		EntersExilesEachOpponent:    p.EntersExilesEachOpponent,
 		UpkeepDamageEachPlayerGrows: p.UpkeepDamageEachPlayerGrows,
 		PowerCountsCreatures:        p.PowerCountsCreatures,
 		SizeCounts:                  p.SizeCounts,
@@ -1703,6 +1724,9 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		ExilesTargetGraveyard:       p.ExilesTargetGraveyard,
 		ReturnsGraveyardCreatures:   p.ReturnsGraveyardCreatures,
 		ReturnsOwnGraveyard:         string(p.ReturnsOwnGraveyard),
+		ReturnedPower:               p.ReturnedPower,
+		ReturnedToughness:           p.ReturnedToughness,
+		ReturnedKeywords:            p.ReturnedKeywords,
 		SurveilsThenReturnsCreature: p.SurveilsThenReturnsCreature,
 		ExtraCombat:                 p.ExtraCombat,
 		ExtraTurns:                  p.ExtraTurns,
@@ -1934,7 +1958,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 				out[i].Returns = &TargetReturnView{
 					CreatureTokens: r.CreatureTokens, TokenPower: r.TokenPower, TokenToughness: r.TokenToughness,
 					LifeEqualToPower: r.LifeEqualToPower, Lands: r.Lands, LandsUntapped: r.LandsUntapped,
-					FaceDown: r.FaceDown,
+					FaceDown: r.FaceDown, Draws: r.Draws, Treasures: r.Treasures,
 				}
 			}
 		}

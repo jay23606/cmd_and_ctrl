@@ -158,9 +158,11 @@ type GameView struct {
 	// when the stack is empty. Added in S13.1.
 	StackItems []StackItemView `json:"stack_items,omitempty"`
 	// PendingTriggers is the APNAP-ordered queue of triggered
-	// abilities waiting to hit the stack (CR 603.3b). Drained on
-	// next priority-grant boundary. Empty when no triggers are
-	// pending. Added in S13.1.
+	// abilities waiting to hit the stack (CR 603.3b): the active
+	// player's first, then each other player's in turn order, the
+	// order the drain puts them on the stack, each player's own in
+	// the order they triggered (#7990). Drained on next priority-grant
+	// boundary. Empty when no triggers are pending. Added in S13.1.
 	PendingTriggers []StackItemView `json:"pending_triggers,omitempty"`
 	// DelayedTriggers is the queue of CR 603.7 delayed triggered
 	// abilities still owed — "at the beginning of the next end step,
@@ -4164,6 +4166,14 @@ type CardView struct {
 	NoUntap     *NoUntapView   `json:"no_untap,omitempty"`
 	Counters    map[string]int `json:"counters,omitempty"`
 	IsCommander bool           `json:"is_commander,omitempty"`
+
+	// UntapsOnOthersTurns (#8010) is set on a battlefield permanent that
+	// an untap-step permission untaps during the untap step of every
+	// other live player (Endbringer's "during each other player's untap
+	// step", Seedborn Muse's permanents): tapping it costs no block on
+	// the next player's turn. Public, from the permanents' printed text.
+	UntapsOnOthersTurns bool `json:"untaps_on_others_turns,omitempty"`
+
 	// IsCompanion marks a deck's revealed companion (ADR 0172 §3),
 	// outside the game or after it has come into the game. Public: the
 	// card was revealed to the table. The client's "Companion" badge.
@@ -7592,7 +7602,7 @@ func viewOfGameLocked(g *game.Game) GameView {
 			Match:                 viewOfMatch(g, ids),
 			NoCommanders:          !g.HasCommanderLocked(),
 			StackItems:            viewOfStackItemsInStackOrder(g),
-			PendingTriggers:       viewOfStackItemSlice(g, g.PendingTriggers),
+			PendingTriggers:       viewOfStackItemSlice(g, pendingTriggersInAPNAPOrder(g)),
 			DelayedTriggers:       viewOfDelayedTriggers(g),
 			SplitSecondActive:     g.SplitSecondActive,
 			DamageCantBePrevented: g.DamageCantBePreventedThisTurnLabels(),
@@ -12376,11 +12386,16 @@ func stampNoUntap(g *game.Game, view *ZoneView) {
 	// battlefield, not once per permanent.
 	restricted := g.UntapStepRestrictedCheckerLocked()
 	cant := g.CantBecomeUntappedCheckerLocked()
+	others := g.OtherUntapStepCheckerLocked()
 	for i := range view.Cards {
 		if i >= len(g.Battlefield.Cards) {
 			break
 		}
 		card := &g.Battlefield.Cards[i]
+		// #8010: untapped on other players' turns too.
+		if others(card) {
+			view.Cards[i].UntapsOnOthersTurns = true
+		}
 		// A face-down permanent has no abilities, so its own static
 		// restriction reads false — but a hold (#1313) comes from
 		// ANOTHER object's resolved ability and applies face-down or
@@ -13652,6 +13667,38 @@ func viewOfStackItemSlice(g *game.Game, items []*game.StackItem) []StackItemView
 	if len(out) == 0 {
 		return nil
 	}
+	return out
+}
+
+// pendingTriggersInAPNAPOrder is g.PendingTriggers in the order the
+// APNAP drain places them (CR 603.3b, drainPendingTriggersAPNAPLocked):
+// the active player's first, then each other seat's in turn order
+// (reversed turn order included), and within one controller the queue
+// order. A controller with no seat sorts last, in queue order. The
+// queue itself is in the order things triggered, which interleaves the
+// seats (#7990).
+func pendingTriggersInAPNAPOrder(g *game.Game) []*game.StackItem {
+	items := g.PendingTriggers
+	n := len(g.Seats)
+	if len(items) < 2 || n == 0 || g.Turn.ActiveSeat < 0 || g.Turn.ActiveSeat >= n {
+		return items
+	}
+	rank := make(map[uuid.UUID]int, n)
+	for off := 0; off < n; off++ {
+		if s := g.SeatInTurnOrderForEffect(g.Turn.ActiveSeat, off); s >= 0 && s < n && g.Seats[s] != nil {
+			rank[g.Seats[s].ID] = off
+		}
+	}
+	rankOf := func(it *game.StackItem) int {
+		if it != nil {
+			if r, ok := rank[it.Controller]; ok {
+				return r
+			}
+		}
+		return n
+	}
+	out := slices.Clone(items)
+	sort.SliceStable(out, func(i, j int) bool { return rankOf(out[i]) < rankOf(out[j]) })
 	return out
 }
 

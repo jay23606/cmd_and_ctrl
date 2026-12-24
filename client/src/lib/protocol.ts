@@ -5531,6 +5531,11 @@ export interface PurposeView {
   // controller's graveyard to the battlefield (Redress Fate:
   // "artifacts_and_enchantments").
   returns_own_graveyard?: string;
+  // #8012: each creature card it returns enters as this size with these
+  // keywords, its own abilities kept (Storm of Souls: 1, 1, "flying").
+  returned_power?: number;
+  returned_toughness?: number;
+  returned_keywords?: string;
   // #7331: the spell surveils, then returns a creature card its controller
   // picks from their own graveyard to the battlefield (Charnel Serenade).
   surveils_then_returns_creature?: boolean;
@@ -5836,6 +5841,9 @@ export interface TargetReturnView {
   lands?: number;
   lands_untapped?: number;
   face_down?: number;
+  // #7977: a counter's payment to the countered spell's controller.
+  draws?: number;
+  treasures?: number;
 }
 
 // EntryPowerDamageView says which entering creatures fire the row (#7381).
@@ -6601,6 +6609,9 @@ export interface CardView extends CastSurfaceView {
   // Untap-step restriction / one-shot marker state. `static` is omitted
   // for face-down cards; `next` contains player IDs and is public state.
   no_untap?: NoUntapView;
+  // #8010: an untap-step permission untaps this permanent during every
+  // other player's untap step (Endbringer). Read by the bot seat.
+  untaps_on_others_turns?: boolean;
   counters?: Record<string, number>;
   is_commander?: boolean;
   // ADR 0172 §3: a deck's revealed companion, outside the game or after

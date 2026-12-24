@@ -114,7 +114,8 @@ import (
 //   - SurveilsThenReturnsCreature off the card (#7331);
 //   - ReturnsGraveyardCreatures off the card, or without a Sweep that
 //     sacrifices every creature (#6923);
-//   - ReturnsOwnGraveyard off the card (#7709), and
+//   - ReturnsOwnGraveyard off the card (#7709), and a returned size or
+//     keywords without ReturnsOwnGraveyard "creatures" (#8012), and
 //     DoublesTeamCounters anywhere but an activated row of the
 //     controller's own or a self_attacks trigger (#6595, #6921);
 //   - TokensCounted of an unknown count, anywhere but an activated row
@@ -386,6 +387,11 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	}
 	if p.ReturnsOwnGraveyard != "" && slot != PurposeOnCard {
 		fail("sets ReturnsOwnGraveyard off the card — it is a spell's return of its controller's graveyard (#7709)")
+	}
+	if (p.ReturnedPower != 0 || p.ReturnedToughness != 0 || p.ReturnedKeywords != "") &&
+		(p.ReturnsOwnGraveyard != game.SweepCreatures || p.ReturnedPower < 0 || p.ReturnedToughness <= 0 ||
+			p.ReturnedKeywords != strings.ToLower(p.ReturnedKeywords) || strings.Contains(p.ReturnedKeywords, " ")) {
+		fail("sets ReturnedPower, ReturnedToughness or ReturnedKeywords without ReturnsOwnGraveyard \"creatures\" and a ReturnedToughness, or not as lowercase comma-separated keywords (#8012)")
 	}
 	if p.ReturnsGraveyardCreatures && (slot != PurposeOnCard || p.Sweep.How != game.SweepSacrifice || p.Sweep.Matches != game.SweepCreatures || p.Sweep.Partial) {
 		fail("sets ReturnsGraveyardCreatures off the card or without a Sweep that sacrifices every creature — it is the second half of Living Death's swap (#6923)")
@@ -1505,7 +1511,7 @@ func checkTriggeredPurpose(name, where string, t game.TriggeredAbility) {
 //   - damage on a clause that can target neither a player nor a
 //     permanent;
 //   - a return to the target's controller (#2679) on a clause that
-//     cannot target a permanent, a negative one, creature tokens with
+//     cannot target a permanent or a spell (#7977), a negative one, creature tokens with
 //     no printed toughness or a size with no tokens, or more untapped
 //     lands than lands. The clause's card predicate is a closure, so "target
 //     artifact" is a permanent clause to this check; the card's text
@@ -1669,10 +1675,12 @@ func checkTargetPurposes(name, where string, p game.Purpose, stmt *game.TargetSp
 			fail(fmt.Sprintf("redirects slot %d beside another change to the same pick (#6764)", e.Slot))
 		}
 		if r := e.Returns; !r.IsZero() {
-			if !slices.Contains(clause.Zones, game.ZoneBattlefield) {
-				fail(fmt.Sprintf("returns something to the controller of slot %d, whose clause %q cannot target a permanent", e.Slot, clause.Label))
+			// #7977: a counter's clause picks a spell, and pays its
+			// controller (Swan Song's Bird, Arcane Denial's cards).
+			if !slices.Contains(clause.Zones, game.ZoneBattlefield) && !slices.Contains(clause.Zones, game.ZoneStack) {
+				fail(fmt.Sprintf("returns something to the controller of slot %d, whose clause %q cannot target a permanent or a spell", e.Slot, clause.Label))
 			}
-			if r.CreatureTokens < 0 || r.TokenPower < 0 || r.TokenToughness < 0 || r.Lands < 0 || r.LandsUntapped < 0 {
+			if r.CreatureTokens < 0 || r.TokenPower < 0 || r.TokenToughness < 0 || r.Lands < 0 || r.LandsUntapped < 0 || r.Draws < 0 || r.Treasures < 0 {
 				fail(fmt.Sprintf("has a negative return on slot %d", e.Slot))
 			}
 			if (r.CreatureTokens == 0) != (r.TokenPower == 0 && r.TokenToughness == 0) || (r.CreatureTokens > 0 && r.TokenToughness == 0) {
