@@ -30,7 +30,7 @@ cmd_and_ctrl/
 │   │   ├── actions/     # action type enum + Dispatch(Game, Action) router
 │   │   ├── legal/       # legal-move enumerator — the closed move list a bot picks from and the client's timing lookup (ADR 0033 §1)
 │   │   ├── ws/          # gorilla/websocket hub, Room, RoomManager, per-viewer broadcast
-│   │   ├── mcpseat/     # the MCP seat's library: ten tools over stdio, Layer A imported from aiseat/rules, imports no server state (ADR 0122)
+│   │   ├── mcpseat/     # the MCP seat's library: eleven tools over stdio, Layer A imported from aiseat/rules, imports no server state (ADR 0122)
 │   │   ├── aiseat/      # AI bot seats (S31): runner goroutine per bot, tiered policies, curated decks, announced improvisation — see docs/bot.md
 │   │   │   ├── boardtext/ # the board half of the bot prompt as a pure Render(view, seat, opts): shared with the MCP seat (ADR 0122 §5)
 │   │   │   ├── rules/     # Layer A: resolves a decision window outright when the rules already settle it (ADR 0033 §5)
@@ -94,6 +94,7 @@ cmd_and_ctrl/
 │   │   ├── accountdelete/ # self-serve account deletion (ADR 0149, migration 0015): one SQL transaction, the tombstone, and Inventory — every column with its deletion treatment, held to the live schema by a test
 │   │   ├── snapshotscrub/ # the scrubber behind cmd/snapshotscrub: generic-JSON rewrite, refuses snowflakes and emails (#522)
 │   │   ├── capacity/    # the server's caps and their defaults: weighted table load, WebSocket connections, creation rates; policy and arithmetic only, the lobby and hub enforce them (ADR 0148)
+│   │   ├── contain/     # recovering a panic, loudly: the switch only main.go turns on, the log line and the metric; the room, lobby and bot runner decide what becomes of the table (ADR 0244)
 │   │   ├── metrics/     # Prometheus metrics on our own registry, served on a loopback-only listener; route-pattern HTTP labels, closed label sets guarded by a test (ADR 0123)
 │   │   │   └── metricstest/ # test helper: a metric family's summed value for before/after deltas, and the names a set of collectors can report
 │   │   ├── docsguard/   # tests only: ADR numbering, the size of AGENTS.md, the CI shard list and other docs/ guards

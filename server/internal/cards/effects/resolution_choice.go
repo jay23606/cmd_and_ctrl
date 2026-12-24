@@ -80,6 +80,9 @@ type PickOption struct {
 	// prompt's subject (game.OptionPickPrompt.Subject, #6715): Liliana
 	// of the Dark Realms' target. Optional.
 	Subject uuid.UUID
+	// Purpose is what the choice does to the player it names
+	// (game.OptionPickPrompt.Purpose). Optional.
+	Purpose game.ControlPurpose
 	// WithItem hands the keyed continuation a Context rebuilt from the
 	// resolving item (carried as data, game.AskedItem) instead of the
 	// stand-in built from the controller and source: for a continuation
@@ -149,6 +152,7 @@ func (p PickOption) Apply(ctx *Context) error {
 		ThenKey:    p.ThenKey,
 		Carry:      carry,
 		Subject:    p.Subject,
+		Purpose:    p.Purpose,
 		Asked:      asked,
 		Words:      p.Words,
 		Nums:       p.Nums,
@@ -549,8 +553,13 @@ func (s SacrificeChoice) Apply(ctx *Context) error {
 		Min:        1,
 		Max:        1,
 		LiveZone:   game.ZoneBattlefield,
-		ThenKey:    SacrificeChoicePicked,
-		Tail:       s.ThenTail,
+		// #7551: the pick is a sacrifice, and the prompt says so, as an
+		// "each player sacrifices" edict's legs do (#3664): the client
+		// confirms it with "Sacrifice", and a bot prices it as the
+		// permanent it gives up rather than taking the first listed.
+		Destination: game.ChooseSacrifice,
+		ThenKey:     SacrificeChoicePicked,
+		Tail:        s.ThenTail,
 	})
 	return nil
 }

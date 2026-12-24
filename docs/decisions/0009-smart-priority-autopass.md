@@ -3254,6 +3254,78 @@ trigger something ("whenever you cast an instant").
 fails without the change and pins Opt beside it. No client change: the
 browser already reads `answers_now: false` as no response.
 
+### Amendment of 2026-12-23 (#7467): a counter aimed only at your own spell answers no opponent
+
+With an opponent's item on the stack, a cast or activation whose every
+target is a spell or ability the viewer controls now carries
+`answers_now: false` (`ownStackOnlyVerdict`), whatever it declares. A
+counterspell declares `remove`, which keeps no verdict (Q1), so the
+client read its `targets_stack` as a response, and Negate stopped its
+holder under an opponent's Consecrated Sphinx trigger when its only
+legal target was the holder's own Enter the Enigma below it. Countering
+your own spell answers nothing the opponent did, and with the viewer's
+own items alone on the stack the client already passes (#4186). This is
+the shape of #7299, where a removal aimed only at the viewer's own
+unblocked attacker became false.
+
+These keep the verdict they had:
+
+- a target that an opponent's item targets: Remand, or a copy of your
+  spell under an opponent's Counterspell, saves it;
+- a slot declaring `Copies` or `Redirects` (#6999's copy clause, #7416's
+  redirects);
+- #6523's own-trigger clauses, which are laid over this one, so a
+  Stifle of your own trigger on top keeps its match;
+- a move with any other target;
+- a stack of only the viewer's own items.
+
+**Measured.** `boteval arena --autopass`: 48 four-player all-heuristic
+games on four instant-heavy curated tables, seeds 7530000 + 100·t + g,
+lockstep, rotation, turn budget 60, `--block-grace 0`, on `rollup/s75-53`
+against the same plus this change. All 48 games had the same winner on
+the same turn. Stops held only by moves aimed at the viewer's own
+items, under an opponent's item, went 86 → 2; the bot acted in none of
+them. All stops went 12,896 → 12,812, false stops 4,122 → 4,038, and
+missed answers stayed at 93.
+
+**Tests.** `answer_window_own_stack_counter_test.go` (internal/legal):
+Counterspell at your own Divination is false under an opponent's
+trigger and over an opponent's Grizzly Bears, and a counter row that
+declares a kind is false there too. All three fail without the change.
+These keep their verdict: Counterspell at the opponent's spell and at
+your Divination under an opponent's Counterspell (no verdict), your
+Divination alone on the stack (no verdict), and a copy row at your
+Divination (true). The change is server-side only, and the smart-pass
+agreement fixture is unchanged.
+
+### Amendment of 2026-12-23 (#7543): your own end step over hand size holds cycling and channel too
+
+**Problem.** The #7048 amendment matched a cast from a hand over its
+maximum at the viewer's own empty end step, and left every activation
+unchanged. Cycling, typecycling and channel are abilities activated from
+that same hand whose cost discards the card itself. The cleanup step's
+discard (CR 514.1) can take that card, and cycling it first turns it into
+a new card with mana that would otherwise go unused. Smart auto-pass
+passed the step at the default settings, because cycling declares `value`
+and carries no verdict.
+
+**The rule.** In the #7048 window (the viewer's own end step, nothing on
+the stack, a hand over the maximum as `EffectiveMaxHandSizeLocked` folds
+it), an ability activated from that hand whose cost discards or exiles
+its own card carries `answers_now: true`
+(`answerWindow.handSizeActivationVerdict`, internal/legal). These are
+unchanged: an ability activated from the hand that keeps its card there,
+every activation from another zone, every mana ability, and every window
+#7048 leaves alone. Foretell, a special action from the same hand, is not
+covered here (#7547).
+
+**Fixture and tests.** `smart_pass_agreement.json` gains
+`own_end_step_over_hand_size_cycling` ("stop"), appended so the earlier
+frames are byte-identical. `TestAnswersNowCyclingAtYourOwnEndStepOverYourHandSize`
+and `TestAnswersNowOverHandSizeLeavesOtherActivationsAlone` (internal/legal)
+pin the window and what it leaves out. The client and the MCP seat need
+no change: an activation with `answers_now: true` is a response.
+
 ### Amendment of 2026-12-23 (#7229): saving rows also wait for blocks under an opponent's harmless item
 
 **Problem.** After #7111 and #7166, any opponent's item on the stack in
@@ -3438,3 +3510,73 @@ window as the MCP seat does: it passes with Ballista the only possible
 response, and stops when Ballista is blocked. Server-side only: the browser
 and the MCP seat read `answers_now` first and hold no copy of this rule. The
 smart-pass agreement fixture holds no such frame and is unchanged.
+
+### Amendment of 2026-12-23 (#7313): a prevention of damage to you matches only a threat to you
+
+**Problem.** A row or spell whose only prevention is of damage that would
+be dealt to its controller (Thought Lash's "Prevent the next 1 damage
+that would be dealt to you this turn", Riot Control, Conservator, the
+Circles of Protection) declares a bare `prevent`, one of the saving
+kinds. It matched wherever a threat to anything of the viewer's did: an
+opponent's item aimed only at one of the viewer's permanents, and a fight
+of the viewer's blocked or blocking creatures. A prevention of damage to
+the player saves no permanent. In passaudit11's 96 four-player games
+(seeds 400000 + 100·t + g, `boteval arena --autopass`) Thought Lash and
+Riot Control held 40 matched stops where the heuristic did nothing, 19 of
+them where no threat reached the player.
+
+**The rule.** A row or spell can declare `PreventsOnlyDamageToYou`
+(server-side, not on the wire). Its `prevent` then matches only where it
+matched before and one of these could damage the viewer:
+
+- an opponent's item on the stack that targets the viewer and matches
+  `prevent` there (Q4 (a) as #7334 narrowed it);
+- an untargeted opponent's item that reaches the viewer (a possible wipe,
+  which may deal damage to players too);
+- an opponent's item with a target that also damages a player it doesn't
+  target (Smash to Smithereens, Devastate), as declared: see below;
+- once blockers are declared (the combat matches no `prevent` before,
+  #7229), an attacker attacking the viewer, not a planeswalker or battle
+  (CR 510.1b), that is unblocked, has trample (CR 702.19b) or may assign
+  its damage as though it weren't blocked. An attacker with trample over
+  planeswalkers at the viewer's planeswalker counts too (CR 702.19c).
+
+An item held back under an opponent's harmless one (#7173) is held back
+here too.
+
+A row that also declares `PreventsCombatDamageOnly` (#7251: Inkshield,
+Druid's Deliverance) matches only through the last. A fused spell keeps
+the flag only when every half that prevents says so, and a modal cast
+only when every chosen mode that prevents does. `NextDamageShieldRow`
+declares it for any shield that protects only "you", which covers the
+Circles and Runes of Protection. The cards are pinned by
+`TestYouOnlyShieldsDeclarePreventsOnlyDamageToYou` (internal/decks).
+A shield that also covers a creature or planeswalker (Safe Passage,
+Comeuppance) and a redirection of damage dealt to you (Beacon of Destiny)
+keep the plain `prevent`, as do every row's other kinds.
+
+**The declared fact.** `DamagesUntargetedPlayer` (server-side, not on the
+wire) is set on a spell, mode, activated or triggered row that has a
+target and also deals damage, or can, to a player it doesn't target: the
+controller or owner of what it targets, each player or each opponent. It
+is read off the stack item: the card's `Purpose` or a chosen mode's for a
+spell, the row's through `StackItem.AbilityPurpose` for an ability. Card
+text is not read (#7528). An item whose purpose can't be read (an
+uncatalogued card, a reflexive trigger, a face-down source, a spliced
+spell) keeps its match, so it still stops. 106 cards declare it.
+`TestDamageToAnUntargetedPlayerIsDeclared` (internal/cards/coverage)
+searches the oracle fixtures and fails on a card that looks like it and
+neither declares it nor is in `testdata/undeclared_player_damage.txt` with
+a reason.
+
+**Given up.** A catalogued card that prints the damage and is listed there
+in error, or whose wording the search doesn't find, no longer matches.
+
+**Measured.** [bot-measurements/7313-prevent-damage-to-you.md](../bot-measurements/7313-prevent-damage-to-you.md):
+over 12 four-player games, false stops outside the seats' own main phases
+went 469 → 460, and missed answers stayed at 17.
+
+**Tests.** `TestAnswersNowYouOnlyPreventMatchesOnlyAThreatToYou`,
+`TestAnswersNowRiotControlAndThoughtLashOnlyForYou` and
+`TestAnswersNowCombatFogForYouOnlyNeedsACombatAtYou` (internal/legal)
+fail without the change. Server-side only.

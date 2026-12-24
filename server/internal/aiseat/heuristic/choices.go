@@ -195,6 +195,9 @@ func (p *Policy) choiceValue(st *state, m legal.Move) (float64, string) {
 	case choiceEntryReadAhead:
 		return readAheadValue(cp.OptionIndex)
 	case choiceEntryAttackTarget:
+		if v, why, ok := p.entryAttackValue(st, ch, cp.OptionIndex); ok {
+			return v, why
+		}
 		return st.entryAttackTargetValue(ch, cp.OptionIndex)
 	case choiceEntryCounterKind:
 		return entryCounterKindValue(ch, cp.OptionIndex)
@@ -216,6 +219,11 @@ func (p *Policy) choiceValue(st *state, m legal.Move) (float64, string) {
 		if v, why, ok := costedOptionValue(ch, cp.OptionIndex); ok {
 			return v, why
 		}
+		// #7442: "choose a nonbasic land type" for the bot's own lands
+		// (land_type_pick.go).
+		if v, why, ok := st.ownLandTypePickValue(p.cfg, ch, cp.OptionIndex); ok {
+			return v, why
+		}
 		// #6901: a Food or a Treasure (food_treasure.go).
 		if p.cfg.FoodByLife {
 			if v, why, ok := st.foodTreasureValue(ch, cp.OptionIndex, p.cfg.FoodReadsThreat); ok {
@@ -226,12 +234,26 @@ func (p *Policy) choiceValue(st *state, m legal.Move) (float64, string) {
 		if v, why, ok := st.villainousValue(ch, cp.OptionIndex); ok {
 			return v, why
 		}
+		// #7496: "sacrifice a land, or an opponent gains control of this
+		// creature" (control_tax.go).
+		if v, why, ok := p.controlTaxValue(st, ch, cp.OptionIndex); ok {
+			return v, why
+		}
 		// ADR 0206: "choose left or right" (attack_direction.go).
 		if v, why, ok := st.attackDirectionValue(ch, cp.OptionIndex); ok {
 			return v, why
 		}
 		// ADR 0203: a venture's room choice (venture.go).
 		if v, why, ok := st.ventureRoomValue(ch, cp.OptionIndex); ok {
+			return v, why
+		}
+		// #7552: "what does it attack?" (entry_attack.go).
+		if v, why, ok := p.entryAttackValue(st, ch, cp.OptionIndex); ok {
+			return v, why
+		}
+		// #7553: a card that will answer the chosen player's attack
+		// (defense_pick.go).
+		if v, why, ok := p.defensePickValue(st, ch, cp.OptionIndex); ok {
 			return v, why
 		}
 		// #3615: "choose a player / an opponent" (choose_player.go).
@@ -399,7 +421,7 @@ func (p *Policy) choiceValue(st *state, m legal.Move) (float64, string) {
 			targets = st.dropUnpaidWard(targets, p.cfg.FaceDownWard)
 			// A suspect or goad by the whole body it turns away.
 			if ch != nil && ch.PickTarget != nil && !ch.PickTarget.Beneficial && goadsPick(st.ownPickText(ch)) {
-				return st.goadTargetsValue(p.cfg, targets, goadOnlyPick(st.ownPickText(ch))), "pick target: goad the biggest body"
+				return st.goadTargetsValue(p.cfg, targets, goadOnlyPick(st.ownPickText(ch)), suspectsPick(st.ownPickText(ch))), "pick target: goad the biggest body"
 			}
 		}
 		// #7380: a counter that takes its pick to the power the same
@@ -498,6 +520,11 @@ func (p *Policy) choiceValue(st *state, m legal.Move) (float64, string) {
 		if v, ok := p.opposingCopyPickValue(st, ch, targets); ok {
 			return v, "pick target: the copies it keeps"
 		}
+		// #7205: an Equipment's own trigger attaches it where its grant
+		// adds the most (attach_pick.go).
+		if v, ok := p.attachPickValue(st, ch, targets); ok {
+			return v, "pick target: the attachment's best host"
+		}
 		// #6895: a pick among its own creatures goes where the effect
 		// adds the most (own_pick_gain.go).
 		if v, ok := p.ownPickValue(st, ch, targets); ok {
@@ -552,8 +579,18 @@ func (p *Policy) choiceValue(st *state, m legal.Move) (float64, string) {
 			return searchTakeBonus * float64(len(cp.SearchZones)), "search: every zone on offer"
 		}
 		var v float64
+		var plan *graveyardPlan
 		for _, id := range cp.CardIDs {
 			c := lookup(id)
+			if p.cfg.PriceGraveyardSearch && p.cfg.GraveyardPickByUse && intoYourGraveyard(ch) {
+				// #7566 (graveyard_pick.go): what it does once it is there.
+				if plan == nil {
+					pl := st.graveyardPlanFor(p.cfg, ch)
+					plan = &pl
+				}
+				v += st.graveyardPickValue(p.cfg, *plan, c)
+				continue
+			}
 			if p.cfg.PriceGraveyardSearch && intoYourGraveyard(ch) {
 				// #7147 (library_pick.go): Entomb.
 				v += st.graveyardSearchValue(p.cfg, c)
@@ -735,7 +772,7 @@ func (p *Policy) choiceValue(st *state, m legal.Move) (float64, string) {
 		// #3664: an edict's pick ("each player sacrifices a creature")
 		// is a sacrifice, priced as the sacrifice_choice kind above
 		// prices one: give up the least.
-		if ch != nil && ch.ChooseDestination == chooseSacrifice {
+		if ch != nil && ch.ChooseDestination == chooseSacrifice && p.cfg.PriceEdictPicks {
 			var v float64
 			for _, id := range cp.CardIDs {
 				if c := lookup(id); c != nil {
@@ -962,12 +999,21 @@ func (p *Policy) choiceValue(st *state, m legal.Move) (float64, string) {
 		if v, ok := p.exploreBinValue(st, ch, cp.Apply != nil && *cp.Apply); ok {
 			return v, "explore: bin only what we would not draw"
 		}
+		// #7530: Wheel of Potential's "exile your hand and draw N?"
+		// (hand_swap.go).
+		if v, why, ok := p.handSwapAnswer(st, ch, cp.Apply != nil && *cp.Apply); ok {
+			return v, why
+		}
 		// #6920: Rhystic Study's "draw a card?" (may_draw.go).
 		if v, why, ok := p.mayDrawAnswer(st, ch, cp.Apply != nil && *cp.Apply); ok {
 			return v, why
 		}
 		// #7175: Cemetery Tampering's "mill three cards?" (self_mill.go).
 		if v, why, ok := p.mayMillAnswer(st, ch, cp.Apply != nil && *cp.Apply); ok {
+			return v, why
+		}
+		// #7410: Ponder's and Portent's shuffle (ordered_top_shuffle.go).
+		if v, why, ok := p.orderedTopAnswer(st, ch, cp.Apply != nil && *cp.Apply); ok {
 			return v, why
 		}
 		if cp.Apply != nil && *cp.Apply {
@@ -1163,6 +1209,15 @@ func (p *Policy) choiceValue(st *state, m legal.Move) (float64, string) {
 				return 0.25, "may pay: it is already untapped"
 			}
 			return 1, "may pay: decline, it is already untapped"
+		}
+		// #7532: Aurora Shifter's "pay {E}{E} to copy another
+		// creature you control?" with nothing worth copying
+		// (become_copy_payment.go).
+		if kind == choicePayUnless && p.idleBecomeCopyPayment(st, ch) {
+			if cp.Apply != nil && *cp.Apply {
+				return 0.25, "may pay: no creature to copy is worth more than this one"
+			}
+			return 1, "may pay: decline, nothing worth copying"
 		}
 		if kind == choicePayUnless {
 			// #3615: Smothering Tithe in the bot's own draw step, before

@@ -2485,6 +2485,10 @@ not.
 - **`RowLabel`, not `Label`, on a replacement.** `ReplacementEffect.Label`
   is the CR 616 ordering prompt's header; the chip's wording is
   separate so changing one never changes the other.
+- **A replacement needs words for its order prompt** (#7555). A row with no
+  `Label` reads as the card's name and its `RowLabel`. One that changes
+  damage needs a `Label` ("City on Fire: triple that damage"), because the
+  bot reads it. `TestEveryCatalogReplacementSaysWhatItDoes` checks both.
 - **A replacement spent on entry sets `EntryOnly: true`.** The chip
   drops it once the permanent is on the battlefield
   (`game.AbilityRowsOnBattlefield`); the hand tile keeps it.
@@ -3397,6 +3401,15 @@ and on an activated row as `Purpose:` beside its `Label` (a loot is
   is X or counted at resolution is not declared.
 - **`DeathPayoff`** goes on the triggered row that pays out when a
   creature its controller controls dies (Blood Artist, Grave Pact).
+- **`TriggeredAbility.DamagedPayoff`** (not a purpose field) marks a
+  "whenever this creature is dealt damage" row that pays its controller
+  (#7099). `Cmdr2B08EnrageTrigger` sets it; wrap a row that costs its
+  controller or hits everyone in `NoPayoffWhenDamaged`, and a payoff built
+  another way in `PaysWhenDamaged`. Leave it off a row that waits for combat
+  damage or a minimum.
+- **`BitePurpose()`** is the whole purpose of a one-sided bite ("target
+  creature you control deals damage equal to its power to …"), when nothing
+  grows the biter first (#6700).
 - **`LandfallPayoff`** goes on a landfall row: what it pays its
   controller for each land that enters under their control
   ([#3072](https://github.com/krakenhavoc/cmd_and_ctrl/issues/3072)).
@@ -5037,6 +5050,23 @@ armor) declares `ActsOnItsSource`, which does the same. Any other
 `Replace` that writes its own source into the event ("put the counter on
 *this* creature instead") should declare it too. See
 [ADR 0013 §5a](decisions/0013-replacement-effects.md).
+
+**Two different cards that make the same change need a declaration.** When
+your `Replace` does nothing but one fixed, printed change, say so with
+`Modification`, and the engine skips the prompt when everything applicable
+declares the same one ([#7549](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7549)):
+`game.ModifyEntersTapped()`, `game.ModifyExileInstead()`,
+`game.ModifyAdd(n)` (counters, damage) or `game.ModifyMultiply(n)`
+(counters, damage, tokens). `game.ModifyHalve()` ("prevent half, rounded
+up" and "half, rounded down") and `game.ModifyPrevent(n)` are never enough
+to skip the prompt for a prevention effect, but they let the prompt suggest
+an order (#7556). Leave it off a "may", an effect a card has on
+its own move, an exile that also puts a counter on the card or links it,
+an amount the board decides, and anything else you can't state as exactly
+one of those. Leaving it off only costs a prompt; a wrong one settles a player's
+choice for them. `TestReplacementModificationsAreWhatReplaceDoes` checks
+every declaration against its `Replace`. See
+[ADR 0013's #7549 amendment](decisions/0013-replacement-effects.md).
 
 **A `may` is always offered, however many effects share the window.**
 `Optional: true` queues a yes/no prompt for the effect's
@@ -13167,7 +13197,9 @@ puts the names exiled so far in `Word` (one per line) and the card just exiled i
 `Carry`; Sylvan Library carries the chosen cards still to settle; Tempt with
 Discovery carries the opponents still to ask. The answer reads them back and,
 for the next round, asks again with the shorter list. `MayChoice{DeclineEndsLoop}`
-is the bot's hint (Channel Harm). An engine confirm that is not a card's "you
+is the bot's hint (Channel Harm), and `MayChoice{AcceptShufflesOrderedTop}` is
+declared on a "may shuffle" right after the same player ordered that library's
+top (Ponder, Portent). An engine confirm that is not a card's "you
 may" uses the same door: `game.RegisterConfirmThen` and `QueueConfirmKeyedForEffect`
 (the opening-hand offer, explore's graveyard question, The Creation of Avacyn's
 third chapter). A prompt whose words name a card in a hidden zone sets
