@@ -2344,6 +2344,8 @@ the first kind in 48 games, and passaudit13 11 of the second in 108.
 - *#7375.* An opponent's untargeted instant or sorcery whose chosen modes
   declare only `protect`, `survive`, `pump`, `combat_grant` and `value`
   can't reach you. `prevent` is left out (Comeuppance deals damage back).
+  #7944 adds `makes_blocker`: a token instant (Secure the Wastes, Raise the
+  Alarm) only puts its caster's creature tokens onto the battlefield.
   An undeclared spell, and a declared sweep that reaches you, still match.
 
 **Given up.** Hexproof or protection in response would counter a goad or a
@@ -3499,6 +3501,51 @@ it, an untargeted instant and an edict trigger. `smart_pass_agreement.json`
 was regenerated for the Smaug frame, which now passes. Server-side only:
 the browser and the MCP seat read `answers_now`.
 
+### Amendment of 2026-12-24 (#7917, #7918): a phase-out, an untap and an ability's chosen mode do your permanent no harm
+
+**The problem.** #7357's reading (`harmlessToItsTarget`) knew a goad, a
+tap, a stun counter, "can't attack or block", removal from combat and a
+flood counter. It read an opponent's ability by its whole printed line. So
+Teferi, Master of Time's −3 ("Target creature you don't control phases
+out.") aimed at the viewer's creature matched every saving kind, and a
+sacrifice outlet held the stop (#7917). Lost Jitte's activation read as all
+three of its modes behind a "choose one —" no clause knows, whichever mode
+was chosen (#7918).
+
+**The rule.** This applies the owner's #7357 decision of 2026-12-23 ("no
+harm you can save it from"):
+- A phase-out of the target is harmless. A phased-out permanent is treated
+  as though it doesn't exist until it phases back in, unchanged (CR 702.26),
+  as a tapped one is still there.
+- An untap of the target is harmless too.
+- An activated or triggered ability with exactly one chosen mode is read by
+  that mode's oracle bullet (`StackItem.ModeLabels`), not by its whole line.
+  A spell keeps its whole text, which can hold lines beside its modes, and
+  an item with several chosen modes, a copy, a granted ability or a hidden
+  source keeps the match as before.
+
+A phase-out or an untap followed by a clause that harms, or by one the
+reader doesn't know, keeps the match.
+
+**Measured.** pass39's audit, 96 four-seat all-heuristic games with `boteval arena
+--autopass` (seeds 3900000 + 1000·t + g, t = 0–11, g = 0–7; twelve tables
+listed on #7917), lockstep, rotation, `--block-grace 0`, turn budget 60.
+The build was develop `5bcac2861` with the then-queued smart-pass branches
+merged, compared before and after the change. All 96 games are identical.
+Stops went 29,048 → 29,039 and false stops 7,503 → 7,494 (matched
+1,151 → 1,142), out of 220,281 windows. Missed answers stayed 292 → 292
+and bot responses 1,343 → 1,343. The 9 are #7917's seven Teferi −3 stops
+and #7918's two Lost Jitte stops.
+
+**Tests.** `TestTargetOnYourPermanentReadsWhatTheItemDoes` gains a
+phase-out, "up to two" phase-out, and two controls (a phase-out then damage,
+a phase-out then an unknown clause). The new
+`TestTargetOnYourPermanentReadsTheChosenMode` covers Lost Jitte's
+can't-block and untap modes, a tap mode, a destroy mode, two modes and an
+item with no mode spec. The harmless cases fail without the change.
+`game.StackItem.SetModeSpecForTest` lets the test build the item.
+Server-side only: the browser and the MCP seat read `answers_now`.
+
 ### Amendment of 2026-12-23 (#7173): a threat waits until no harmless opponent's item sits above it
 
 **Problem.** The stack reading reads every opponent's item, not only the
@@ -4014,6 +4061,45 @@ against the pin is identical (19 / 24, suite 2188 / 2639).
 gains `opponent_removal_ability_on_your_creature` (stop) and
 `opponent_removal_ability_on_other_creature` (pass). Server-side only.
 
+### Amendment of 2026-12-24 (#7915, the edict half): indestructible answers no sacrifice edict
+
+**The problem.** An opponent's untargeted triggered edict declares
+`remove` and no `Sweep`, so #7704's reading of a sweep's `How` never saw
+it, and it matched every saving kind, `survive` included. Flawless
+Maneuver or Boros Charm's indestructible mode stopped you under Grave
+Pact's trigger.
+
+**The rule.** A sacrifice is not destruction (CR 701.21a), so
+indestructible and regeneration save nothing from it (CR 702.12b,
+701.19a). The registry marks a triggered row `Purpose.EdictSacrifices`
+when its effect is a `Do` of `EachPlayerSacrifices` steps with nothing
+keyed after them, read through `DoStepsOf` as `source_blind.go` reads a
+row (`effects/edict_sacrifice.go`). The flag is the registry's to set,
+never a card file's, and is catalog data only. `abilitySweeps` reads such
+a row as a sweep whose `How` is `sacrifice`, so #7704's rule leaves
+`survive` out. 29 of the catalog's 132 untargeted triggered edict rows
+qualify, Grave Pact, Butcher of Malakir and Fleshbag Marauder among them.
+
+**Kept.** A row whose effect is a closure or a build, or that keys a
+clause after the edict, keeps `survive`: a missed answer costs more than
+an extra stop. Every other saving kind still matches, since a sacrifice
+outlet still trades the creature away. `protect` still matches, so
+Heroic Intervention's stop under Grave Pact (#7915's own case) stays
+until the owner decides its `protect` half.
+
+**Measured.** pass40's 32 four-seat games, `boteval arena --autopass` on
+develop `5cd172783` against the branch (seeds 4000000 + 1000·t + g, four
+tables): every count is the same (63,609 windows, 8,385 stops, 2,253
+false stops, 57 missed), and so are all 32 games. No arena deck holds a
+survive-only instant beside an opponent's sacrifice edict.
+
+**Tests.** `TestAnswersNowSurviveSkipsASacrificeEdict` (internal/legal)
+fails without the change; `TestAnswersNowSurviveKeepsADestroyingTrigger`
+and `TestEdictSacrificeRowsAreClassified` (internal/decks) hold the rest.
+Two `TestAnswersNowByKind` rows with Fleshbag Marauder's edict now expect
+no `survive`. Server-side only.
+
+
 ### Amendment of 2026-12-24 (#7704): indestructible answers only a sweep that could destroy
 
 **The problem.** An opponent's sweep matched every saving kind, `survive`
@@ -4153,13 +4239,21 @@ things keep their class:
 one that declares nothing is read the same way.
 
 **What #7758 gives up.** The verdict is the class's, not the board's, so a
-row that declares nothing is passed even where it is a real answer: Brigid,
-Hero of Kinsbaile's damage to attackers, a creature sacrificed in response to
-removal (Gríma Wormtongue, The Karst, Enchanted), a ping that would finish a
-player, or life gained under lethal damage. Declaring what such a row answers
-restores its stop. Tormod's Crypt, Nihil Spellbomb, Stone of Erech and
-Tormod's Cryptkeeper declare `graveyard` for that reason, as Relic of
-Progenitus does.
+row that declares nothing is passed even where it is a real answer. Declaring
+what it answers restores its stop, so the real answers in the class declare
+(the owner's decision of 2026-12-24, after a read of all 187 rows):
+
+- `graveyard`: Tormod's Crypt, Nihil Spellbomb, Stone of Erech, Tormod's
+  Cryptkeeper, Thran Foundry, Guiding Spirit, as Relic of Progenitus does;
+- `sac_outlet`: Gríma Wormtongue and The Karst, Enchanted;
+- `makes_blocker`: Keeper of the Beasts;
+- `remove`: Brigid, Hero of Kinsbaile. `remove` alone would stop you in every
+  window (Q1), so her sweep also says `CombatOnly`: she is `true` while
+  another player's creature is attacking or blocking, and `false` otherwise.
+
+Still given up: a ping that would finish a player, and life gained under
+lethal damage. Tariel, Reckoner of Souls, whose pick is random, declares
+nothing.
 It is also `false`, not absent, so it doesn't hold a step you ticked with
 "only when I can do something" on.
 

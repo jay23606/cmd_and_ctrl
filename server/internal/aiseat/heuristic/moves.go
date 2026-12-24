@@ -413,7 +413,10 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		// worth having, so the score is a small negative rather than
 		// a refusal, and a bot takes it only when there is nothing
 		// better on the list.
-		if cp.XValue == 0 && st.abilityDemandsX(cp.SourceCardID, cp.AbilityIndex) {
+		// #6665: a sweep of "mana value X or less" is not nothing at X=0,
+		// since it takes the tokens, so it is priced by what it takes.
+		if cp.XValue == 0 && st.abilityDemandsX(cp.SourceCardID, cp.AbilityIndex) &&
+			!(p.cfg.PriceColoredSweeps && sweepsAtZeroX(rowPurpose(st.bf[cp.SourceCardID], cp.AbilityIndex))) {
 			return zeroXActivation, "activate for X=0"
 		}
 		// #6808: ninjutsu is priced by the swap it makes (ninjutsu.go).
@@ -520,6 +523,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		if !across && src != nil && st.idleEquip(p.cfg, src, cp) && !hastePlanned && !shieldMoved {
 			return idleEquipMove, "equip or reconfigure for no proven gain"
 		}
+		// #7938: nor is one whose mana cracks the Treasure it would
+		// replace (equip_payment_attached.go).
+		if !across && p.equipCracksAttached(st, src, cp, m) {
+			return idleEquipMove, "equip: paying it sacrifices an attached Treasure"
+		}
 		// #7619: a clamp on a creature it does not kill (clamp_host.go).
 		if !across {
 			if cv, why, ok := p.clampHostValue(st, src, cp, m, v+p.cfg.OwnPermanentTarget); ok {
@@ -594,6 +602,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			// (untap_permanents.go).
 			if p.idleUntapPicks(st, cp) {
 				return idleEquipMove, "untap a permanent that is already untapped"
+			}
+			// #7644: a tap that turns a face-down attacker up
+			// (face_up_tapper.go).
+			if v, why, ok := p.faceUpTapValue(st, src, cp); ok {
+				return v, why
 			}
 			// #7274: a fight between two of the bot's own creatures
 			// (own_fight_row.go).
@@ -697,6 +710,15 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 				var picks []*protocol.CardView
 				rowTargets, picks = st.splitTapPicks(rowTargets)
 				tapV = p.tapPicksValue(st, picks)
+			}
+		}
+		// #7627: a goad is worth what it stops (goad_rows.go).
+		goadRow := false
+		if !across && src != nil {
+			var gv float64
+			if gv, goadRow = p.goadRowPicks(st, rowAt(src, cp.AbilityIndex), rowTargets); goadRow {
+				rowTargets = nil
+				tapV += gv
 			}
 		}
 		// #7620: a row that taps and stuns its pick (stun_rows.go).
@@ -856,6 +878,12 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			}
 			if p.purposePriced(ps) {
 				v, reason, purposed = p.purposeValue(st, ps, cp.XValue, nil, false), "activate (declared purpose)", true
+				// #7632 (searched_land_drop.go): a landcycling's land is
+				// this turn's drop. Only a declared one: Knight of the
+				// Reliquary's row declares `lands` and `tutors` for one land.
+				if ps.tutorsLandToHand > 0 {
+					v += p.searchedLandDropValue(st, src, ps)
+				}
 				// #7090 (sweep_drains.go): an activated sweep, a
 				// planeswalker's minus, pays the death drains it sets
 				// off, as a cast one does.
@@ -1000,6 +1028,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			if nv, ok := p.nextSpellLifeValue(st, m, row); ok {
 				v, reason, purposed = nv, "activate (next spell paid in life)", true
 			}
+			// #7896: the next spell made cheaper, by the card it lets
+			// the bot cast (next_spell_cheaper.go).
+			if nv, ok := p.nextSpellCheaperValue(st, m, row); ok {
+				v, reason, purposed = nv, "activate (the next spell costs less)", true
+			}
 			// #6665: a +1/+1 counter on each of the bot's creatures.
 			if cv, ok := p.teamCountersPutValue(st, src, row); ok {
 				v, reason, purposed = cv, "activate (counters on the team)", true
@@ -1068,6 +1101,12 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 				}
 			}
 			v += rider
+			// #7655: a mill that takes an opponent's last card
+			// (decking_mill.go).
+			if dv, why := p.deckingMillValue(st, rowPurpose(src, cp.AbilityIndex)); dv > 0 {
+				v += dv
+				reason += why
+			}
 			// #7080 (food_life.go): what eating a Food pays the bot's
 			// life-gain payoffs, or the wait for the next once-a-turn one.
 			if fv, waits := p.foodPayoff(st, src, row); waits {
@@ -1135,6 +1174,9 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 					v -= st.permanentValue(g)
 				}
 			}
+		}
+		if goadRow && !purposed {
+			v -= p.cfg.ActivateBase
 		}
 		v += targetV - hostShort
 		// #7620: loyalty the bot won't live to use (doomed_loyalty.go).
@@ -1280,7 +1322,7 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			for _, c := range taps {
 				charged += p.tapCreatureCost(st, c)
 			}
-			if extra := p.tapKeepExtra(st, taps, charged, p.tapStopsSkip(st, src, cp)); extra > 0 {
+			if extra := p.tapKeepExtra(st, taps, charged, p.tapStopsSkip(st, src, cp), p.tapKeepTokens(st, src, cp.AbilityIndex)); extra > 0 {
 				v -= extra
 				reason += " (taps blockers it needs at home)"
 			}
@@ -1395,10 +1437,10 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 
 func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	cp := decode[castParams](m.Params)
-	card := st.castSource(cp.InstanceID)
 	// ADR 0152 §6: a cast of another face is priced as that face, so
-	// the cheaper converted price is not taken for the same card.
-	card = castFaceOf(card, cp.Face)
+	// the cheaper converted price is not taken for the same card, and a
+	// split card's front half as that half (split_half.go).
+	card := st.castCard(cp)
 	// #6659: a God below its devotion enters as an enchantment
 	// (god_devotion.go).
 	card = p.castAsGod(st, card)
@@ -1547,6 +1589,10 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		// lands (doomed_creatures.go).
 		unsupported := p.unsupportedCast(st, card)
 		ps.doomedBody = unsupported || p.doomedCastBody(st, card, cp)
+		// #7936: the legend rule takes one of two legends of a name
+		// (legend_duplicate_cast.go).
+		dupLegend := p.duplicateLegendCast(st, card)
+		ps.doomedBody = ps.doomedBody || dupLegend
 		for _, t := range targets {
 			// #7575: a token the card declares (Echo Storm) is the copy
 			// the pick priced.
@@ -1599,6 +1645,10 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		drainV, drainWhy := p.xDrainCastValue(st, card, cp.XValue)
 		v += drainV
 		finisherWhy += drainWhy
+		// #7655: a mill that takes an opponent's last card (decking_mill.go).
+		deckV, deckWhy := p.castDecks(st, card, cp)
+		v += deckV
+		finisherWhy += deckWhy
 		// #6921: an untargeted pick is removal at the pick the bot
 		// votes for (picked_removal.go).
 		if pv, pick := p.pickedRemovalValue(st, card); pick != nil {
@@ -1650,6 +1700,8 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		v += p.offspringValue(st, card, cp)
 		// #7653: and the extra bodies' blocks at low life (extra_blockers.go).
 		v += p.extraBlockersValue(st, card, cp, ps)
+		// #7654: an enters trigger that takes control (enter_steal.go).
+		v += p.entersStealsValue(st, card, cp)
 		// #6655: an enters trigger with nothing in the graveyard to
 		// return (idle_return.go).
 		v -= p.idleReturnCost(st, card)
@@ -1680,6 +1732,12 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 				v -= dv
 			}
 		}
+		// #6699 (own_sweep_drains.go): and what they drain for the bot.
+		if len(ps.sweeps) > 0 {
+			dv, why := p.ownSweepDrainValue(st, ps.sweeps, cp.XValue, ps.sweepSpares)
+			v += dv
+			finisherWhy += why
+		}
 		// #6923 (mass_return.go): Living Death's returns, by whose
 		// creatures come back and what their entries deal the bot.
 		if mv, refuse := p.massReturnValue(st, card); refuse {
@@ -1691,6 +1749,10 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		// graveyard with nothing there to return.
 		if st.ownReturnEmpty(p.cfg, card) {
 			return emptyReturnValue, "cast declined: its graveyard holds nothing it returns"
+		}
+		// #7939 (goaded_return.go): a goaded return to the last opponent.
+		if st.goadedReturnGift(p.cfg, card) {
+			return goadedReturnDeclined, "cast declined: the creature it returns has no one to attack but me, and can't"
 		}
 		// #7154 (mass_goad.go): a mass goad, by the attacks it turns away.
 		if gv, why, ok := p.massGoadValue(st, card); ok {
@@ -1722,6 +1784,8 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		}
 		if unsupported {
 			reason += " (sacrificed as it lands: nothing it needs to stay)"
+		} else if dupLegend {
+			reason += " (a second copy of a legend it controls)"
 		} else if ps.doomedBody {
 			reason += " (dies to its own entering damage)"
 		}
@@ -1826,6 +1890,9 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	}
 	v -= p.sacrificeCost(st, cp.SacrificeIDs) + p.costLandColors(st, cp.SacrificeIDs)
 	v += p.clampSacrificeCredit(st, cp.SacrificeIDs)
+	// #7634: and what those deaths drain, at the life it is drained from
+	// (cast_death_drain.go).
+	v += p.castDrainCredit(st, cp.SacrificeIDs)
 	// #3402: and the permanent an exile-a-permanent additional cost
 	// gives up leaves the board as surely.
 	v -= p.sacrificeCost(st, cp.ExilePermanentIDs)
@@ -2269,7 +2336,8 @@ func (st *state) cardTargetValue(cfg Config, id string) float64 {
 		if left <= 0 {
 			return 0
 		}
-		base := st.permanentValue(opposingLossUntapped(cfg, c))
+		// #6719 (pick_by_outcome.go): an Aura on a land.
+		base := st.landAuraValue(cfg, c, st.permanentValue(opposingLossUntapped(cfg, c)))
 		if isCreature(c) {
 			base = st.w.CreatureValue(c)
 			if cfg.RemovalSeesAttackGrowth {
@@ -2289,6 +2357,9 @@ func (st *state) cardTargetValue(cfg Config, id string) float64 {
 		base += st.clockShield(cfg, c)
 		// #7214 (lord_anthem.go): what a lord's anthem gives.
 		base += st.anthemLoss(cfg, c)
+		// #6699 (mana_denial.go): mana its controller has nothing to
+		// spend on.
+		base *= st.manaDenialShare(cfg, c)
 		if cfg.PriceSagaChapters {
 			// #6719 (saga_chapters.go): the chapters a Saga has left.
 			base *= sagaShareLeft(c)

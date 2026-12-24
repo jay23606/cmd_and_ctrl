@@ -409,6 +409,10 @@ type answerWindow struct {
 	// anything about them (playerProtectNarrow). unblockedAtPlayer and
 	// unblockedAtPermanent are which of the two is attacked.
 	protectUnblocked, unblockedAtPlayer, unblockedAtPermanent bool
+	// othersInCombat is set while a creature another player controls is
+	// attacking or blocking: what a Sweep.CombatOnly row could hit
+	// (playerTapVerdict).
+	othersInCombat bool
 	// manaIdle is set when mana the seat adds now is lost before its next
 	// main phase (#7417): nothing is on the stack, it isn't the seat's own
 	// main phase, and nothing keeps the seat's unspent mana (CR 106.4). A
@@ -451,6 +455,13 @@ func readAnswerWindow(g *game.Game, seat uuid.UUID) answerWindow {
 	fromStack := w.matched
 	w.matched = 0
 	w.readCombat(g, seat)
+	for i := range g.Battlefield.Cards {
+		c := &g.Battlefield.Cards[i]
+		if c.Controller != seat && (c.AttackingTarget != uuid.Nil || c.BlockingTarget != uuid.Nil) {
+			w.othersInCombat = true
+			break
+		}
+	}
 	if w.matched.Has(game.AnswerSurvive) {
 		w.surviveWide = true
 	}
@@ -1119,9 +1130,14 @@ func untargetedSpellReaches(g *game.Game, seat uuid.UUID, e stackEntry) bool {
 // reaching another player's things (#7375, the owner's decision of
 // 2026-12-23): Flawless Maneuver, Heroic Intervention and Akroma's Will
 // save or strengthen their caster's own permanents. `prevent` is left
-// out: Comeuppance deals the damage it prevents back.
+// out: Comeuppance deals the damage it prevents back. `makes_blocker`
+// (#7944) only puts creature tokens onto the battlefield (Secure the
+// Wastes, Raise the Alarm), which takes nothing of anyone's: an
+// opponent's token instant read as a possible wipe stopped you for every
+// saving row you held.
 const ownSideAnswers = game.AnswerProtect | game.AnswerSurvive |
-	game.AnswerPump | game.AnswerCombatGrant | game.AnswerValue
+	game.AnswerPump | game.AnswerCombatGrant | game.AnswerValue |
+	game.AnswerMakesBlocker
 
 // readCombat reads what a combat that involves `seat` lets each kind
 // answer, by step. Beginning of combat has no case: no combat exists

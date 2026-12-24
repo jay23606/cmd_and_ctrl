@@ -105,7 +105,7 @@ func (p *Policy) heldCastOf(st *state, moves []legal.Move, i int, v float64) (he
 		return heldCast{}, false
 	}
 	cp := decode[castParams](moves[i].Params)
-	card := castFaceOf(st.castSource(cp.InstanceID), cp.Face)
+	card := st.castCard(cp)
 	if card == nil {
 		return heldCast{}, false
 	}
@@ -138,10 +138,16 @@ func (p *Policy) noteHeld(st *state, moves []legal.Move, held []int, vals []floa
 // costLeavesHeld reports whether paying cost from base leaves hc
 // uncastable that base casts now.
 func costLeavesHeld(base []manaUnit, cost manaCost, hc manaCost) bool {
+	return spendLeavesHeld(base, base, cost, hc)
+}
+
+// spendLeavesHeld is costLeavesHeld for a cost paid from rest, the part of
+// base the spend itself does not tap.
+func spendLeavesHeld(base, rest []manaUnit, cost manaCost, hc manaCost) bool {
 	if !canPay(base, hc) {
 		return false
 	}
-	left, ok := payMana(append([]manaUnit(nil), base...), cost, hc.colored)
+	left, ok := payMana(append([]manaUnit(nil), rest...), cost, hc.colored)
 	if !ok {
 		return false
 	}
@@ -153,7 +159,7 @@ func (p *Policy) moveCost(st *state, m legal.Move) (manaCost, bool) {
 	switch m.Kind {
 	case legal.KindCast:
 		cp := decode[castParams](m.Params)
-		card := castFaceOf(st.castSource(cp.InstanceID), cp.Face)
+		card := st.castCard(cp)
 		if card == nil {
 			return manaCost{}, false
 		}

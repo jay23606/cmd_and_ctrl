@@ -36,6 +36,9 @@ func TestTeamPumpGuard(t *testing.T) {
 		{"per creature with no pump", effects.Spec{Purpose: game.Purpose{TeamPumpPerCreature: true}}, "without a TeamPump"},
 		{"an X drain on the card", effects.Spec{Purpose: game.Purpose{LoseLifeEachOpponentX: true}}, ""},
 		{"an X drain on a row", effects.Spec{Activated: row(game.Purpose{LoseLifeEachOpponentX: true})}, "off the card"},
+		// #6699: Mortivore's size.
+		{"a size that counts graveyards", effects.Spec{Purpose: game.Purpose{SizeCounts: game.SizeCountsAllGraveyardCreatures}}, ""},
+		{"a size that counts nothing known", effects.Spec{Purpose: game.Purpose{SizeCounts: "instant"}}, "naming none of lands"},
 		// #6724: Gray Merchant's drain by devotion.
 		{"a devotion drain on the card", effects.Spec{Purpose: game.Purpose{DevotionDrain: "B"}}, ""},
 		{"a devotion drain on a row", effects.Spec{Activated: row(game.Purpose{DevotionDrain: "B"})}, "off the card"},
@@ -69,6 +72,8 @@ func TestTeamPumpGuard(t *testing.T) {
 		// #7154: a spell that goads every opposing creature (Disrupt Decorum).
 		{"a mass goad on the card", effects.Spec{Purpose: game.Purpose{GoadsOpponents: true}}, ""},
 		{"a mass goad on a row", effects.Spec{Activated: row(game.Purpose{GoadsOpponents: true})}, "off the card"},
+		{"a goaded return on the card", effects.Spec{Purpose: game.Purpose{ReturnsGoadedToOpponent: true}}, ""},
+		{"a goaded return on a row", effects.Spec{Activated: row(game.Purpose{ReturnsGoadedToOpponent: true})}, "off the card"},
 		{"on a triggered row", effects.Spec{Triggered: []game.TriggeredAbility{{Purpose: game.Purpose{TeamPump: pump}}}}, "off an activated row"},
 		// #6608: an attack trigger's pump (Goreclaw).
 		{"on an attack trigger", effects.Spec{Triggered: []game.TriggeredAbility{{Purpose: game.Purpose{Fires: game.FiresSelfAttacks, TeamPump: pump, TeamPumpMinPower: 4}}}}, ""},
@@ -322,6 +327,10 @@ func TestMassGoadsDeclareIt(t *testing.T) {
 		if !s.Purpose.GoadsOpponents {
 			t.Errorf("%s declares %+v, want GoadsOpponents", c.name, s.Purpose)
 		}
+	}
+	// #7939: Immortal Obligation's goaded return to its owner.
+	if s, ok := effects.Lookup("b34080fe-69d1-4cc9-9feb-c37762f26a23"); !ok || !s.Purpose.ReturnsGoadedToOpponent {
+		t.Errorf("Immortal Obligation declares %+v, want ReturnsGoadedToOpponent", s.Purpose)
 	}
 }
 
