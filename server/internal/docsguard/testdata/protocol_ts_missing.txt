@@ -118,6 +118,7 @@ PurposeView.land_entry_unless_land_types
 PurposeView.lands_from_hand
 PurposeView.lose_life_that_much
 PurposeView.loses_life_target_mana_value
+PurposeView.manifests
 PurposeView.next_spell_reduces
 PurposeView.next_spell_reduces_instant_sorcery
 PurposeView.next_spell_reduces_per
