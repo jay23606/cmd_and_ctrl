@@ -62,6 +62,15 @@ func TestSmartPassFollowsTheBrowsersAutopass(t *testing.T) {
 	theirAnswerOnMine := func(v *protocol.GameView) {
 		v.StackItems = []protocol.StackItemView{{ID: "s", Kind: "spell", Controller: me.String()}, {ID: "c", Kind: "spell", Controller: opp.String()}}
 	}
+	// over puts items of one kind above an opponent's spell, bottom to top.
+	over := func(kind string, by ...uuid.UUID) func(*protocol.GameView) {
+		return func(v *protocol.GameView) {
+			oppSpell(v)
+			for i, id := range by {
+				v.StackItems = append(v.StackItems, protocol.StackItemView{ID: string(rune('a' + i)), Kind: kind, Controller: id.String()})
+			}
+		}
+	}
 	attackerInPlay := func(v *protocol.GameView) {
 		v.Battlefield.Cards = []protocol.CardView{{InstanceID: "a", Controller: opp.String(), AttackingTarget: me.String()}}
 	}
@@ -138,6 +147,18 @@ func TestSmartPassFollowsTheBrowsersAutopass(t *testing.T) {
 		{"my own trigger at my upkeep, holding an instant", view(0, "upkeep", myTrigger), []legal.Move{pass, instant}, true},
 		{"my own spell on their turn, holding an instant", view(1, "end", mySpell), []legal.Move{pass, instant}, true},
 		{"their answer on top of my spell, holding an instant", view(0, "precombat_main", theirAnswerOnMine), []legal.Move{pass, instant}, false},
+		// #7859: the seat's own trigger on top of an opponent's item is
+		// read like an all-own stack; its own spell or activated ability
+		// on top is not.
+		{"my trigger over their spell, a counterspell", view(1, "precombat_main", over("triggered", me)), []legal.Move{pass, counter}, true},
+		{"two of my triggers over their spell, a counterspell", view(1, "precombat_main", over("triggered", me, me)), []legal.Move{pass, counter}, true},
+		{"their trigger over my trigger over their spell, a counterspell", view(1, "precombat_main", over("triggered", me, opp)), []legal.Move{pass, counter}, false},
+		{"my activation over their spell, a counterspell", view(1, "precombat_main", over("activated", me)), []legal.Move{pass, counter}, false},
+		{"my spell over their spell, a counterspell", view(1, "precombat_main", over("spell", me)), []legal.Move{pass, counter}, false},
+		{"my trigger over their spell, another trigger still queuing", view(1, "precombat_main", func(v *protocol.GameView) {
+			over("triggered", me)(v)
+			v.PendingTriggers = []protocol.StackItemView{{}}
+		}), []legal.Move{pass, counter}, false},
 		{"my upkeep after my trigger resolved, holding an instant", view(0, "upkeep", nil), []legal.Move{pass, instant, mana}, true},
 		{"own first main, an instant and mana abilities", view(0, "precombat_main", nil), []legal.Move{pass, instant, mana}, false},
 		{"own second main, an instant and mana abilities", view(0, "postcombat_main", nil), []legal.Move{pass, instant, mana}, false},
@@ -482,5 +503,52 @@ func TestSmartPassPassesIdleStepsOfTheSeatsOwnTurnAndKeepsThroughTheTurn(t *test
 	})
 	if n := f.actionCount(); n != 1 {
 		t.Errorf("smart passed the seat's own main phase (%d actions, want the upkeep pass alone)", n)
+	}
+}
+
+// TestSmartPassReadsAnswersNowOnASpecialAction is #7547: a special action
+// the server marks answers_now true (foretell from a hand over its maximum
+// at the seat's own end step) is a response and a matched answer, whatever
+// #2861 says of its kind. One with no verdict, or a false one, keeps
+// #2861's class.
+func TestSmartPassReadsAnswersNowOnASpecialAction(t *testing.T) {
+	me, opp := uuid.New(), uuid.New()
+	yes, no := true, false
+	pass := legal.Move{Type: legal.TypePassPriority, Kind: legal.KindPass, Label: "Pass"}
+	marked := func(kind string, v *bool) legal.Move {
+		m := specialMove(kind)
+		m.AnswersNow = v
+		return m
+	}
+	view := func(active int, step string, theirSpell bool) *protocol.GameView {
+		v := &protocol.GameView{State: "active",
+			Seats: []protocol.PlayerView{{ID: me.String(), Seat: 0}, {ID: opp.String(), Seat: 1}},
+			Turn:  protocol.TurnView{ActiveSeat: active, Step: step}}
+		if theirSpell {
+			v.StackItems = []protocol.StackItemView{{ID: "s", Kind: "spell", Controller: opp.String()}}
+		}
+		return v
+	}
+	for _, tc := range []struct {
+		name string
+		v    *protocol.GameView
+		move legal.Move
+		pass bool
+	}{
+		{"my end step, a matched foretell", view(0, "end", false), marked("foretell", &yes), false},
+		{"my end step, a matched suspend", view(0, "end", false), marked("suspend", &yes), false},
+		{"my end step, a foretell with no verdict", view(0, "end", false), marked("foretell", nil), true},
+		{"my end step, an unmatched foretell", view(0, "end", false), marked("foretell", &no), true},
+		{"their end step, a foretell with no verdict", view(1, "end", false), marked("foretell", nil), true},
+		{"their spell, a foretell with no verdict", view(1, "end", true), marked("foretell", nil), true},
+		{"their spell, an unmatched foretell", view(1, "end", true), marked("foretell", &no), true},
+		{"my end step, a creature to turn face up", view(0, "end", false), marked("turn_face_up", nil), true},
+		{"their spell, a creature to turn face up", view(1, "end", true), marked("turn_face_up", nil), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, ok := smartPassApplies(tc.v, me.String(), []legal.Move{pass, tc.move}); ok != tc.pass {
+				t.Errorf("passes = %v, want %v", ok, tc.pass)
+			}
+		})
 	}
 }

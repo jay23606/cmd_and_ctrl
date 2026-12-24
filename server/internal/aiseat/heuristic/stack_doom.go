@@ -73,6 +73,11 @@ func (st *state) stackHarmToBesides(c *protocol.CardView, removals, abilities bo
 		if it.Controller == c.Controller || (except != "" && it.SourceCardID == except) {
 			continue
 		}
+		if removals && abilities && st.itemDestroys(it, c) {
+			// #7831 (stack_destroy_rows.go): a loyalty or enters destroy.
+			h.removed, found = true, true
+			continue
+		}
 		var card *protocol.CardView
 		var row *protocol.ActivatedAbilityView
 		var trig *protocol.PurposeView
@@ -119,7 +124,10 @@ func (st *state) stackHarmToBesides(c *protocol.CardView, removals, abilities bo
 			if row != nil && e == nil {
 				continue
 			}
-			if removals && plainPick(e) && declaresRemoval(card) && !hasKeyword(c, "indestructible") {
+			// data70: a removal that declares it exiles takes an
+			// indestructible pick too (Anguished Unmaking at Thassa),
+			// as #6771's triggered removal already reads.
+			if removals && plainPick(e) && declaresRemoval(card) && (st.stackExileKnown && card.Purpose.RemovesByExile || !hasKeyword(c, "indestructible")) {
 				h.removed, found = true, true
 				continue
 			}

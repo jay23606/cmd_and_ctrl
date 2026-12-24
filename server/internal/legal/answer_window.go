@@ -35,7 +35,8 @@ import (
 //   - a move whose only answer is `value`: #2877's value_only covers a
 //     cast, and a value activation was never a response, but for an
 //     untargeted {T} row at the end step just before the seat's turn
-//     (last_tap.go, #7542);
+//     (last_tap.go, #7542), and a cast in the seat's own combat with an
+//     empty stack is false (own_combat_value.go, #7816);
 //   - a move that declares `remove`, which keeps today's windows (Q1);
 //   - a move that declares animate or combat_grant, at the seat's own
 //     beginning of combat with no opponent's item on the stack, when none
@@ -286,13 +287,8 @@ type answerWindow struct {
 	// CopiesOwnAbilities (#6999: Ulalek, Fused Atrocity): an activation
 	// made in response is copied by it.
 	ownTopCopiesAbilities bool
-	// ownTopOnly is set when that trigger is on top and no item of an
-	// opponent's is on the stack (#7434): the own-stack carve-out's
-	// window, where a move holds only for a play the trigger would change
-	// or lose (the owner's decision of 2026-12-18 on #6999).
-	ownTopOnly bool
 	// ownTopThreatens is set when that trigger targets a permanent the
-	// seat controls, or, targeting no permanent, declares a sweep reaching
+	// seat controls under a clause not declared Beneficial (#7822), or, targeting no permanent, declares a sweep reaching
 	// the seat or an edict (abilityReaches): a save is a play it would
 	// lose (#7434).
 	ownTopThreatens bool
@@ -400,6 +396,10 @@ type answerWindow struct {
 	// main phase, and nothing keeps the seat's unspent mana (CR 106.4). A
 	// spell that only adds mana (Purpose.ManaOnly) is no play there.
 	manaIdle bool
+	// ownCombatIdle is set in the seat's own combat with nothing on the
+	// stack and a main phase still to come (#7816, own_combat_value.go): a
+	// value cast can wait for it.
+	ownCombatIdle bool
 	// drawPunishers holds, in the seat's own upkeep, the permanents its
 	// opponents control with a triggered row declared to fire on each
 	// card an opponent of theirs draws (#7590, drawPunisherVerdict):
@@ -456,6 +456,7 @@ func readAnswerWindow(g *game.Game, seat uuid.UUID) answerWindow {
 	}
 	mainPhase := g.Turn.Step == game.StepPrecombatMain || g.Turn.Step == game.StepPostcombatMain
 	w.manaIdle = !(active && mainPhase) && len(stackEntries(g)) == 0 && !g.KeepsUnspentMana(seat)
+	w.ownCombatIdle = ownCombatIdle(g, seat)
 	if active && g.Turn.Step == game.StepUpkeep {
 		w.drawPunishers = opposingDrawPunishers(g, seat)
 	}
@@ -473,7 +474,6 @@ func (w *answerWindow) readOwnTop(g *game.Game, seat uuid.UUID) {
 	}
 	top := g.StackMeta[w.ownTopTrigger]
 	w.ownTopTargetsLegal = ownTargetsAllLegal(g, top)
-	w.ownTopOnly = !w.oppItem
 	w.ownTopThreatens = ownTriggerThreatens(g, seat, top)
 	if src, ok := g.LookupCardForEffect(top.SourceCardID); ok {
 		p, _ := game.TriggeredKeyPurpose(&src, top.Label)
@@ -606,6 +606,20 @@ func (w *answerWindow) handSizeVerdict(card uuid.UUID, v *bool) *bool {
 	return &yes
 }
 
+// handSizeSpecialActionVerdict is handSizeVerdict for a special action
+// (#7547): foretelling or suspending a card exiles it from the hand to be
+// cast later, so the cleanup step can't make the seat discard it. Only
+// those two match. Plot is never legal at an end step (CR 702.170a), a
+// CR 116.2e discard loses the card anyway, and every other special action
+// leaves the hand as it is. Nil is "no verdict": the readers then class the
+// move by its kind (#2861).
+func (w *answerWindow) handSizeSpecialActionVerdict(kind game.SpecialActionKind, card uuid.UUID, zone game.ZoneKind) *bool {
+	if zone != game.ZoneHand || (kind != game.SpecialActionForetell && kind != game.SpecialActionSuspend) {
+		return nil
+	}
+	return w.handSizeVerdict(card, nil)
+}
+
 // handSizeActivationVerdict is handSizeVerdict for an activated ability
 // (#7543): at the seat's own end step with an empty stack, while its hand
 // holds more cards than its maximum hand size, an ability activated from
@@ -674,17 +688,19 @@ func (w *answerWindow) ownTriggerVerdict(targets []game.TargetRef, purposes *gam
 	return w.ownTopHold(v)
 }
 
-// ownTopHold is #7434: with the seat's own trigger on top and nothing of
-// an opponent's on the stack (ownTopOnly), a move that matched only
-// through the window, not through one of ownTriggerVerdict's clauses, is
-// false. It is no play the trigger would change or lose (the owner's
-// rule for that window, #6999): once the trigger resolves the seat gets
-// priority again in the same step (CR 117.3b, 117.4), where the same
-// combat or step still matches it. A trigger that threatens what the
-// seat controls (ownTopThreatens) keeps every verdict, since a save is
-// lost once it resolves. Every other window is unchanged.
+// ownTopHold is #7434: with the seat's own trigger on top, a move that
+// matched only through the window, not through one of ownTriggerVerdict's
+// clauses, is false. It is no play the trigger would change or lose (the
+// owner's rule for that window, #6999): once the trigger resolves the
+// seat gets priority again in the same step (CR 117.3b, 117.4), where the
+// same combat or step still matches it. Since #7859 (the owner's decision
+// of 2026-12-24) that holds with an opponent's item below too: it can't
+// resolve until every player has passed with it on top (CR 608.1). A
+// trigger that threatens what the seat controls (ownTopThreatens) keeps
+// every verdict, since a save is lost once it resolves. Every other window
+// is unchanged.
 func (w *answerWindow) ownTopHold(v *bool) *bool {
-	if v == nil || !*v || w.ownTopTrigger == uuid.Nil || !w.ownTopOnly || w.ownTopThreatens {
+	if v == nil || !*v || w.ownTopTrigger == uuid.Nil || w.ownTopThreatens {
 		return v
 	}
 	no := false
@@ -694,7 +710,10 @@ func (w *answerWindow) ownTopHold(v *bool) *bool {
 // ownTriggerThreatens reports whether the seat's own trigger `top` could
 // take something of the seat's (#7434): it targets a permanent the seat
 // controls, or it targets no permanent and declares a sweep that reaches
-// the seat or an edict (abilityReaches).
+// the seat or an edict (abilityReaches). A target picked under a clause
+// declared Beneficial (#7822: Satya, Aetherflux Genius's token copy,
+// Sunfrill Imitator's copy of another Dinosaur) is no threat: the
+// trigger takes nothing from it, so no save is lost once it resolves.
 func ownTriggerThreatens(g *game.Game, seat uuid.UUID, top *game.StackItem) bool {
 	targetsCard := false
 	for _, r := range top.Targets {
@@ -702,6 +721,9 @@ func ownTriggerThreatens(g *game.Game, seat uuid.UUID, top *game.StackItem) bool
 			continue
 		}
 		targetsCard = true
+		if top.TargetClauseBeneficial(r) {
+			continue
+		}
 		if c := battlefieldCardByID(g, r.ID); c != nil && c.Controller == seat {
 			return true
 		}
@@ -865,10 +887,11 @@ func stackEntries(g *game.Game) []stackEntry {
 // anyone gets priority (CR 117.5, 603.3), and each resolves in turn with
 // the same threat underneath. The seat stops once they have resolved and
 // the threat is on top. A threatening item above it matches as its own
-// item, and the seat's own items bury nothing. Only what the item
-// threatens waits: restrict, graveyard and oppItem read it wherever it
-// sits. An item with no Seq (a snapshot older than the field) neither
-// buries nor is buried.
+// item. The seat's own items bury nothing here: under the seat's own
+// trigger on top every match of the window's waits, not only a threat's,
+// and ownTopHold says so (#7859). Only what the item threatens waits:
+// restrict, graveyard and oppItem read it wherever it sits. An item with
+// no Seq (a snapshot older than the field) neither buries nor is buried.
 func (w *answerWindow) readStack(g *game.Game, seat uuid.UUID) {
 	entries := stackEntries(g)
 	// topHarmless is the Seq of the highest opponent's item that threatens
@@ -1073,7 +1096,7 @@ const ownSideAnswers = game.AnswerProtect | game.AnswerSurvive |
 // yet, and animate and combat_grant no longer match it on the seat's own
 // turn (the owner's decision of 2026-10-31, #4734).
 func (w *answerWindow) readCombat(g *game.Game, seat uuid.UUID) {
-	if g.Battlefield == nil {
+	if g.Battlefield == nil || w.combatWaitsForStack(g, seat) {
 		return
 	}
 	switch g.Turn.Step {
@@ -1809,8 +1832,8 @@ func selfSacrificed(source *game.Card, zone game.ZoneKind, sacrificesSelf bool) 
 // #7313).
 //
 // manaOnly is whether the announcement does nothing but add mana
-// (castManaOnly, #7417): false where that mana is lost unused (manaIdle),
-// the one verdict a `value` cast gets.
+// (castManaOnly, #7417): false where that mana is lost unused (manaIdle).
+// It and ownCombatValueVerdict are the only verdicts a `value` cast gets.
 func (w *answerWindow) castAnswersNow(g *game.Game, card *game.Card, answers game.Answers, targetsStack, draws, combatOnly, youOnly, manaOnly bool, costIDs ...[]uuid.UUID) *bool {
 	if manaOnly && w.manaIdle && !givesUpCreature(g, costIDs...) {
 		now := false

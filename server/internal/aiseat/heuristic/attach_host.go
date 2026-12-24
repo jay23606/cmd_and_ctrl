@@ -209,6 +209,17 @@ func (g attachGrant) shields(host *protocol.CardView) bool {
 func (p *Policy) attachHostGain(st *state, g attachGrant, host *protocol.CardView) float64 {
 	n := g.newOn(host)
 	now, _ := p.pumpAttackGain(st, host, &n.pump)
+	// #7833: a host that stops being a creature when this turn ends
+	// keeps the attachment for this turn's attack only.
+	if p.cfg.AttachHostsLastTheTurn && host.CreatureThisTurnOnly {
+		return max(now, 0)
+	}
+	return max(now, 0) + st.attachLastingGain(n, host) + p.hostTriggerGain(st, g, host)
+}
+
+// attachLastingGain is attachHostGain without this turn's attack or g's triggers: what
+// grant n, already less what host has (newOn), adds to host for good.
+func (st *state) attachLastingGain(n attachGrant, host *protocol.CardView) float64 {
 	// Haste is worth only the attack it makes now: on a creature that
 	// can already attack it adds nothing that lasts.
 	keep := n
@@ -235,7 +246,7 @@ func (p *Policy) attachHostGain(st *state, g attachGrant, host *protocol.CardVie
 		}
 		lasting += share * st.permanentValue(host)
 	}
-	return max(now, 0) + lasting + p.hostTriggerGain(st, g, host)
+	return lasting
 }
 
 // attachHostShortfall is how much less grant g adds to host than to the

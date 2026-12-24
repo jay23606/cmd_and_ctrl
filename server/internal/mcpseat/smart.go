@@ -33,8 +33,10 @@ const (
 //
 //   - with something on the stack, every item on it is the seat's own
 //     (autoPassOwnStack, on by default) and its top is not the seat's
-//     trigger with a matched answer to it (#6523), or the seat holds no
-//     response to it; or
+//     trigger with a matched answer to it (#6523), or the seat's own
+//     trigger is on top of an opponent's item and no move is a matched
+//     answer to that trigger (#7859), or the seat holds no response to
+//     the opponent's item; or
 //   - with the stack empty, it is not a window worth a stop. Those are the
 //     seat's own main phases (always: that is where its turn is played,
 //     and where the browser's engineMayMissMana case lives), a
@@ -98,8 +100,16 @@ func smartPassApplies(v *protocol.GameView, me string, moves []legal.Move) (int,
 		// or lose (#6999: aimed at its source, a copy of the seat's spell
 		// below it, an activation it copies). Nobody chose to put a
 		// trigger on the stack, so this window is one the seat may want.
-		if ownsEveryStackItem(v, me) {
-			if topIsOwnTrigger(v, me) {
+		//
+		// #7859: the seat's own trigger on top of an opponent's item is
+		// read the same way. The trigger resolves first, and the
+		// opponent's item can't resolve until every player has passed with
+		// it on top (CR 117.4, 608.1), so the stop for it comes then. The
+		// seat's own spell or activated ability on top of an opponent's
+		// item is not covered.
+		ownTrigger := topIsOwnTrigger(v, me)
+		if ownTrigger || ownsEveryStackItem(v, me) {
+			if ownTrigger {
 				if _, matched := scanResponses(v, me, moves, mine); matched {
 					return 0, false
 				}
@@ -174,7 +184,8 @@ func anyAttacking(v *protocol.GameView) bool {
 // a cast marked value_only, #2877) while something is on the stack. It
 // reports whether
 // any move is a response, and whether any is a matched answer: a cast,
-// activation or mana move whose answers_now is true (#4734).
+// activation, mana move or special action whose answers_now is true
+// (#4734, #7547).
 func scanResponses(v *protocol.GameView, me string, moves []legal.Move, mine bool) (respond, matched bool) {
 	sorcery := mine && len(v.StackItems) == 0 && (v.Turn.Step == stepPrecombatMain || v.Turn.Step == stepPostcombatMain)
 	onStack := len(v.StackItems) > 0
@@ -205,13 +216,13 @@ func scanResponses(v *protocol.GameView, me string, moves []legal.Move, mine boo
 	return respond, matched
 }
 
-// answersNow reports whether the server marked a cast, activation or mana
-// move as able to answer the window the seat holds priority in
+// answersNow reports whether the server marked a cast, activation, mana
+// move or special action as able to answer the window the seat holds priority in
 // (Move.AnswersNow true). A move with no verdict, or a false one, is not
 // matched.
 func answersNow(m legal.Move) bool {
 	switch m.Kind {
-	case legal.KindCast, legal.KindActivate, legal.KindMana:
+	case legal.KindCast, legal.KindActivate, legal.KindMana, legal.KindSpecialAction:
 		return m.AnswersNow != nil && *m.AnswersNow
 	}
 	return false
@@ -221,7 +232,8 @@ func answersNow(m legal.Move) bool {
 // ability and faceUp. The "untargeted" class is off by default, and so
 // is "valueInstant", a value_only cast while the stack holds something
 // (#2877; the browser's respondValueInstants, off by default), and so is
-// "special", every special action but turning face up (#2861). The
+// "special", every special action but turning face up (#2861), unless the
+// server marks it answers_now true (#7547). The
 // caller has already passed a stack that is entirely the seat's own, so
 // onStack means an opponent's item is there.
 //
@@ -262,6 +274,13 @@ func moveIsResponse(m legal.Move, sorcery, onStack, combat, defending bool) bool
 		// (the browser's respondTurnFaceUp). Foretell, suspend, plot,
 		// unlock and the rest answer nothing (respondOtherSpecialActions,
 		// off by default).
+		//
+		// #7547: one the server marks answers_now true (a foretell from a
+		// hand over its maximum at the seat's own empty end step) is a
+		// response whatever its kind, as the mark replaces the flags above.
+		if answersNow(m) {
+			return !sorcery
+		}
 		return specialActionKind(m) == specialTurnFaceUp
 	}
 	return false

@@ -986,7 +986,8 @@ type PendingChoiceView struct {
 	AcceptShufflesOrderedTop bool `json:"accept_shuffles_ordered_top,omitempty"`
 	// AcceptDraws is how many cards a "yes" draws for the chooser, on a
 	// "you may draw" confirm or trigger_prompt (#6920: Rhystic Study's
-	// offer, Solemn Simulacrum's death). A hint: a bot charges the draw
+	// offer, Solemn Simulacrum's death), or a pay_unless whose payment
+	// only draws (#7617: Ghostly Pilferer). A hint: a bot charges the draw
 	// an opponent's per-draw punisher. Absent when none is declared.
 	AcceptDraws int `json:"accept_draws,omitempty"`
 	// AcceptMills is how many cards a "yes" mills from the chooser's own
@@ -994,6 +995,13 @@ type PendingChoiceView struct {
 	// upkeep). A hint: a bot refuses a mill its library can't spare.
 	// Absent when none is declared.
 	AcceptMills int `json:"accept_mills,omitempty"`
+	// AcceptTaps is the chooser's own permanent a "yes" taps, on another
+	// player's "they may tap it" confirm, and DeclineTokens how many
+	// creature tokens a "no" gives the player who asks (#7617: Charismatic
+	// Conqueror). Hints: a bot weighs the tap against the token. Absent
+	// when none is declared.
+	AcceptTaps    string `json:"accept_taps,omitempty"`
+	DeclineTokens int    `json:"decline_tokens,omitempty"`
 	// AcceptExilesHand says a "yes" exiles the chooser's whole hand
 	// before it draws AcceptDraws cards (#7530: Wheel of Potential,
 	// Herigast, Erupting Nullkite). A hint: a bot weighs the hand it
@@ -1432,6 +1440,9 @@ type PickOptionView struct {
 	// permanents are.
 	Grants   string   `json:"grants,omitempty"`
 	GrantsTo []string `json:"grants_to,omitempty"`
+	// GrantsStays: the keyword stays rather than ending with the turn,
+	// a keyword counter (CR 122.1b, #7834).
+	GrantsStays bool `json:"grants_stays,omitempty"`
 }
 
 // LegalTargetsView is the wire shape of game.LegalTargets: player
@@ -5004,7 +5015,7 @@ type CardView struct {
 	//
 	// On the battlefield, the hand, the command zone, the stack and,
 	// since #6699, a face-up graveyard card, and (#7411) on a library
-	// look's options in pending_choices. Public on
+	// look's options and (#7331) a surveil's in pending_choices. Public on
 	// a card the viewer can see, like the ability rows, and cleared
 	// with them for a viewer who cannot. Absent for an uncatalogued
 	// card, which keeps its `unimplemented` mark instead.
@@ -5043,6 +5054,16 @@ type CardView struct {
 	// cleared with it. Bot data: a creature is priced for what it will
 	// still be next turn.
 	TemporaryKeywords []string `json:"temporary_keywords,omitempty"`
+	// CreatureThisTurnOnly says this permanent, whose printed card is
+	// not a creature, is one only until the current turn ends (#7833,
+	// game.CreatureOnlyThisTurnForEffect): Bello, Bard of the Brambles'
+	// "during your turn" 4/4s, a manland or a Gideon animated until end
+	// of turn. An Equipment on it falls off and an Aura that enchants a
+	// creature goes to the graveyard then (CR 301.5c, 704.5m-n).
+	// Battlefield only, public like Abilities and cleared with it. Bot
+	// data: an attachment's host is priced for what it will still be
+	// next turn.
+	CreatureThisTurnOnly bool `json:"creature_this_turn_only,omitempty"`
 	// CastsFromGraveyard says a card a library search offers can be cast
 	// from the graveyard by its own text (flashback, escape, "you may cast
 	// this card from your graveyard"), so a search into the graveyard can
@@ -12817,7 +12838,15 @@ func viewOfPendingChoices(g *game.Game) []PendingChoiceView {
 			v.Options = make([]CardView, 0, len(c.ScryCards))
 			for _, id := range c.ScryCards {
 				if card, ok := g.LookupCardForEffect(id); ok {
-					v.Options = append(v.Options, viewOfCard(card))
+					cv := viewOfCard(card)
+					if c.Kind == game.PendingChoiceSurveil {
+						// #7331: a surveil also chooses what goes to the
+						// graveyard, so each option says what its rows do,
+						// as a look's options do (#7411): Reassembling
+						// Skeleton returns itself from there.
+						cv.AbilityRows = viewOfAbilityRowsPtr(&card)
+					}
+					v.Options = append(v.Options, cv)
 				}
 			}
 		}
@@ -12922,7 +12951,7 @@ func viewOfPendingChoices(g *game.Game) []PendingChoiceView {
 			v.AcceptKeepsCard = c.AcceptKeepsCard
 		}
 		// #6920: a "you may draw" says how many it draws.
-		if c.Kind == game.PendingChoiceConfirm || c.Kind == game.PendingChoiceTriggerPrompt {
+		if c.Kind == game.PendingChoiceConfirm || c.Kind == game.PendingChoiceTriggerPrompt || c.Kind == game.PendingChoicePayUnless {
 			v.AcceptDraws = c.AcceptDraws
 		}
 		// #7175: a "you may mill" says how many it mills.
@@ -12932,6 +12961,11 @@ func viewOfPendingChoices(g *game.Game) []PendingChoiceView {
 			v.AcceptExilesHand = c.AcceptExilesHand
 			// #7410: a "may shuffle" says it undoes the order just set.
 			v.AcceptShufflesOrderedTop = c.AcceptShufflesOrderedTop
+			// #7617: and a "they may tap it" what each answer does.
+			if c.AcceptTaps != uuid.Nil {
+				v.AcceptTaps = c.AcceptTaps.String()
+			}
+			v.DeclineTokens = c.DeclineTokens
 		}
 		// ADR 0115 decision 2: the one computed fact a CR 903.9a
 		// question carries. We are inside ViewOfGame's ReadSnapshot,
@@ -13105,7 +13139,7 @@ func viewOfPendingChoices(g *game.Game) []PendingChoiceView {
 			c.Kind == game.PendingChoiceEntryCounterKind) && len(c.PickOptions) > 0 {
 			v.PickOptions = make([]PickOptionView, 0, len(c.PickOptions))
 			for _, opt := range c.PickOptions {
-				out := PickOptionView{Label: opt.Label, LifeCost: opt.LifeCost, ManaCost: opt.ManaCost, Harm: opt.Harm, Sacrifices: opt.Sacrifices, Dungeon: opt.Dungeon, Room: opt.Room, Grants: opt.Grants}
+				out := PickOptionView{Label: opt.Label, LifeCost: opt.LifeCost, ManaCost: opt.ManaCost, Harm: opt.Harm, Sacrifices: opt.Sacrifices, Dungeon: opt.Dungeon, Room: opt.Room, Grants: opt.Grants, GrantsStays: opt.GrantsStays}
 				if opt.GivesSourceTo != uuid.Nil {
 					out.GivesSourceTo = opt.GivesSourceTo.String()
 				}
@@ -15541,6 +15575,7 @@ func redactCardForViewer(c CardView, known bool) CardView {
 	// holds a field to.
 	out.GrantedAbilities = nil
 	out.TemporaryKeywords = nil
+	out.CreatureThisTurnOnly = false
 	out.CastsFromGraveyard = false
 	out.GraveyardUses = 0
 	out.LeavesGraveyard = false
