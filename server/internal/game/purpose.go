@@ -427,6 +427,14 @@ type Purpose struct {
 	// damage grows each upkeep and hits every player alike, so whoever
 	// has the least life dies to it first. Declared on the card only.
 	UpkeepDamageEachPlayerGrows int
+
+	// UpkeepSacrificesSelfWithoutCreature is set on a permanent whose
+	// upkeep trigger reads "sacrifice a creature. If you can't, sacrifice
+	// this" (#7963, Eldrazi Monument): with no creature on its
+	// controller's side but itself, the trigger on the stack sacrifices
+	// it. A reader prices removal at it as already spent.
+	UpkeepSacrificesSelfWithoutCreature bool
+
 	// PowerCountsCreatures is set on a creature whose power is the number
 	// of creatures its controller controls (#6723): Adeline, Resplendent
 	// Cathar. The tokens its controller makes as it attacks add to the
@@ -505,6 +513,12 @@ type Purpose struct {
 	// cast one of them free (#7941): Aetherworks Marvel's 6. With it,
 	// FreeCastMaxManaValue is the cap or 0 for none (Marvel has none).
 	FreeCastTopCount int
+	// RevealsTopDrains is set on a triggered row that reveals the top card
+	// of its controller's library, puts it into their hand, and makes each
+	// opponent lose life equal to its mana value (#7953): Yuriko, the
+	// Tiger's Shadow. The bot reads it when it chooses what to leave on
+	// top of its own library.
+	RevealsTopDrains bool
 	// FreePlayExiled is set on an activated row (or its mode) that lets
 	// its controller play one exiled card free (#6665). It says which:
 	// FreePlayFromSource for the cards exiled with the row's own source
@@ -1834,6 +1848,11 @@ type TargetPurpose struct {
 	Slot int
 	// Draws is the cards the target player draws: Sign in Blood 2.
 	Draws int
+	// DrawsIsX is set when the target player draws the spell's or
+	// ability's X (#7959: Blue Sun's Zenith's "target player draws X
+	// cards"). Draws is then zero, and a reader takes the X the move
+	// names, as DamageIsX does.
+	DrawsIsX bool
 	// ExtraTurns is the extra turns the target player takes after this
 	// one (CR 500.7): Time Warp 1, Time Stretch 2. Whoever the move
 	// aims it at takes them, so a bot aims it at itself (ADR 0188
@@ -1863,6 +1882,12 @@ type TargetPurpose struct {
 	// Damage is then zero, and a reader takes the X the move names, as
 	// Sweep.AmountIsX does.
 	DamageIsX bool
+	// DamageDividedEvenly is set beside DamageIsX when the X is divided
+	// evenly, rounded down, among every target the move names (#7960:
+	// Fireball's "X damage divided evenly, rounded down, among any number
+	// of targets"). Each target then takes X divided by the number of
+	// targets, and nothing at all when there are more targets than X.
+	DamageDividedEvenly bool
 	// DamagePerTapped is the damage dealt to the target for each
 	// permanent the spell's "tap any number of untapped creatures" cost
 	// tapped (#3961): Burn at the Stake's "three times the number of
@@ -2199,7 +2224,7 @@ func (t TargetPurpose) IsZero() bool {
 // HasPlayerAmount reports whether the entry names an amount only a
 // player can be given: a draw, a discard, a token or a life change.
 func (t TargetPurpose) HasPlayerAmount() bool {
-	return t.Draws != 0 || t.Discards != 0 || t.Tokens != 0 || t.LifeGain != 0 || t.LifeLoss != 0 || t.LifeLossPerControlled != "" || t.ExtraTurns != 0
+	return t.Draws != 0 || t.DrawsIsX || t.Discards != 0 || t.Tokens != 0 || t.LifeGain != 0 || t.LifeLoss != 0 || t.LifeLossPerControlled != "" || t.ExtraTurns != 0
 }
 
 // ForTargets is the Purpose.Targets of these entries, nil for none.
@@ -2576,6 +2601,10 @@ const (
 	ReturnsArtifact             = "artifact"
 	ReturnsInstantOrSorcery     = "instant_or_sorcery"
 	ReturnsNoncreaturePermanent = "noncreature_nonland_permanent"
+	// ReturnsAnyCard is any card (#7975: Den Protector's "return target
+	// card from your graveyard to your hand" as it is turned face up).
+	// Purpose.FaceUp only, to hand only.
+	ReturnsAnyCard = "card"
 	// The other kinds a you_cast row names (#6696). Purpose.CastSpells
 	// only; no CastPayoff pays on them.
 	CastSpellsArtifact    = "artifact"
@@ -3142,6 +3171,7 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		FreeCastTop:                 cmp.Or(p.FreeCastTop, o.FreeCastTop),
 		FreeCastMaxManaValue:        max(p.FreeCastMaxManaValue, o.FreeCastMaxManaValue),
 		FreeCastTopCount:            max(p.FreeCastTopCount, o.FreeCastTopCount),
+		RevealsTopDrains:            p.RevealsTopDrains || o.RevealsTopDrains,
 		FreePlayExiled:              cmp.Or(p.FreePlayExiled, o.FreePlayExiled),
 		PutsCreatureFromHandOrTop:   p.PutsCreatureFromHandOrTop || o.PutsCreatureFromHandOrTop,
 		LandsFromHand:               p.LandsFromHand || o.LandsFromHand,
@@ -3196,6 +3226,9 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		CastPayoff:                  p.CastPayoff,
 		ExtraLoyaltyActivations:     p.ExtraLoyaltyActivations + o.ExtraLoyaltyActivations,
 		Impulse:                     p.Impulse + o.Impulse,
+
+		// #7963 (self_sacrifice_doom.go).
+		UpkeepSacrificesSelfWithoutCreature: p.UpkeepSacrificesSelfWithoutCreature || o.UpkeepSacrificesSelfWithoutCreature,
 	}
 	// #6595: a split card has no triggered rows and no statics; the
 	// first half's declaration, else the second's.

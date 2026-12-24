@@ -3871,6 +3871,14 @@ type Config struct {
 	// a kill is priced as before. On in DefaultConfig; off in
 	// BaselineConfig.
 	PriceKillDrains bool
+	// PriceEvenSplitDamage reads a target entry's DamageDividedEvenly
+	// (Fireball's "X damage divided evenly, rounded down, among any
+	// number of targets") as X divided by the move's picks, and declines a
+	// split that deals each pick nothing (even_split_damage.go, #7960).
+	// Off, `heuristic-without:PriceEvenSplitDamage`, the entry is hidden
+	// and each pick is priced as an undeclared one. On in DefaultConfig;
+	// off in BaselineConfig.
+	PriceEvenSplitDamage bool
 	// PriceVictimDies prices a kill of one opposing creature less the
 	// creature tokens its own declared self_dies rows make for its
 	// controller (victim_dies.go, #6917): Wurmcoil Engine's two 3/3s,
@@ -3885,6 +3893,13 @@ type Config struct {
 	// seat doesn't control. Off, `heuristic-without:PriceVictimSteals`,
 	// the steal costs nothing. On in DefaultConfig; off in BaselineConfig.
 	PriceVictimSteals bool
+	// PriceTargetDrawsX reads a target entry's DrawsIsX ("target player
+	// draws X cards": Blue Sun's Zenith, Braingeyser) as a draw of the X
+	// the move announces (target_draws_x.go, #7959), so the bot aims it
+	// at itself. Off, `heuristic-without:PriceTargetDrawsX`, no amount
+	// reads the entry and the target is priced as an undeclared one. On
+	// in DefaultConfig; off in BaselineConfig.
+	PriceTargetDrawsX bool
 	// PriceCountedTokens prices an activated row of the bot's own whose
 	// creature tokens its source's state counts (Twitching Doll's Spider
 	// per counter, #6665) by each token's declared size
@@ -3908,6 +3923,14 @@ type Config struct {
 	// `heuristic-nofreechoicevalue`, they are answered as before. On in
 	// DefaultConfig; off in BaselineConfig.
 	PriceFreeChoiceValue bool
+	// TopCardsFeedRevealDrain prices what the bot leaves on top of its own
+	// library by the drain of a trigger of its own that reveals the top
+	// card and makes each opponent lose its mana value
+	// (Purpose.RevealsTopDrains, Yuriko; reveal_drain_top.go, #7953), when
+	// a Ninja of its own is likely to connect. Off (the baseline and the
+	// arena's `heuristic-without:TopCardsFeedRevealDrain`), the put-back
+	// keeps what it least wants to hold.
+	TopCardsFeedRevealDrain bool
 	// CounterOfferBarsAttacks charges an opponent's counter offer whose
 	// rider bars the accepting player's attacks at that opponent (Orzhov
 	// Advokist, Noble Heritage) the attacks it gives up: one hit of each
@@ -4719,6 +4742,15 @@ type Config struct {
 	// off in BaselineConfig and the arena's
 	// `heuristic-without:StackDestroyRows`.
 	StackDestroyRows bool
+	// StackSelfSacrifice extends PriceStackDoom's read of the stack to a
+	// permanent's own trigger that sacrifices it because its controller
+	// can't pay (self_sacrifice_doom.go, #7963): Eldrazi Monument's
+	// upkeep "sacrifice a creature. If you can't, sacrifice this
+	// artifact" with no creature on its side, or Fading with no fade
+	// counter left. Assassin's Trophy went at such a Monument. On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-without:StackSelfSacrifice`.
+	StackSelfSacrifice bool
 	// PriceUntapPicks prices a free untap pick ("untap up to five
 	// lands", Peregrine Drake) by the lands it untaps: the bot's own are
 	// worth taking, another seat's are not (untap_pick.go, #3615).
@@ -4909,6 +4941,17 @@ type Config struct {
 	// under a Chalice trigger dooms its target, and the bot sacrificed
 	// Drowner of Hope "dying anyway" to a Swords the Chalice countered.
 	DoomSkipsCounteredSpells bool
+	// AltCostSacrificeLoss prices a permanent an alternative cost
+	// sacrifices (Flare of Denial's nontoken blue creature) as the
+	// sacrifice it is (alt_cost_sacrifice.go, #7976): sacrificeLoss, not
+	// its board price, less the chance it dies anyway; a counter credits
+	// no save of a permanent its own cost sacrifices; and keepsCounter
+	// counts that permanent as a second card spent, as Force of
+	// Negation's pitched card. Off (the baseline and
+	// `heuristic-without:AltCostSacrificeLoss`) the bot sacrificed
+	// Faerie Mastermind to counter the Infernal Grasp aimed at it, and
+	// its tapped commander Dragonlord Ojutai to counter an Imperiosaur.
+	AltCostSacrificeLoss bool
 	// PriceBites prices a cast whose target entry declares a biter
 	// (bites.go, #6700): the other pick takes damage equal to the
 	// biter's power from the biter, so a recipient with protection from
@@ -7431,6 +7474,25 @@ type Config struct {
 	// `heuristic-without:HelpfulCastSparesOpponents`) Presumed Dead is
 	// priced as removal at its pick.
 	HelpfulCastSparesOpponents bool
+	// GiftPicksSaveNothing takes CreditAttackerRemoval's lethal-attack
+	// credit back from a cast's picks that only help an opponent's
+	// creature: a +1/+1 counter bullet (CounterBulletIsGift), a helpful
+	// statement's pick (HelpfulCastSparesOpponents) or a pick in a clause
+	// the card declares Beneficial (gift_attacker_save.go, #7973, data74:
+	// Inscription of Abundance's two counters on an opponent's attacking
+	// Hakbal at +17.54 at 12 life). Off (the baseline and
+	// `heuristic-without:GiftPicksSaveNothing`) such a pick is credited
+	// as if it removed the attacker.
+	GiftPicksSaveNothing bool
+	// PriceFaceUpReturns prices the turn_face_up special action of a
+	// permanent whose Purpose.FaceUp declares a graveyard return to hand
+	// by what the bot's graveyard holds of that kind, at Weights.Hand a
+	// card (face_up_return.go, #7975, data74: a face-down Den Protector
+	// was offered its megamorph flip in 42 windows and taken in none,
+	// +1.10 under the "nothing worth doing" bar with eight idle mana and
+	// five spells in the graveyard). Off (the baseline and
+	// `heuristic-without:PriceFaceUpReturns`) the return is unpriced.
+	PriceFaceUpReturns bool
 	// ChosenTypeKeepsMost answers the creature-type prompt of the bot's
 	// own sweep that spares the chosen type (Kindred Dominance,
 	// game.Sweep.SparesChosenType) with the type that keeps the most:
@@ -8237,16 +8299,22 @@ func DefaultConfig() Config {
 		PriceDestroyIndestructible: true,
 		// #6917: a kill pays the death drains it sets off.
 		PriceKillDrains: true,
+		// #7960: Fireball's X is shared among its targets.
+		PriceEvenSplitDamage: true,
 		// #6917: and less what its own death makes.
 		PriceVictimDies: true,
 		// #7810: and less the creature its death steals.
 		PriceVictimSteals: true,
+		// #7959: Blue Sun's Zenith draws the bot its X.
+		PriceTargetDrawsX: true,
 		// #6665: Twitching Doll's Spiders by their size.
 		PriceCountedTokens: true,
 		// #7912: and Garruk's Wurms, a token for each land.
 		PriceLandCountedTokens: true,
 		// #6764: counters, explore and Brainstorm's top card.
-		PriceFreeChoiceValue:    true,
+		PriceFreeChoiceValue: true,
+		// #7953: Yuriko's reveal drains by the card left second.
+		TopCardsFeedRevealDrain: true,
 		CounterOfferBarsAttacks: true,
 		GrantsNeedAnAttack:      true,
 		// #6764: a free turn face up is taken.
@@ -8462,6 +8530,8 @@ func DefaultConfig() Config {
 		SpreadTriggerPicks: true,
 		// #7831: a loyalty destroy and an enters destroy on the stack.
 		StackDestroyRows: true,
+		// #7963: a permanent its own upkeep trigger sacrifices.
+		StackSelfSacrifice: true,
 		// #3615: undeclared removal on the stack counts.
 		PriceStackRemoval: true,
 		// #3615: Peregrine Drake untaps the bot's own lands.
@@ -8520,6 +8590,8 @@ func DefaultConfig() Config {
 		GoadEndsNoThreat: true,
 		// #7855: a spell a Chalice trigger counters dooms nothing.
 		DoomSkipsCounteredSpells: true,
+		// #7976: an alternative cost's sacrifice is a sacrifice.
+		AltCostSacrificeLoss: true,
 		// #6700: a bite's damage comes from the biter.
 		PriceBites: true,
 		// #6696: a land drop that decks the bot.
@@ -9500,6 +9572,10 @@ func DefaultConfig() Config {
 		// judged52: a pump or a buff Aura is not cast at an opponent's
 		// creature.
 		HelpfulCastSparesOpponents: true,
+		// #7973: counters on an opponent's attacker don't stop its damage.
+		GiftPicksSaveNothing: true,
+		// #7975: Den Protector's flip is priced by the card it returns.
+		PriceFaceUpReturns: true,
 		// judged54: Kindred Dominance names the type that keeps the most.
 		ChosenTypeKeepsMost: true,
 		// #7777: Mob Verdict is priced by the votes it expects.
@@ -10130,11 +10206,14 @@ func BaselineConfig() Config {
 	c.RowCounterPicksBeneficial = false
 	c.PriceDestroyIndestructible = false
 	c.PriceKillDrains = false
+	c.PriceEvenSplitDamage = false
 	c.PriceVictimDies = false
 	c.PriceVictimSteals = false
+	c.PriceTargetDrawsX = false
 	c.PriceCountedTokens = false
 	c.PriceLandCountedTokens = false
 	c.PriceFreeChoiceValue = false
+	c.TopCardsFeedRevealDrain = false
 	c.CounterOfferBarsAttacks = false
 	c.GrantsNeedAnAttack = false
 	c.PriceFreeFaceUp = false
@@ -10261,6 +10340,7 @@ func BaselineConfig() Config {
 	c.GrantsOnStack = false
 	c.SpreadTriggerPicks = false
 	c.StackDestroyRows = false
+	c.StackSelfSacrifice = false
 	c.PriceUntapPicks = false
 	c.PriceLandUntaps = false
 	c.SelfUntapReadsTapped = false
@@ -10289,6 +10369,7 @@ func BaselineConfig() Config {
 	c.BenefitsNoThreat = false
 	c.GoadEndsNoThreat = false
 	c.DoomSkipsCounteredSpells = false
+	c.AltCostSacrificeLoss = false
 	c.PriceBites = false
 	c.LandfallKeepsLibrary = false
 	c.DrawsKeepHorizon = false
@@ -10658,6 +10739,8 @@ func BaselineConfig() Config {
 	c.PriceCopyPicks = false
 	c.PriceTypedEnterTriggers = false
 	c.HelpfulCastSparesOpponents = false
+	c.GiftPicksSaveNothing = false
+	c.PriceFaceUpReturns = false
 	c.ChosenTypeKeepsMost = false
 	c.PriceVoteSweeps = false
 	c.CreditOwnDrawTriggers = false
@@ -10871,6 +10954,10 @@ type state struct {
 	// moveDraws is the cards the cast or activation whose picks are being
 	// priced draws the bot (own_draw_triggers.go). Zero outside that pricing.
 	moveDraws int
+	// altPaid is the bot's permanents that the cast whose picks are being
+	// priced sacrifices for its alternative cost (alt_cost_sacrifice.go,
+	// #7976). Nil outside that pricing.
+	altPaid map[string]bool
 
 	// bf, mine, stack, graveyard, exile index the view by instance ID.
 	// `mine` is the bot's own hand and command zone — the only
@@ -11074,6 +11161,9 @@ type state struct {
 	// stackDestroyRows is Config.StackDestroyRows for stackHarmTo
 	// (stack_destroy_rows.go, #7831).
 	stackDestroyRows bool
+	// stackSelfSacrifice is Config.StackSelfSacrifice for stackHarmTo
+	// (self_sacrifice_doom.go, #7963).
+	stackSelfSacrifice bool
 }
 
 func (p *Policy) newState(in aiseat.Input) *state {
@@ -11235,6 +11325,7 @@ func (p *Policy) newState(in aiseat.Input) *state {
 		(st.step == "precombat_main" || st.step == "postcombat_main")
 	stackEmpty := len(v.Stack.Cards) == 0 && len(v.StackItems) == 0
 	st.stackDestroyRows = p.cfg.StackDestroyRows
+	st.stackSelfSacrifice = p.cfg.StackSelfSacrifice
 	st.beforeMyUntap = st.step == "end" && nextTurnSeat(v) >= 0 && v.Seats[nextTurnSeat(v)].ID == st.me
 	st.leftover = stackEmpty &&
 		(st.beforeMyUntap || (st.myTurn && st.step == "postcombat_main" && !mainPhaseUpcoming(v)))

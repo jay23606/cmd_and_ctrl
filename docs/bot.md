@@ -2417,6 +2417,24 @@ Prismari Command's loot and Treasure at the bot is then +0.50, and at
 the opponent −3.75. Sign in Blood at the bot beats Sign in Blood at
 an opponent. A pick with no entry keeps the old price.
 
+**"Target player draws X" is a draw of the X** (#7959, `PriceTargetDrawsX`,
+`target_draws_x.go`). Blue Sun's Zenith, Braingeyser and Here Comes a New
+Hero! declared nothing for their player target, so it was priced as harm
+to that player and the bot made an opponent draw the cards (10 of 10 casts
+in bot69's audit games). The entry now declares `draws_is_x`, read as
+`draws` of the X the move announces, so the gift price above aims the draw
+at the bot. `heuristic-without:PriceTargetDrawsX` leaves the entry unread.
+
+**Fireball's X is shared among its targets** (#7960, `PriceEvenSplitDamage`,
+`even_split_damage.go`). Fireball declared nothing, so each target it named
+was priced as an undeclared pick whatever share of X it got, and the bot
+split X=2 among seven targets (0 damage each) over a lethal X=8 at one
+creature. Its entry now declares `damage_is_x` with `damage_divided_evenly`:
+each pick takes X divided by the number of picks, rounded down, priced as
+declared damage below, and a split that gives each pick nothing is declined.
+`heuristic-without:PriceEvenSplitDamage` hides the entry, so the picks are
+priced as undeclared ones, as before.
+
 **Declared damage is priced by whether it kills** (the same amendment,
 `DamageByLethality`, `damageKills`). An entry's `damage` is priced by
 what it does to its pick:
@@ -5835,6 +5853,19 @@ Pongify at the picks of an Ugin −3 (seed 600044). It needs
 `heuristic-without:StackDestroyRows` turns it off, and `BaselineConfig`
 leaves it off.
 
+So is a permanent's own trigger that sacrifices it because its controller
+can't pay (#7963, `Config.StackSelfSacrifice`, `self_sacrifice_doom.go`).
+The trigger targets nothing and declares nothing, so only its text is
+read: "if you can't, sacrifice" after "sacrifice a creature" with no
+creature but the source on its controller's side (Eldrazi Monument), or
+after "remove a … counter from it" with none of that counter left
+(Fading, Temp of the Damned). In judged63 the bot cast Assassin's Trophy
+at an Eldrazi Monument in its controller's upkeep, with the Monument's
+trigger on the stack and no creature on that side (seed 6300001). It
+needs `PriceStackRemoval` and `AbilitiesOnStack`;
+`heuristic-without:StackSelfSacrifice` turns it off, and `BaselineConfig`
+leaves it off.
+
 The same read turns a salvage around (#7206, `Config.SalvageDoomedOwn`,
 `net_removal.go`). Removal with a declared return (Pongify's 3/3, Beast
 Within's, Generous Gift's) at the bot's own permanent is priced as the
@@ -6007,6 +6038,38 @@ wrong, two of them the decisive decision of a lost game:
 `heuristic-flatcounters` turns it off in the arena; `BaselineConfig`
 leaves it off. Measurements are in
 [the measurement](bot-measurements/6717-a-counter-priced-by-what-it-saves.md).
+
+### A counter's sacrificed creature is a sacrifice (#7976, S75)
+
+Flare of Denial may be cast by sacrificing a nontoken blue creature
+instead of paying its mana cost. That alternative cost was priced like
+Force of Negation's pitched card, at the creature's board price
+(`fuelValue`'s `permanentValue`). With `Config.AltCostSacrificeLoss`
+(`alt_cost_sacrifice.go`), an alternative cost whose card half is
+`sacrifice_options` changes three things:
+
+- It charges each of the bot's permanents it sacrifices at
+  `sacrificeLoss`, less the chance the permanent dies anyway, as an
+  additional cost's sacrifice is charged. That is the untapped body and
+  the card, plus `CommanderBonus` and the recast's tax for its own
+  commander.
+- A counter credits no save of a permanent its own cost sacrifices
+  (`st.altPaid`, read in `counterThreatOf`).
+- `keepsCounter` counts each nontoken permanent sacrificed as a second
+  card spent.
+
+In bot74's games the bot did two things the switch now stops:
+
+- 7400404 turn 4: it sacrificed Faerie Mastermind to counter the
+  Infernal Grasp aimed at that Mastermind (+0.60 over a pass).
+- 7400203 turn 5: it sacrificed its tapped commander, Dragonlord Ojutai,
+  to counter an Imperiosaur (+3.48). The recast was countered the next
+  turn, and the seat died.
+
+Dread Return's flashback ("sacrifice three creatures") is priced by the
+same line. `heuristic-without:AltCostSacrificeLoss` seats the heuristic
+without the switch; `BaselineConfig` leaves it off.
+[Measurement](bot-measurements/7976-a-counters-sacrifice-is-a-sacrifice.md).
 
 ### Aetherize answers an attack (#3615, S75)
 
@@ -6251,6 +6314,20 @@ of the card's own value. Presumed Dead had gone at an opponent's creature in
 own Savanti at +0.40), and Gigantiform went on an opponent's Delighted
 Halfling when the bot had no creature (+1.11 over Mind Stone).
 `heuristic-without:HelpfulCastSparesOpponents` seats the switch off.
+
+Neither gift took back the attacker-removal credit (#7973). With
+`Config.GiftPicksSaveNothing` (`gift_attacker_save.go`) the lethal-attack
+credit `CreditAttackerRemoval` (#7089) gives a pick of an attacker is taken
+back for each pick that only helps an opponent's creature: a +1/+1 counter
+bullet, a helpful statement's pick, or a pick in a clause the card declares
+`Beneficial`. What the cast's other picks save is kept. In data74 (seed
+7407302, turn 6) the bot, at 12 life with no creature and 13 coming,
+put Inscription of Abundance's two +1/+1 counters on the attacking Hakbal
+at +17.54: the counter bullet's gift had taken back the removal price, but
+the plain pick still counted as stopping Hakbal's 7 damage. Inscription of
+Abundance's, Jund Charm's and Quandrix Command's counters bullets now
+declare `Beneficial`. `heuristic-without:GiftPicksSaveNothing` seats the
+switch off. [Measurement](bot-measurements/7973-a-gift-pick-stops-no-attacker.md).
 
 With `Config.ChosenTypeKeepsMost` (`chosen_type_keep.go`, #7756,
 judged54) the creature type the bot names for its own sweep that spares
@@ -7437,6 +7514,16 @@ together.
   put-back (Brainstorm) leaves on top is priced by `drawValue`, as a
   scry's is, so Ponder goes back over a tenth land.
   `heuristic-nofreechoicevalue`.
+- **A reveal that drains** (`TopCardsFeedRevealDrain`,
+  `reveal_drain_top.go`, #7953). A triggered row that reveals the top
+  card of its controller's library and drains each opponent by its mana
+  value declares `reveals_top_drains` (Yuriko, the Tiger's Shadow). When
+  a Ninja of the bot's has a live opponent with no creature that could
+  block it, a put-back of two or more cards from the hand (Brainstorm) is
+  credited the most expensive named card's mana value, at
+  `DamageToOpponent` for each live opponent, and the order puts that card
+  second, where the reveal takes it after the next draw.
+  `heuristic-without:TopCardsFeedRevealDrain`.
 - **Rummages** (`PriceRummageDraws`, `rummage.go`, #7074). A discard of
   the bot's own cards is scored by what it keeps, so an optional "you may
   discard two cards. If you do, draw three cards" (Thrilling Discovery)
@@ -15852,6 +15939,29 @@ costs that, and a benefit at the bot's own keeps its price. `BaselineConfig()`
 turns both off, `heuristic-without:PriceTurnedUpCounters` and
 `heuristic-without:PriceLastingMarks` in the arena.
 [Measurement](bot-measurements/7635-turned-up-counters-and-marks.md).
+
+## A turned-face-up regrowth or token maker is priced (#7975, S75)
+
+The `turn_face_up` special action is priced at the flat
+`SpecialActionValue` plus what the card declares in `Purpose.FaceUp`
+(`turned_face_up` on the wire), and only Unstable Hulk declared one. In
+data74 a face-down Den Protector was offered its megamorph flip in 42
+windows and taken in none (+1.10, "nothing worth doing"). One of those
+windows was its own end step with eight untapped lands and fourteen cards in
+the graveyard (seed 7407301, turn 7). Den Protector now declares its return
+as `FaceUp`'s `GraveyardReturn` of any card to hand. That is the new kind
+`card`, accepted only in that slot, and the face-up slot is the one
+fireless place a `GraveyardReturn` may sit. Thelonite Hermit declares its
+four 2/2 Saprolings as creature tokens, which the face-up price already read.
+With `Config.PriceFaceUpReturns` (`face_up_return.go`) the flip is credited
+with the cards of the declared kind the bot's graveyard holds, up to the
+count, at `Weights.Hand` each (`graveyardReturnValue`, as for a Class
+level). An empty graveyard adds nothing. `BaselineConfig()` turns it off,
+and `heuristic-without:PriceFaceUpReturns` does the same in the arena.
+The bigger face-up body of a manifested card (Curator Beastie's 6/6 under a
+2/2) is still unpriced. The controller's view carries no face-up
+characteristics, which #7975 leaves open.
+[Measurement](bot-measurements/7975-a-turned-face-up-regrowth.md).
 
 ## Exhume by the creatures it returns (#7579, S75)
 

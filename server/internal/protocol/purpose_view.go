@@ -211,6 +211,12 @@ type PurposeView struct {
 	// each player, its controller among them (#6793, Descent into
 	// Avernus 2).
 	UpkeepDamageEachPlayerGrows int `json:"upkeep_damage_each_player_grows,omitempty"`
+
+	// UpkeepSacrificesSelfWithoutCreature: its upkeep trigger sacrifices
+	// a creature, or itself when its controller has none (#7963, Eldrazi
+	// Monument).
+	UpkeepSacrificesSelfWithoutCreature bool `json:"upkeep_sacrifices_self_without_creature,omitempty"`
+
 	// PowerCountsCreatures: a creature whose power is the number of
 	// creatures its controller controls (#6723, Adeline, Resplendent
 	// Cathar), so the tokens it makes as it attacks add to its damage.
@@ -256,6 +262,10 @@ type PurposeView struct {
 	// one of them (of mana value FreeCastMaxManaValue or less, when that
 	// is set) may be cast free (#7941, Aetherworks Marvel's 6).
 	FreeCastTopCount int `json:"free_cast_top_count,omitempty"`
+	// RevealsTopDrains: a triggered row that reveals the top card of its
+	// controller's library, puts it into their hand, and makes each
+	// opponent lose life equal to its mana value (#7953, Yuriko).
+	RevealsTopDrains bool `json:"reveals_top_drains,omitempty"`
 	// FreePlayExiled: one exiled card may be played free (#6665): "source"
 	// for those exiled with the row's source, else the counter on an
 	// opponent's exiled card.
@@ -946,6 +956,9 @@ func (p *PurposeView) Priced() bool {
 	q.EntersReanimates, q.EntersReanimatesLosesLife = "", false
 	// So is a symmetric upkeep damage engine (#6793, symmetric_damage.go).
 	q.UpkeepDamageEachPlayerGrows = 0
+	// Nor an upkeep's sacrifice of itself, which removal at it reads
+	// (#7963, self_sacrifice_doom.go).
+	q.UpkeepSacrificesSelfWithoutCreature = false
 	// And a power that counts creatures (#6723, attack_tokens.go).
 	q.PowerCountsCreatures = false
 	// Nor does what a size counts, or that a spell targets a spell (#6699).
@@ -980,6 +993,9 @@ func (p *PurposeView) Priced() bool {
 	// battlefield free (#7041, #6665, unused_rows.go).
 	q.FreeCastTop, q.FreeCastMaxManaValue, q.FreePlayExiled, q.PutsCreatureFromHandOrTop = "", 0, "", false
 	q.FreeCastTopCount = 0
+	// What a reveal off the top drains is read by the put-back's price
+	// alone (#7953, reveal_drain_top.go).
+	q.RevealsTopDrains = false
 	// And a ping for each attacker, by the swing it adds to (#6724,
 	// attack_pings.go): the card's cast is priced as before.
 	q.DamageDefender = 0
@@ -1041,7 +1057,8 @@ func (p *PurposeView) AnswersNothing() bool {
 
 // GraveyardReturnView mirrors game.GraveyardReturn: up to Cards cards of
 // Kind ("creature", "artifact", "instant_or_sorcery" or
-// "noncreature_nonland_permanent"), to the battlefield or the hand.
+// "noncreature_nonland_permanent", or "card" for any card inside
+// TurnedFaceUp, #7975), to the battlefield or the hand.
 type GraveyardReturnView struct {
 	Kind   string `json:"kind"`
 	Cards  int    `json:"cards"`
@@ -1055,9 +1072,12 @@ type GraveyardReturnView struct {
 // or ability does to the target picked for clause `slot`. Every amount
 // is omitted when zero; `slot` is always sent.
 type TargetPurposeView struct {
-	Slot     int `json:"slot"`
-	Draws    int `json:"draws,omitempty"`
-	Discards int `json:"discards,omitempty"`
+	Slot  int `json:"slot"`
+	Draws int `json:"draws,omitempty"`
+	// DrawsIsX: the target player draws the spell's or ability's X
+	// (#7959, Blue Sun's Zenith); Draws is then absent.
+	DrawsIsX bool `json:"draws_is_x,omitempty"`
+	Discards int  `json:"discards,omitempty"`
 	// ExtraTurns: the target player takes this many extra turns (Time
 	// Warp 1, Time Stretch 2; ADR 0188 Decision 10).
 	ExtraTurns int `json:"extra_turns,omitempty"`
@@ -1072,6 +1092,9 @@ type TargetPurposeView struct {
 	// DamageIsX: the damage is the spell's or ability's X (#1944);
 	// Damage is then absent.
 	DamageIsX bool `json:"damage_is_x,omitempty"`
+	// DamageDividedEvenly: beside DamageIsX, the X is divided evenly,
+	// rounded down, among every target the move names (#7960, Fireball).
+	DamageDividedEvenly bool `json:"damage_divided_evenly,omitempty"`
 	// DamagePerTapped: the damage is this many times the number of
 	// permanents the cast's "tap any number" cost taps (#3961); Damage is
 	// then absent.
@@ -1649,6 +1672,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		FreeCastTop:                 p.FreeCastTop,
 		FreeCastMaxManaValue:        p.FreeCastMaxManaValue,
 		FreeCastTopCount:            p.FreeCastTopCount,
+		RevealsTopDrains:            p.RevealsTopDrains,
 		FreePlayExiled:              p.FreePlayExiled,
 		PutsCreatureFromHandOrTop:   p.PutsCreatureFromHandOrTop,
 		LandsFromHand:               p.LandsFromHand,
@@ -1762,6 +1786,9 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		DoublesTokens:               p.DoublesTokens,
 		ExtraPlusOneCounters:        p.ExtraPlusOneCounters,
 		CreatureEntryCounters:       p.CreatureEntryCounters,
+
+		// #7963 (self_sacrifice_doom.go).
+		UpkeepSacrificesSelfWithoutCreature: p.UpkeepSacrificesSelfWithoutCreature,
 	}
 	// #7896: what a next spell costs less.
 	v.NextSpellReduces, v.NextSpellReducesPer, v.NextSpellReducesInstantSorcery = p.NextSpellReduces, p.NextSpellReducesPer, p.NextSpellReducesInstantSorcery
@@ -1869,8 +1896,8 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		out := make([]TargetPurposeView, len(ts))
 		for i, t := range ts {
 			out[i] = TargetPurposeView{
-				Slot: t.Slot, Draws: t.Draws, Discards: t.Discards, ExtraTurns: t.ExtraTurns, Tokens: t.Tokens,
-				LifeGain: t.LifeGain, LifeLoss: t.LifeLoss, Damage: t.Damage, DamageIsX: t.DamageIsX, DamagePerTapped: t.DamagePerTapped, Reanimates: t.Reanimates, LesserPower: t.LesserPower, ReanimatesForTurn: t.ReanimatesForTurn, // #7901
+				Slot: t.Slot, Draws: t.Draws, DrawsIsX: t.DrawsIsX, Discards: t.Discards, ExtraTurns: t.ExtraTurns, Tokens: t.Tokens,
+				LifeGain: t.LifeGain, LifeLoss: t.LifeLoss, Damage: t.Damage, DamageIsX: t.DamageIsX, DamageDividedEvenly: t.DamageDividedEvenly, DamagePerTapped: t.DamagePerTapped, Reanimates: t.Reanimates, LesserPower: t.LesserPower, ReanimatesForTurn: t.ReanimatesForTurn, // #7901
 				Exiles: t.Exiles, ExileGrows: t.ExileGrows,
 				ExileCounterAt: t.ExileCounterAt, // #6763
 				UntilEndOfTurn: string(t.UntilEndOfTurn), Lasting: string(t.Lasting), Bites: t.Bites,

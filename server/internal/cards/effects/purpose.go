@@ -284,6 +284,9 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.ExilesHost && slot != PurposeOnActivated {
 		fail("exiles its host (ExilesHost) off an activated row (#7081)")
 	}
+	if p.RevealsTopDrains && slot != PurposeOnTriggered {
+		fail("declares RevealsTopDrains off a triggered row (#7953)")
+	}
 	if p.FreeCastTopCount < 0 || (p.FreeCastTopCount > 0 && p.FreeCastTop != "") {
 		fail("sets FreeCastTopCount below zero or beside FreeCastTop (#7941)")
 	}
@@ -807,7 +810,9 @@ func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
 		if p.CastSpells != "" {
 			fail("sets CastSpells without Fires you_cast (#7080)")
 		}
-		if p.DamageEachOpponentCastMV || p.TargetCounters != 0 || p.GraveyardReturn != nil || p.CopiesToken {
+		// #7975: a turned-face-up trigger's return rides Purpose.FaceUp,
+		// which fires once, as the permanent turns up.
+		if p.DamageEachOpponentCastMV || p.TargetCounters != 0 || (p.GraveyardReturn != nil && slot != PurposeOnFaceUp) || p.CopiesToken {
 			fail("sets DamageEachOpponentCastMV, TargetCounters, GraveyardReturn or CopiesToken without Fires — each is what one firing does (#7080)")
 		}
 		if p.Manifests != 0 {
@@ -879,12 +884,16 @@ func checkFires(p game.Purpose, slot PurposeSlot, fail func(string)) {
 	if p.CopiesToken && p.Fires != game.FiresBecomesLevel {
 		fail("sets CopiesToken on a row that does not fire on its Class becoming a level (#7080)")
 	}
-	if p.GraveyardReturn != nil && p.Fires != game.FiresBecomesLevel && p.Fires != game.FiresSelfLeaves && p.Fires != game.FiresSelfDies {
+	if p.GraveyardReturn != nil && slot != PurposeOnFaceUp && p.Fires != game.FiresBecomesLevel && p.Fires != game.FiresSelfLeaves && p.Fires != game.FiresSelfDies {
 		fail("sets GraveyardReturn on a row that does not fire on its Class becoming a level or on its source leaving or dying (#7080, #7737, #7615)")
 	}
 	if r := p.GraveyardReturn; r != nil {
 		switch r.Kind {
 		case game.ReturnsCreature, game.ReturnsArtifact, game.ReturnsInstantOrSorcery, game.ReturnsNoncreaturePermanent:
+		case game.ReturnsAnyCard:
+			if slot != PurposeOnFaceUp || !r.ToHand {
+				fail("sets GraveyardReturn of any card off a turned-face-up return to hand (#7975: Den Protector)")
+			}
 		default:
 			fail("sets GraveyardReturn to an unknown kind of card " + strconv.Quote(r.Kind) + " (#7080)")
 		}
@@ -1566,6 +1575,12 @@ func checkTargetPurposes(name, where string, p game.Purpose, stmt *game.TargetSp
 		}
 		if e.DamageIsX && e.Damage != 0 {
 			fail(fmt.Sprintf("sets both Damage and DamageIsX on slot %d", e.Slot))
+		}
+		if e.DrawsIsX && e.Draws != 0 {
+			fail(fmt.Sprintf("sets both Draws and DrawsIsX on slot %d (#7959)", e.Slot))
+		}
+		if e.DamageDividedEvenly && !e.DamageIsX {
+			fail(fmt.Sprintf("sets DamageDividedEvenly without DamageIsX on slot %d (#7960)", e.Slot))
 		}
 		if e.DamageKicked != 0 && where != "card" {
 			fail(fmt.Sprintf("sets DamageKicked on slot %d outside the card's own purpose: only a cast pays a kicker (#7780)", e.Slot))

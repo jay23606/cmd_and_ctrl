@@ -134,6 +134,7 @@ PurposeView.removes_by_bounce
 PurposeView.removes_by_exile
 PurposeView.returns_goaded_to_opponent
 PurposeView.returns_target pending
+PurposeView.reveals_top_drains
 PurposeView.sacrifice_payoff
 PurposeView.sacrificed_noncreature_token
 PurposeView.sacrificer_poison
@@ -154,6 +155,7 @@ PurposeView.treasure_extra_mana
 PurposeView.unlocks_at_power
 PurposeView.untaps_lands
 PurposeView.upkeep_damage_each_player_grows
+PurposeView.upkeep_sacrifices_self_without_creature
 RematchView.accepted
 RematchView.left
 ReplayAnnotation

@@ -796,7 +796,7 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			// exile row's pick of the bot's own permanent.
 			return rowHarmful(src, cp.AbilityIndex, t) || p.removalRowHarmsOwn(src, cp.AbilityIndex, t)
 		}, func(t targetRef) *protocol.TargetPurposeView {
-			return p.countedLossEntry(st, entryAtX(rowEntryFor(src, cp.AbilityIndex, t), cp.XValue, p.cfg.PriceXPumps))
+			return p.countedLossEntry(st, entryAtDrawsX(entryAtX(rowEntryFor(src, cp.AbilityIndex, t), cp.XValue, p.cfg.PriceXPumps), cp.XValue, p.cfg.PriceTargetDrawsX))
 		}, nil, src)
 		st.grantPay, st.moveDraws = nil, 0
 		targetV += benefitV + tapV + pmV + animV + fightV
@@ -1505,7 +1505,12 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	castEntry := func(t targetRef) *protocol.TargetPurposeView {
 		// #7575 (copy_held_legend.go): a declared token copy is read only
 		// where the legend rule takes it.
-		return p.copyEntry(st, t, entryAtTapped(entryAtX(entryAtKicker(castEntryFor(card, cp, t), cp, p.cfg.PriceKickedDamage), cp.XValue, p.cfg.PriceXPumps), len(cp.TeamworkIDs)))
+		return p.copyEntry(st, t, entryAtTapped(entryAtEvenSplit(entryAtDrawsX(entryAtX(entryAtKicker(castEntryFor(card, cp, t), cp, p.cfg.PriceKickedDamage), cp.XValue, p.cfg.PriceXPumps), cp.XValue, p.cfg.PriceTargetDrawsX), picksFor(targets, t), p.cfg.PriceEvenSplitDamage), len(cp.TeamworkIDs)))
+	}
+	// #7960: Fireball's X split among more picks than X deals nothing
+	// (even_split_damage.go).
+	if p.evenSplitDealsNothing(card, cp, targets) {
+		return tapsNoneDeclined, "cast declined: its X divided evenly deals no damage to each target"
 	}
 	// #7275: its pick's ward, unpaid after the cast, counters it
 	// (ward_cast.go).
@@ -1517,11 +1522,14 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		return tapsNoneDeclined, "cast declined: its target can't be countered"
 	}
 	st.moveDraws = castPurpose(card, cp).draws // own_draw_triggers.go
+	// #7976 (alt_cost_sacrifice.go): a counter saves nothing its own cost
+	// sacrifices.
+	st.altPaid = p.altSacrificed(st, card, cp)
 	targetV, targetsPriced := p.pricedTargetsHarm(st, targets, func(t targetRef) bool {
 		// #6566: removal at its own permanent (own_removal.go).
 		return castHarmful(card, cp, t) || p.castRemovesOwn(st, card, cp, t)
 	}, castEntry, card, card)
-	st.moveDraws = 0
+	st.moveDraws, st.altPaid = 0, nil
 	// #7186 (duel_burn.go): burn at a duel opponent's face it does not
 	// bring into reach keeps none of its picks' price.
 	if targetV > 0 && p.faceBurnOutOfReach(st, card, targets, castEntry) {
@@ -1562,6 +1570,9 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	// gift, not removal (helpful_cast_pick.go).
 	helpfulDelta, giftOnly := p.helpfulCastDelta(st, card, cp, targets, castEntry)
 	targetV += helpfulDelta
+	// #7973: a pick that only helps an opponent's attacker doesn't stop
+	// its combat damage (gift_attacker_save.go).
+	targetV -= p.giftAttackerSave(st, card, cp, targets, castEntry)
 	// ADR 0141: a bestowed cast's target is the creature it pumps, not
 	// a creature it removes (bestow.go).
 	if p.isBestowCast(cp) {
@@ -1841,12 +1852,19 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	// Elementals) spends none of them and taps none, so they cost nothing.
 	taps := altCostTaps(card, cp.AlternativeCost)
 	beholds := altCostBeholds(card, cp.AlternativeCost)
+	sacrificed := p.altSacrificed(st, card, cp)
 	for _, id := range cp.AltCostIDs {
 		if beholds {
 			break
 		}
 		if taps {
 			v -= p.tapFuelValue(st, id)
+			continue
+		}
+		if sacrificed[id] {
+			// #7976 (alt_cost_sacrifice.go): Flare of Denial's creature
+			// is sacrificed, not pitched.
+			v -= p.altSacrificeCost(st, id)
 			continue
 		}
 		v -= p.fuelValue(st, id)
@@ -2602,6 +2620,9 @@ func (p *Policy) turnedFaceUpValue(st *state, c *protocol.CardView) (float64, st
 		v += p.purposeValue(st, ps, 0, c, false)
 	}
 	v += p.unpricedRiderValue(st, ps, c)
+	// #7975: and the card it returns from the graveyard to hand
+	// (face_up_return.go).
+	v += p.faceUpReturnValue(st, c.Purpose.TurnedFaceUp)
 	// #3776: and the pump it gives the creature for this turn's attack
 	// (face_up_pump.go).
 	pv, note := p.faceUpPumpValue(st, c, c.Purpose.TurnedFaceUp.Pump)
