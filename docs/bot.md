@@ -4662,6 +4662,21 @@ damage to the player it picks (Cerebral Vortex) keeps its price.
 `heuristic-drawpickharm` turns it off in the arena; `BaselineConfig`
 leaves it off.
 
+**An enters trigger with nothing to return** (`Config.ChargeIdleReturns`,
+`idle_return.go`, #6655). Eternal Witness's "return target card from your
+graveyard to your hand" was priced as a live row with an empty graveyard,
+so the bot cast it for a 2/1 body over Three Visits. Such a card declares
+what its trigger returns (`enters_returns_to_hand`: `"card"`,
+`"creature"`, `"instant,sorcery"`). With no card of that kind in the
+bot's graveyard the trigger is removed from the stack (CR 603.3d), and
+the cast is charged the row's own value and the card the trigger would
+return on a later turn, discounted one turn. A body worth playing is
+still cast when nothing better is on offer, and a commander is never
+charged. A clause narrower than its card types (Leonin Squire's mana
+value, Barrow Witches' Knights) declares nothing and keeps its price.
+`heuristic-without:ChargeIdleReturns` turns it off in the arena; `BaselineConfig`
+leaves it off.
+
 **A Food's life after the next swing** (`Config.FoodReadsThreat`,
 `food_treasure.go`, #7475). #6901's `FoodByLife` priced Tireless
 Provisioner's Food at the 3 life it gains at the bot's life now, so above
@@ -5843,6 +5858,20 @@ Removal spells keep the cap. A blocker's own death trigger (Scrap Trawler)
 is still not read. `heuristic-commanderkillcap` turns it off;
 `BaselineConfig` leaves it off.
 
+With `Config.CommanderPickByRecast` (`commander_pick.go`, #6719), a target
+prompt of the bot's own effect prices an opposing commander by the same
+recast cost (`commanderRecastCost`), never above its uncapped price nor
+below #2679's cap. The cap answers whether to spend a card on a commander;
+by the prompt the trigger is already happening, and it only asks which
+permanent goes. Bronzebeak Foragers had exiled a 1/1 H.E.R.B.I.E. and Grasp
+of Fate an idle Ugin's Mastery, both over Mirko, Obsessive Theorist. A
+spell or an activation still being weighed keeps the cap (Swords to
+Plowshares on a turn-3 Veyran, `judged-152bdc18-352-s2`). So does a prompt
+that also offers players: it is damage, and where its row declares no
+amount the price takes every permanent as removed, which sent Pyrogoyf's 6
+damage at a 5/9 commander. `heuristic-without:CommanderPickByRecast` turns it off;
+`BaselineConfig` leaves it off.
+
 With `Config.ActivationsWaitOffTurn` (`activation_wait.go`, #7217), an
 activation that costs no mana and works at instant speed waits in the
 bot's own main phase when it gives nothing usable this turn. A card-flow
@@ -6930,6 +6959,19 @@ spent either way. A draw instant is not released, since it puts as many
 cards back. Before, Infernal Grasp was held at Goldspan Dragon (+9.08)
 through the end step and then discarded. `heuristic-holdthroughcleanup`
 turns it off; `BaselineConfig` leaves it off.
+
+With `Config.ActBeforeLockedTurn` (`locked_turn.go`, #6696) removal is
+not held for a turn the bot can't cast in. "Your opponents can't cast
+spells during your turn" (Dragonlord Dromoka, Grand Abolisher, Voice of
+Victory) is marked on its ability row as `locks_opponents_on_your_turn`.
+When an opponent has one, and its next all-in swing kills the bot through
+the bot's blockers with a creature and falls short without it, instant
+removal at that creature is cast in any window, and its removal is priced
+at `LethalClockFloor` or more, as a lethal commander's is. Removal that
+leaves the swing lethal, or at that seat's other creatures, is held as
+before. `heuristic-without:ActBeforeLockedTurn` turns it off; `BaselineConfig` leaves
+it off. The measurement is in
+[bot-testing.md](bot-testing.md#removal-before-a-turn-the-bot-cant-cast-in-6696).
 
 With `Config.HoldKeepsColours` (`hold_keeps_colours.go`, #7061), the
 check that this turn's line leaves a held card payable is read the way
@@ -8419,6 +8461,20 @@ outlet that stays (`spareOutlets`; one outlet is always kept). The bot now
 casts the Feeder ("lethal line: Carrion Feeder kills heuristic1") and
 sacrifices it before Teysa. `BaselineConfig()` turns it off;
 `heuristic-blindsacgain` seats today's heuristic without it.
+
+**The outlet's own death (#6724).** Carrion Feeder's "Sacrifice a
+creature" can sacrifice the Feeder itself. The count above keeps one
+outlet back, so in judged34's `judged-298702df-1662-s0` the bot passed
+with the last opponent on 2: Typhoid Rats, then the Feeder, are two
+Vindictive Vampire triggers. With `Config.DrainCountsOutletDeath` (on,
+`outlet_last_death.go`), when the ordinary count finds no kill, a second
+count ends with the outlet sacrificed to itself. It takes only as many
+deaths as the kill needs, so an "another creature" payoff is still there
+for the last one, and it needs the self-sacrifice to be a legal move, so
+"sacrifice another creature" outlets are left out. It reads the
+battlefield only, not a line that casts a piece first. `BaselineConfig()`
+turns it off; `heuristic-without:DrainCountsOutletDeath` seats today's heuristic without
+it.
 
 **A drain that wins the game, at any window (#6610).** The drain kill
 above starts only in the bot's main phase with an empty stack, and counts
@@ -10640,6 +10696,20 @@ death by its counters in `deathRowValue`, not by the generic
 Soldier token whose death put two counters on Elenda under Teysa, when it
 could have killed the 1/1 Elenda and lived. Now it kills her.
 `heuristic-nosourcegrowth` seats today's heuristic without it.
+
+**Flanking** (`Config.BlockReadsFlanking`, on, `block_flanking.go`). A
+creature without flanking that blocks a flanking attacker gets -1/-1 per
+instance before damage (CR 702.25a, 702.25b), but `decideBlock` read it at
+its printed size: a 2/4 "killed" Gustcloak Cavalier (2/2), and two 1/1s
+were a double block to kill it. With the switch on, `decideBlock` reads
+every group in front of a flanking attacker shrunk by it, and a blocker
+at 0 toughness deals no damage and is lost whatever the attacker's power.
+It has still blocked, so a chump that keeps the bot alive is unchanged,
+and what a blocker is worth is still priced off the card as it is. The
+bot's own flanking attackers, and an attacker that may leave combat when
+it becomes blocked (the Gustcloak creatures), are not read.
+`heuristic-without:BlockReadsFlanking` turns it off in the arena; `BaselineConfig`
+leaves it off.
 
 `Config.BlockEarlyGrowth` (#7477, on, `block_early_growth.go`) reads such
 counters when they come before regular damage. With a first striker in the

@@ -4704,6 +4704,7 @@ Every field is omitted when zero.
 | `loses_life_target_mana_value` | its controller loses life equal to its target's mana value on resolution (#6713) | Feed the Swarm |
 | `damages_controller` | the damage it deals its controller, or the life its controller loses, on resolution (#7056) | Ashes to Ashes 5 |
 | `enters_removes_creature` | on a creature card, and on a graveyard row that returns it (encore, unearth): the creatures an opponent controls its enters trigger destroys or exiles (#7040) | Ravenous Chupacabra 1 |
+| `enters_returns_to_hand` | on a permanent card: the card types its enters trigger returns from its controller's graveyard to their hand, comma-separated, `"permanent"` or `"card"`; a narrower clause (a mana value, a subtype, a kicker) declares nothing (#6655) | Eternal Witness `"card"`, Archaeomancer `"instant,sorcery"` |
 | `power_counts_creatures` | a creature whose power is the number of creatures its controller controls, so the tokens it makes as it attacks add to its damage (#6723) | Adeline, Resplendent Cathar |
 | `size_counts` | `"land"` or `"artifact"`: a creature whose power and toughness are each the number of such permanents its controller controls; off the battlefield its `power` and `toughness` are absent, so a reader counts them ([#6699](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6699)) | Lumra, Bellow of the Woods `"land"`, Master of Etherium `"artifact"` |
 | `needs_land_types` | on a spell: the land types, space separated, one of which a land its controller controls must have for the spell to do anything ([#7442](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7442)) | Corrupt `"Swamp"`, March from Velis Vel every nonbasic type |
@@ -5000,6 +5001,13 @@ these rows' purposes; a client may ignore it.
 row whose whole cost is sacrificing one creature, perhaps with life
 ("Sacrifice a creature:", Carrion Feeder). The server reads it off the
 cost; it is bot data a client may ignore.
+
+**`ability_rows[i].locks_opponents_on_your_turn`** (#6696) is `true` on
+the static row "Your opponents can't cast spells during your turn"
+(Dragonlord Dromoka, Grand Abolisher, Voice of Victory): every spell, on
+its controller's turn, with no other condition. A narrower lock, or one
+with a condition (Conqueror's Flail, only while attached), leaves it out.
+It is bot data a client may ignore.
 
 **`ability_rows[i].damaged_payoff`** (#7099) is `true` on a triggered row
 that pays its controller whenever its own object is dealt damage (Boros

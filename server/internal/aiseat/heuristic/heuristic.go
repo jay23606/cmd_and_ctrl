@@ -544,6 +544,12 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-drawpickharm`.
 	PricePlayerDrawPicks bool
+	// ChargeIdleReturns charges a permanent's cast for its enters trigger
+	// that returns a card from the bot's graveyard when no card there is
+	// of its kind: Eternal Witness with an empty graveyard
+	// (idle_return.go, #6655). On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-without:ChargeIdleReturns`.
+	ChargeIdleReturns bool
 	// DamageFeedsPayoffs prices damage that does not kill an opposing
 	// creature as a loss when that creature pays its controller for being
 	// dealt damage (damaged_payoff.go, #7099: 1 damage at Boros
@@ -2972,6 +2978,20 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-foodlifenow`.
 	FoodReadsThreat bool
+	// BlockReadsFlanking reads each blocker of a flanking attacker at the
+	// -1/-1 flanking gives it: what it kills, whether it lives, and that
+	// a 1/1 dies before damage (block_flanking.go, #7141). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-without:BlockReadsFlanking`.
+	BlockReadsFlanking bool
+	// ActBeforeLockedTurn does not hold an instant for an opponent's turn
+	// the bot can't cast in ("your opponents can't cast spells during
+	// your turn", Dragonlord Dromoka) when it removes the creature that
+	// makes that opponent's next swing lethal (locked_turn.go, #6696),
+	// and prices that creature's removal at LethalClockFloor or more. On
+	// in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-without:ActBeforeLockedTurn`.
+	ActBeforeLockedTurn bool
 	// CopyPaymentReadsTargets declines a may-pay of the bot's own that
 	// makes its source a copy of another creature it controls (Aurora
 	// Shifter's {E}{E}) when no candidate is worth more than the source
@@ -3008,6 +3028,14 @@ type Config struct {
 	// `heuristic-commanderkillcap`) it keeps the cap a removal spell's
 	// target has, its tax and a turn, and two small blockers outrank it.
 	CommanderKillByRecast bool
+	// CommanderPickByRecast prices an opposing commander the same way when
+	// the bot answers a target prompt of its own effect, a trigger that is
+	// already happening (commander_pick.go, #6719). Off (the baseline and
+	// the arena's `heuristic-without:CommanderPickByRecast`) it keeps #2679's cap, and
+	// the trigger takes a mana creature over the commander. A spell or an
+	// activation being weighed keeps the cap either way.
+	CommanderPickByRecast bool
+
 	// LandTypePickCountsOwn (land_type_pick.go, #7442) answers an own
 	// "choose a nonbasic land type" option pick (March from Velis Vel) by
 	// the type the most of the bot's lands have. Off (the baseline and the
@@ -5445,6 +5473,13 @@ type Config struct {
 	// `heuristic-lowlifepickblind`) the pick reads the target's body
 	// alone.
 	LowLifePicks bool
+	// DrainCountsOutletDeath lets a drain kill end with a creature
+	// outlet sacrificed to itself (outlet_last_death.go, #6724): Carrion
+	// Feeder, which can pay its own "sacrifice a creature", as the last
+	// death a payoff sees. Off (the baseline and the arena's
+	// `heuristic-without:DrainCountsOutletDeath`) the count always keeps the last outlet
+	// back, and the bot passed with exactly that kill on board.
+	DrainCountsOutletDeath bool
 	// SpecialYieldsToRamp prices a special action that costs mana (suspend,
 	// foretell, plot) just below a mana source cast on offer that the
 	// turn's mana cannot pay beside it (special_yield.go, #3615 judged46).
@@ -6030,9 +6065,15 @@ func DefaultConfig() Config {
 		DamageByKills:       true,
 		// #7316: a commander killed by the damage division.
 		CommanderKillByRecast: true,
+		// #6719: a commander picked by the bot's own trigger.
+		CommanderPickByRecast: true,
 		FoodByLife:            true,
 		// #7475: the Food's life after the next swing.
 		FoodReadsThreat: true,
+		// #7141: flanking shrinks the bot's blockers.
+		BlockReadsFlanking: true,
+		// #6696: removal before a turn the bot can't cast in.
+		ActBeforeLockedTurn: true,
 		// #7442: March from Velis Vel names the type of the most lands.
 		LandTypePickCountsOwn: true,
 		// #7532: no copy payment with nothing worth copying.
@@ -6370,6 +6411,8 @@ func DefaultConfig() Config {
 		PricePlayerPickGains: true,
 		// #7472: a "target player draws" pick is our own draw.
 		PricePlayerDrawPicks: true,
+		// #6655: an enters trigger with nothing to return.
+		ChargeIdleReturns: true,
 		// #7099: a ping that only feeds an enrage creature is a loss.
 		DamageFeedsPayoffs: true,
 		// #7022: a stolen permanent leaves with its owner.
@@ -6898,6 +6941,8 @@ func DefaultConfig() Config {
 		// #7500: at 2 life the stun goes to the flier attacking next, not
 		// to a ward that drains 2.
 		LowLifePicks: true,
+		// #6724: the outlet's own death ends a drain kill.
+		DrainCountsOutletDeath: true,
 		// judged46: a suspend waits for the mana rock it can't be paid beside.
 		SpecialYieldsToRamp: true,
 		// data51: a clash's "where do you put it?" is priced as a scry.
@@ -7385,8 +7430,11 @@ func BaselineConfig() Config {
 	c.SacrificeDiesCredit = false
 	c.DamageByKills = false
 	c.CommanderKillByRecast = false
+	c.CommanderPickByRecast = false
 	c.FoodByLife = false
 	c.FoodReadsThreat = false
+	c.BlockReadsFlanking = false
+	c.ActBeforeLockedTurn = false
 	c.LandTypePickCountsOwn = false
 	c.CopyPaymentReadsTargets = false
 	c.WardCostReadsRow = false
@@ -7566,6 +7614,7 @@ func BaselineConfig() Config {
 	c.ClampKeepsEquipment = false
 	c.PricePlayerPickGains = false
 	c.PricePlayerDrawPicks = false
+	c.ChargeIdleReturns = false
 	c.DamageFeedsPayoffs = false
 	c.StealLeavesWithOwner = false
 	c.ChargeOwnCastLife = false
@@ -7718,6 +7767,7 @@ func BaselineConfig() Config {
 	c.SacrificeKeepsGrants = false
 	c.AttackCountsOwnSweep = false
 	c.LowLifePicks = false
+	c.DrainCountsOutletDeath = false
 	c.SpecialYieldsToRamp = false
 	c.PriceClashKeep = false
 	c.DestroyRestKeepsBest = false
@@ -7978,6 +8028,10 @@ type state struct {
 	// copy of the board changed (block_own_amps.go, #7141). Nil
 	// elsewhere.
 	blockBase map[string]*protocol.CardView
+	// blockFlanks is, inside decideBlock under Config.BlockReadsFlanking,
+	// set while a flanking creature attacks: groups in front of it are
+	// read shrunk (block_flanking.go, #7141).
+	blockFlanks bool
 	// ungrown is, inside decideBlock under Config.BlockEarlyGrowth, each
 	// attacker the first-strike step grows as it is before that step's
 	// counters (beforeGrowth).
