@@ -2921,7 +2921,32 @@ before the creature that entered's own boost of the others (End-Raze
 Forerunners' "other creatures you control get +2/+2", Ridgescale Tusker's
 counters): evolve compares the two creatures as it resolves, and the boost
 raises only the evolving one. A boost from another source reaches both and
-keeps its place (#7376).
+keeps its place (#7376). A check that its controller has N or less life
+(Second Chance, Convalescent Care) and a life total set to a new number
+(Form of the Dragon, Elderscale Wurm, Soulgorger Orgg's "lose all but 1
+life") go before that player's life gain, which would fail the check or be
+wasted; "N or more life" still gets the gain first (#7658). Rakdos, the
+Showstopper's "flip a coin for each creature" is no count: he destroys the
+ones that come up tails (#7659). With no cards in hand, "draw a card if
+you have no cards in hand, otherwise discard a card" (Flubs, the Fool)
+goes before the controller's other draws; with a card in hand the draw
+goes first, as before any discard. The hand size is read from the view,
+as the graveyard's is (#7661). Whose tokens a maker makes is read from
+the subject of its "create": Wolfcaller's Howl's Wolves "for each
+opponent" are its controller's own and go before Demonic Taskmaster's
+sacrifice, while "its controller creates" and "each opponent creates" are
+another player's (#7662). #7159's order also covers its controller's own
+"destroy all" and "destroy each" (#7674, owner decision, 2026-12-23):
+Novablast Wurm goes before Razorkin Hordecaller's Gremlin and Rakdos, the
+Showstopper before Blessed Sanctuary's Unicorn. A destroy that can't hit
+the new creature (the opponents' creatures only, a type or colour it
+isn't, an indestructible token), one that counts or replaces what it
+destroys, and a sweep that exiles, returns, shrinks or makes players
+sacrifice keep their places. So does a maker whose condition or count
+needs lands, artifacts or enchantments the destroy takes (Dragonmaster
+Outcast's six lands and Impending Disaster), or creatures where its own
+might outlive the destroy (Endless Ranks of the Dead and Rakdos, but not
+Novablast Wurm, which would kill the new Zombies too).
 The
 expert check behind these is
 in [Trigger prompts a player
