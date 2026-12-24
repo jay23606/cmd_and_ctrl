@@ -901,6 +901,17 @@ top of `PriceClampDraws` and `ClampKillsFirst`:
 `heuristic-clampdeathsfree` and `heuristic-impulsenomana` seat today's
 heuristic without one.
 
+**A second clamp's kill draws for both clamps** (#8007
+`ClampCountsHostDraws`, `clamp_host_draws.go`). A killing equip is priced by
+the equipping clamp's draws plus those of every other clamp the bot already
+has on that host, since each one's "whenever equipped creature dies" trigger
+fires on the same death. judged66's 6666103 round 14: two Skullclamps, one
+on Ukkima, Stalking Shadow (3/1), and a hand of five lands at 8 life. The
+second clamp onto Ukkima draws four, but was priced as two at −0.40, and the
+bot clamped a creature it did not kill. `BaselineConfig()` turns it off;
+`heuristic-without:ClampCountsHostDraws` seats today's heuristic without it.
+[Measurement](bot-measurements/8007-a-second-clamp-draws-for-both.md).
+
 **A token the clamp kills costs a one-mana card at most** (#7364
 `ClampCapsTokens`, `clamp_loss.go`). `ClampReplacementLoss` caps a card, but
 a token has no card to cast again, so its whole body was charged, and flying
@@ -2889,6 +2900,19 @@ made a ninth land in hand a "wanted" one, and the last-land penalty
 applied too. Thrill of Possibility pitching that Swamp was priced
 −1.30, and it was cast once in 607 offers over data67's 32 precon games.
 `heuristic-without:DiscardCountsAllSources` seats the old count.
+
+With `AltDiscardByCard` (on, #7983, `alt_cost_discard.go`), a land an
+alternative cost discards from hand (jump-start, retrace, Snag's Forest)
+costs what an additional cost's discard costs (`discardCost`), not
+`fuelValue`'s full card in hand on top. A spell keeps `fuelValue`: its
+`cardValue` can be below the card in hand its own cast is charged, which
+made Radical Idea pitch the Ponder that Arcane Bombardment wanted cast. Radical Idea's jump-start pitching
+a spare land at 11 lands was −1.40 against Thrill of Possibility's +0.90
+for the same discard. With Radical Idea's new `Draws: 1` declaration it is
++1.00. A jump-start is still not a leftover-window move, because it costs
+a card as well as mana, so on an opponent's turn it waits for
+`InstantThreshold`. `heuristic-without:AltDiscardByCard` seats the old
+price.
 
 With `DiscardKeepsHeldPick` (on, #7177), a removal card the window holds
 for an opponent's turn (`hold_removal.go`) costs at least its best held
@@ -12505,6 +12529,27 @@ Goblins for the one it tapped. The bot passed that turn and the next with a
 lethal attack coming. `BaselineConfig()` turns it off;
 `heuristic-without:TapKeepCountsTokens` seats today's heuristic without it.
 [Measurement](bot-measurements/7935-a-token-makers-tap-keeps-its-tokens.md).
+
+### A creature that untaps on others' turns loses no block (#8010, S75)
+
+Endbringer reads "Untap this creature during each other player's untap step".
+The view now stamps such a permanent `untaps_on_others_turns`
+(`game.OtherUntapStepCheckerLocked`, `stampNoUntap`): a live untap-step
+permission untaps it in the untap step of every other live player, as
+Endbringer's, Thousand Moons Infantry's and Seedborn Muse's do. With
+`Config.TapUntapsOnOthersTurns` (`untap_others.go`), tapping such a creature
+on the bot's own turn, or on an opponent's turn once that turn's blockers are
+declared, is charged no lost block. That covers `tapCreatureCost` and
+`tapKeepExtra`. Its attack is charged no crack-back either (`keepValue`), as
+a vigilant attacker's. Before an opponent's blocks it is still that combat's
+blocker.
+
+In judged66's seed 6666302, Endbringer was offered 145 pings, 97 "can't
+attack or block" and 24 draws, and none was used. Its controller was at 11
+life 1v1 against two 5/6 Pyrogoyfs, and each tap was priced about −20 as
+"taps blockers it needs at home". `BaselineConfig()` turns it off;
+`heuristic-without:TapUntapsOnOthersTurns` seats today's heuristic without
+it. [Measurement](bot-measurements/8010-a-creature-that-untaps-on-others-turns.md).
 
 ### A combat's drains before a block calls it survivable (#6791, S75)
 
