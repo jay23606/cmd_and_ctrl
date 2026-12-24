@@ -654,7 +654,8 @@ type Purpose struct {
 	// printed number would be true. Allowed on a triggered row that fires
 	// on its source's death (self_dies), its attack (self_attacks) or its
 	// controller's upkeep (your_upkeep: Mycoloth, #7618), and on an
-	// activated row of its controller's own.
+	// activated row of its controller's own. The count "x", the X its
+	// spell was cast with, is allowed only on the card itself (#8015).
 	TokensCounted TokenCount
 	// Energy is how many energy counters it gives its controller ("you
 	// get {E}{E}" is 2; ADR 0129 §7). An amount counted at resolution
@@ -867,6 +868,13 @@ type Purpose struct {
 	// fired it loses this much life (#6626): Sheoldred, the Apocalypse 2.
 	// Refused unless Fires is opponent_draw.
 	DrawerLosesLife int
+	// GainLifeThatMuch: on an opponent_loses_life row, its controller
+	// gains as much life as the opponent lost (#8011): Exquisite Blood,
+	// Bloodthirsty Conqueror. Beside a life_gain row's LoseLifeThatMuch
+	// on the same seat it is the two-card loop that drains every
+	// opponent. No printed number would be true. Refused unless Fires is
+	// opponent_loses_life.
+	GainLifeThatMuch bool
 	// DrawerAnyPlayer: an opponent_draw row that fires on every player's
 	// draw, its controller's too, and takes the DrawerLosesLife from
 	// whoever drew (#6610): Spiteful Visions. Refused without
@@ -1740,6 +1748,12 @@ const (
 	// counters are put on this creature"). The row's amounts are what one
 	// firing does; the bot adds them to a counter it places there.
 	FiresCountersOnSelf TriggerFrequency = "counters_on_self"
+	// FiresOpponentLosesLife: once for each life-loss event of an
+	// opponent of its controller, damage included (#8011; Exquisite
+	// Blood's "whenever an opponent loses life, you gain that much
+	// life"). The row's GainLifeThatMuch says its controller gains the
+	// amount lost.
+	FiresOpponentLosesLife TriggerFrequency = "opponent_loses_life"
 	// FiresYouSurveil: once each time its controller surveils (#7150;
 	// Dimir Spybug's "whenever you surveil, put a +1/+1 counter on this
 	// creature", CR 701.25). The row's SourceCounters are what one
@@ -1750,7 +1764,7 @@ const (
 // Known reports whether f is one of the declared frequencies.
 func (f TriggerFrequency) Known() bool {
 	switch f {
-	case FiresYourUpkeep, FiresOpponentUpkeep, FiresEachUpkeep, FiresYourFirstMain, FiresOpponentDraw, FiresCombatDamageToPlayer, FiresCreatureEnters, FiresLifeGain, FiresSelfAttacks, FiresYouSurveil, FiresYouAttack, FiresYouAttackPlayer, FiresSelfDies, FiresSelfLeaves, FiresCreatureAttacks, FiresPlayerAttacks, FiresSaddledAttacks, FiresYourCombat, FiresYourEndStep, FiresOpponentSacrifice, FiresOpponentCast, FiresBecomesLevel, FiresYouCast, FiresYouDraw, FiresOpponentArtifactDies, FiresOpponentCreatureDies, FiresOpponentSearch, FiresCountersOnSelf:
+	case FiresYourUpkeep, FiresOpponentUpkeep, FiresEachUpkeep, FiresYourFirstMain, FiresOpponentDraw, FiresCombatDamageToPlayer, FiresCreatureEnters, FiresLifeGain, FiresSelfAttacks, FiresYouSurveil, FiresYouAttack, FiresYouAttackPlayer, FiresSelfDies, FiresSelfLeaves, FiresCreatureAttacks, FiresPlayerAttacks, FiresSaddledAttacks, FiresYourCombat, FiresYourEndStep, FiresOpponentSacrifice, FiresOpponentCast, FiresBecomesLevel, FiresYouCast, FiresYouDraw, FiresOpponentArtifactDies, FiresOpponentCreatureDies, FiresOpponentSearch, FiresCountersOnSelf, FiresOpponentLosesLife:
 		return true
 	}
 	return false
@@ -1776,12 +1790,17 @@ const (
 	// controls as it resolves (#7912): Garruk, Primal Hunter's −6, a 6/6
 	// Wurm for each land you control. Only on an activated row.
 	TokenCountLandsYouControl TokenCount = "lands_you_control"
+	// TokenCountX is the X its spell was cast with (#8015): Secure the
+	// Wastes' "Create X 1/1 white Warrior creature tokens", March of the
+	// Canonized's enters "create X 1/1 white Vampire creature tokens with
+	// lifelink". Only on the card itself.
+	TokenCountX TokenCount = "x"
 )
 
 // Known reports whether c is one of the declared token counts.
 func (c TokenCount) Known() bool {
 	switch c {
-	case TokenCountSourcePlusOneCounters, TokenCountSourceCounters, TokenCountSourcePower, TokenCountLandsYouControl:
+	case TokenCountSourcePlusOneCounters, TokenCountSourceCounters, TokenCountSourcePower, TokenCountLandsYouControl, TokenCountX:
 		return true
 	}
 	return false
@@ -3275,6 +3294,7 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 	out.SparesDrawStepDraw = p.SparesDrawStepDraw
 	out.UnlocksAtPower = max(p.UnlocksAtPower, o.UnlocksAtPower)
 	out.DrawerAnyPlayer = p.DrawerAnyPlayer
+	out.GainLifeThatMuch = p.GainLifeThatMuch
 	out.ReflectsDamageOf = cmp.Or(p.ReflectsDamageOf, o.ReflectsDamageOf)
 	out.SacrificerPoison, out.SacrificedNoncreatureToken = p.SacrificerPoison, p.SacrificedNoncreatureToken
 	out.CastSpells = p.CastSpells
@@ -3284,6 +3304,7 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		out.Fires, out.EnteringCounters, out.DrawsAtPower, out.LoseLifeThatMuch, out.DrawerLosesLife = o.Fires, o.EnteringCounters, o.DrawsAtPower, o.LoseLifeThatMuch, o.DrawerLosesLife
 		out.EnteringDamage = o.EnteringDamage
 		out.DrawerAnyPlayer = o.DrawerAnyPlayer
+		out.GainLifeThatMuch = o.GainLifeThatMuch
 		out.SacrificerPoison, out.SacrificedNoncreatureToken = o.SacrificerPoison, o.SacrificedNoncreatureToken
 		out.CastSpells = o.CastSpells
 	}

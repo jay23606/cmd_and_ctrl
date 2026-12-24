@@ -3152,6 +3152,13 @@ type Config struct {
 	// #6712). Off (the baseline and the arena's
 	// `heuristic-nosweepdrains`) a sweep is priced without them.
 	PriceSweepDrains bool
+	// DrainLoopLethal reads an opponent holding both halves of a life
+	// drain loop (Sanguine Bond and Exquisite Blood, drain_loop.go,
+	// #8011): a sweep whose deaths make anyone but that seat lose life
+	// is refused, and removal at a half, or a counter at the second, is
+	// priced at least LethalClockFloor. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-without:DrainLoopLethal`.
+	DrainLoopLethal bool
 	// PlanKeepsSweeps keeps a declared sweep whole in the turn plan
 	// (plan_sweep.go, #6710): a creature the sweep would remove is cast
 	// after it, not before (Mulldrifter, then Damnation, killed the bot's
@@ -4336,6 +4343,14 @@ type Config struct {
 	// (attack_walker_sure.go, #7611). The plan prices only seats. Off (the
 	// baseline) the plan comes first.
 	WalkerKillBeforeAttrition bool
+	// RaceSpareKillsWalker lets a committed race or attrition plan, once
+	// its swing is declared, send an attacker outside it that certainly
+	// kills an opponent's planeswalker (sureWalkerKill), while no
+	// crack-back kills the bot with nothing home (race_walker_extra.go,
+	// #8017, judged67: Marauding Raptor kept home beside Ugin on 1
+	// loyalty). Off (the baseline) every creature outside the swing stays
+	// home unless raceFreeExtra sends it.
+	RaceSpareKillsWalker bool
 	// WideKeepsOpenSeats holds the swing of several attackers
 	// (attack_wide.go) to AttackOpenSeats' rule: an attacker with a seat
 	// where nothing can block it does not join a swing at a seat that can
@@ -4990,6 +5005,13 @@ type Config struct {
 	// `heuristic-krasisbody`) the cast is priced by its body alone, as
 	// before the draw was declared.
 	PriceHalfXDraws bool
+	// PriceXTokens prices the creature tokens a spell makes X of
+	// (Purpose.TokensCounted "x", x_tokens.go, #8015): X tokens of the
+	// declared body at the X the cast names. March of the Canonized was
+	// +0.00 at every X and never cast. Off (BaselineConfig and
+	// `heuristic-without:PriceXTokens`) the cast is priced as before the
+	// tokens were declared.
+	PriceXTokens bool
 	// PriceDrawRoom prices a card drawn past the hand the bot can hold
 	// through its next cleanup at a quarter of a card (draw_value.go,
 	// #6593). On in DefaultConfig; off in BaselineConfig and the arena's
@@ -7768,6 +7790,12 @@ type Config struct {
 	// one mana however it is cast, and the unkicked cast, the cheapest of
 	// equal prices, is the one taken.
 	RockCountsCastCounters bool
+	// IdleRockPaysKicker (#8016, idle_rock_kicker.go) lets idleRock take
+	// a mana rock cast with a kicker that costs only mana: Everflowing
+	// Chalice kicked with mana that would otherwise go unused. Off (the
+	// baseline) a kicked cast's optional_costs read as a non-mana cost,
+	// so Chalice, which makes no mana unkicked, is never an idle rock.
+	IdleRockPaysKicker bool
 	// PriceKickedEach (#7823, kicked_each.go) reads a multikicker card's
 	// kicked_each purpose: Wolfbriar Elemental's Wolf and Marshal's
 	// Anthem's graveyard return, once for each paid kick. Off (the
@@ -8252,6 +8280,8 @@ func DefaultConfig() Config {
 		PriceTriggerTargets: true,
 		// #6712: a wipe into Syr Konrad or Cruel Celebrant pays the drains.
 		PriceSweepDrains: true,
+		// #8011: an assembled Sanguine Bond loop is the game.
+		DrainLoopLethal: true,
 		// #6710: a wipe before the bot's own bodies, and never deferred.
 		PlanKeepsSweeps: true,
 		// #6722: and before a ramp body it would kill, when it is paid without it.
@@ -8586,8 +8616,10 @@ func DefaultConfig() Config {
 		ReserveYieldsToWalkerKill: true,
 		// #7611: attacks that can't go wrong, at the right target.
 		WalkerKillBeforeAttrition: true,
-		WideKeepsOpenSeats:        true,
-		AttackGangFullWorth:       true,
+		// #8017: a race's leftover attacker kills a planeswalker.
+		RaceSpareKillsWalker: true,
+		WideKeepsOpenSeats:   true,
+		AttackGangFullWorth:  true,
 		// #7284: and yields while no crack-back comes near a kill.
 		ReserveYieldsToCrackBack: true,
 		FightRowsHarmOwn:         true,
@@ -8747,6 +8779,8 @@ func DefaultConfig() Config {
 		PriceFixedSymmetricDraws: true,
 		// #7138: Hydroid Krasis's half-X draw.
 		PriceHalfXDraws: true,
+		// #8015: "create X tokens" by its X.
+		PriceXTokens: true,
 		// #6703: a counted sweep is priced by its count.
 		CountSweeps: true,
 		// #6756.
@@ -9811,6 +9845,8 @@ func DefaultConfig() Config {
 		WantedRockCostsMana: true,
 		// #7811: a Chalice makes the mana its kicks put on it.
 		RockCountsCastCounters: true,
+		// #8016: an idle Chalice is cast with its kicks.
+		IdleRockPaysKicker: true,
 		// #7823: a multikicker's payoff once for each kick.
 		PriceKickedEach: true,
 		// #7853: under a wipe, an outlet sacrifices itself last.
@@ -10300,6 +10336,7 @@ func BaselineConfig() Config {
 	c.OrderTriggers = false
 	c.PriceTriggerTargets = false
 	c.PriceSweepDrains = false
+	c.DrainLoopLethal = false
 	c.PlanKeepsSweeps = false
 	c.PlanSweepsPaidFirst = false
 	c.FullestTargetSets = false
@@ -10482,6 +10519,7 @@ func BaselineConfig() Config {
 	c.ReserveCountsBlockers = false
 	c.ReserveYieldsToWalkerKill = false
 	c.WalkerKillBeforeAttrition = false
+	c.RaceSpareKillsWalker = false
 	c.WideKeepsOpenSeats = false
 	c.AttackGangFullWorth = false
 	c.ReserveYieldsToCrackBack = false
@@ -10571,6 +10609,7 @@ func BaselineConfig() Config {
 	c.PriceSymmetricDraws = false
 	c.PriceFixedSymmetricDraws = false
 	c.PriceHalfXDraws = false
+	c.PriceXTokens = false
 	c.PriceDrawRoom = false
 	c.CountSweeps = false
 	c.LeftoverDiscardCasts = false
@@ -10982,6 +11021,7 @@ func BaselineConfig() Config {
 	c.PlanEnterTreasures = false
 	c.WantedRockCostsMana = false
 	c.RockCountsCastCounters = false
+	c.IdleRockPaysKicker = false
 	c.PriceKickedEach = false
 	c.OutletSacrificesLast = false
 	c.StackExileIgnoresIndestructible = false

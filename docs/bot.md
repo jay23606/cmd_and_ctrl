@@ -5220,6 +5220,17 @@ lost. Emblems (Elspeth, Sun's Champion, Tezzeret, Cruel Captain, Liliana
 of the Dark Realms), free casts (Ugin, Eye of the Storms) and loyalty mana
 (The Aetherspark's −10) have no purpose field and stay unfired.
 
+**Tokens made X of** (#8015). "Create X 1/1 white Warrior creature
+tokens" printed no number a `tokens` could hold, so Secure the Wastes,
+Grand Crescendo, Entreat the Angels and March of the Canonized declared
+none. The instants were priced by the mana they spend, a 4/4 flying Angel
+no higher than a 1/1, and March of the Canonized, an enchantment, was
++0.00 at every X and sat in hand. Each now declares `tokens_counted: x`
+on the card with its token's body, and under `PriceXTokens`
+(`x_tokens.go`) the X the cast names becomes that many tokens of the
+body before the purpose is priced. `heuristic-without:PriceXTokens`
+prices them as before.
+
 Loyalty a planeswalker cannot use is cheaper (#6665,
 `spare_loyalty.go`). A counter is worth `Weights.Loyalty` (0.40) up to
 the planeswalker's dearest fixed minus ability and one more, the counter
@@ -10312,6 +10323,35 @@ killed it that round. `heuristic-noactivatedsweepdrains`,
 `heuristic-nosweepaftermath` and, for both and #7085's price,
 `heuristic-nocopysweeps` turn them off.
 
+### An opponent's Sanguine Bond loop is the game (#8011, S75)
+
+Sanguine Bond declares `{fires: life_gain, lose_life_that_much}`. Exquisite
+Blood and Bloodthirsty Conqueror now declare `{fires: opponent_loses_life,
+gain_life_that_much}` ([ADR 0241](decisions/0241-how-often-a-trigger-fires.md),
+amended 2026-12-24). On one seat the two halves are a loop. Any life an
+opponent of that seat loses is gained, drained again and gained again until
+the seat has no opponent left. With `Config.DrainLoopLethal` (on,
+`drain_loop.go`), a seat holding both halves is a loop seat:
+
+- A sweep whose deaths make any player other than a loop seat lose life,
+  through the declared death drains
+  ([above](#a-wipe-that-sets-off-the-opponents-death-drains-6712-s75)), is
+  refused. The size of the loss does not matter.
+- Removal at a half that the seat holds only one of is priced at least
+  `LethalClockFloor`, as a commander whose next hit kills the bot is.
+- A counter at a permanent spell that completes a loop, its other half
+  being on the battlefield, is priced the same way.
+
+In the bot76 audit's seed 7610607, on turn 12, esper-control at 12 life cast
+Day of Judgment into Syr Konrad beside both halves. Konrad's 1 damage for
+the bot's Y'shtola started the loop, and the bot went from 14 to 0. Go for
+the Throat at Konrad was offered, and its death fires nothing. Not covered:
+the bot's other moves that make an opponent of the loop seat lose life (an
+attack at another seat, burn, a life payment). `BaselineConfig()` turns it
+off, and `heuristic-without:DrainLoopLethal` seats today's heuristic without
+it. The measurement is in
+[the measurement](bot-measurements/8011-a-drain-loop-is-the-game.md).
+
 ### A kill that sets off the opponents' death drains (#6917, S75)
 
 #6712's price, for one death. With `Config.PriceKillDrains` (on,
@@ -13217,6 +13257,25 @@ The seat's only blocker, Ancient Hydra 5/1, dies to the Ogre's
 first-strike damage before it deals any, so the Ogre's attack is the kill
 or the Hydra. With the switch on it attacks. `BaselineConfig()` turns it
 off, and `heuristic-racekeepsforcers` seats today's heuristic without it.
+
+### A race's leftover attacker kills an undefended planeswalker (#8017, S75)
+
+`Config.RaceSpareKillsWalker` (`race_walker_extra.go`). Once a committed
+race or attrition plan has declared its swing, `raceAttack` asks
+`sureWalkerKill` (#7611) for an attacker outside the swing that certainly
+kills an opponent's planeswalker. Certainly means nothing untapped at the
+walker's seat can block it and its power reaches the loyalty left. The
+attacker goes only while the reserve is spare (`spareReserve`, #7413): no
+crack-back the table shows kills the bot with nothing home. The walker
+kill is asked for before the free and forcing extras. Its price still
+charges what the attacker is worth at home.
+
+In #3615 judged67 (`judged-ffddfdd9-1496-s2`) a race of four at a seat on
+14 kept Marauding Raptor home with the bot on 37. Ugin, the Ineffable was
+on 1 loyalty beside it, and Ugin's controller had no creature and no
+untapped land. With the switch on, Raptor kills Ugin. `BaselineConfig()`
+turns it off, and `heuristic-without:RaceSpareKillsWalker` seats today's
+heuristic without it.
 
 ### An X-damage row with no counters to pay X (#7099, S75)
 
