@@ -5210,6 +5210,19 @@ type Config struct {
 	// stays, and Malcolm (2/2) is cast into the bot's own Raptor over a
 	// Pitiless Plunderer (1/4).
 	DoomedCastBodies bool
+	// PriceEntryAttacks prices "what does it attack?" for a creature put
+	// onto the battlefield attacking as the attack it is, blockers, kills
+	// and planeswalkers included (entry_attack.go, #7552: Arthur,
+	// Marigold Knight; Kira Nerys, Firebrand). Off (the baseline) an
+	// option pick goes at the first defender offered, and an
+	// entry_attack_target at the opponent with the least life.
+	PriceEntryAttacks bool
+	// PriceDefensePicks answers "secretly choose an opponent" on a card
+	// that then answers that player's attack (Stalking Leonin, Guardian
+	// Archon) with the biggest attacker the threat model reads
+	// (defense_pick.go, #7553). Off (the baseline) the first opponent
+	// offered is named.
+	PriceDefensePicks bool
 }
 
 // DefaultConfig is the shipped tuning.
@@ -6520,6 +6533,11 @@ func DefaultConfig() Config {
 		RaceSendsForcingExtras: true,
 		// judged44: a creature its own Raptor kills as it enters keeps no body.
 		DoomedCastBodies: true,
+		// #7552: a creature put in attacking goes where its attack is
+		// worth the most.
+		PriceEntryAttacks: true,
+		// #7553: Stalking Leonin names the biggest attacker.
+		PriceDefensePicks: true,
 	}
 }
 
@@ -7284,6 +7302,8 @@ func BaselineConfig() Config {
 	c.PlanRockFundsSet = false
 	c.RaceSendsForcingExtras = false
 	c.DoomedCastBodies = false
+	c.PriceEntryAttacks = false
+	c.PriceDefensePicks = false
 	return c
 }
 
