@@ -4801,7 +4801,7 @@ Every field is omitted when zero.
 | `team_counters` | on an activated row of the controller's own, a `death_payoff` trigger or a trigger that `fires` on `your_combat` ([#6809](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6809)) or `life_gain` ([#7080](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7080)): the +1/+1 counters it puts on each creature its controller controls (of `team_subtype` when set), to stay, the creatures counted from the board ([#6665](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6665)) | Leyline of Abundance's {6}{G}{G} row 1; Hakbal of the Surging Soul's combat trigger 1 on each `Merfolk` |
 | `returns_lands_to_hand` | on a card only: the spell returns up to this many land cards from its controller's graveyard to their hand; how many it finds is the graveyard's (2026-12-23, [#6764](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6764)) | Life from the Loam 3 |
 | `lands_from_graveyard` | on an activated row of the controller's own only: it puts every land card in its controller's graveyard onto the battlefield, the amount counted from the graveyard ([#6809](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6809)) | Aftermath Analyst's {3}{G} row |
-| `returns_source` | on an activated row of a card in its controller's graveyard: the row puts that card, or token copies of it, onto the battlefield ([#7009](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7009)): `battlefield` (for good), `unearth` (with haste, exiled at the next end step) or `encore` (a hasty token copy per opponent, sacrificed at the next end step) | Skeleton Crew `battlefield`; every unearth card `unearth`; every encore card `encore` |
+| `returns_source` | on an activated row of a card in its controller's graveyard: the row puts that card, or token copies of it, onto the battlefield ([#7009](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7009)): `battlefield` (for good), `unearth` (with haste, exiled at the next end step) or `encore` (a hasty token copy per opponent, sacrificed at the next end step). `battlefield` also on a triggered row that returns its card from the graveyard for no cost ([#7637](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7637)) | Skeleton Crew and Bloodghast's landfall `battlefield`; every unearth card `unearth`; every encore card `encore` |
 | `team_base_x` | on an activated row of the controller's own only: it sets each creature its controller controls to base power and toughness X/X until end of turn, X the activation's announced X ([#6693](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6693)) | Mirror Entity's {X} row |
 | `team_base_x_hand` | beside `team_base_x` only: that X is the number of cards in its controller's hand as the row resolves, not an announced X ([#6665](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6665)) | Jolrael, Mwonvuli Recluse's {4}{G}{G} row |
 | `each_opponent_discards` | on an activated row of the controller's own only: how many cards each opponent of its controller discards, with no target ([#6665](https://github.com/krakenhavoc/cmd_and_ctrl/issues/6665)). A target player's discard is that row's `targets` entry | Tinybones, Bauble Burglar's {3}{B}, {T} row 1 |
@@ -5038,6 +5038,12 @@ that pays its controller whenever its own object is dealt damage (Boros
 Reckoner, an enrage creature), and absent on a row that costs them (Jackal
 Pup) or that only combat damage sets off. Additive, `v` unmoved, no snapshot
 change; it is bot data a client may ignore.
+
+**`ability_rows[i].enters`** (#7637) is `true` on a triggered row that
+triggers only as its own object enters ("When this creature enters", Gray
+Merchant of Asphodel), so on a permanent already on the battlefield it is
+spent. Additive, `v` unmoved, no snapshot change; it is bot data a client may
+ignore.
 
 The modes and the offers are public with their labels, which say the
 same thing in words, and hidden exactly when those are.
