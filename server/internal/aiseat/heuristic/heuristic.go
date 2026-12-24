@@ -320,6 +320,12 @@ type Config struct {
 	// the Bait was held through the attack that killed the bot. On in
 	// DefaultConfig; off in BaselineConfig.
 	ShieldsWithExtras bool
+	// FogSavesHalfLife casts such a fog against an attack that isn't lethal
+	// and costs the bot half its life, and keeps its mana for one, also when
+	// the card can't be cast in the bot's own main phase (half_life_fog.go,
+	// #6770, the owner's decision of 2026-12-24). On in DefaultConfig; off in
+	// BaselineConfig.
+	FogSavesHalfLife bool
 	// HoldUpMana keeps mana open in the bot's own main phase for an
 	// instant in hand when what that instant is expected to be worth on
 	// the opponents' turns beats what the mana would develop now
@@ -514,6 +520,11 @@ type Config struct {
 	// the bot's own main phase: each can be made later (later_answer.go,
 	// #6770). On in DefaultConfig; off in BaselineConfig.
 	LaterActivationsKeepAnswer bool
+	// LaterCardFlowKeepsAnswer extends that to an activation that taps its
+	// source and only scries, surveils, draws or returns a card, which the
+	// end step before the bot's turn makes as well (later_answer.go, #6770).
+	// On in DefaultConfig; off in BaselineConfig.
+	LaterCardFlowKeepsAnswer bool
 	// InstantKeepsHeldMana makes an instant-speed cast or activation,
 	// and an opponent's mana tax on its own turn, wait or decline when it
 	// would leave held instant removal uncastable that is worth more
@@ -8513,7 +8524,9 @@ func DefaultConfig() Config {
 		PriceShieldSaves: true,
 		// #7169: a fog that does something else too.
 		ShieldsWithExtras: true,
-		HoldUpMana:        true,
+		// #6770: and against half the bot's life, not only all of it.
+		FogSavesHalfLife: true,
+		HoldUpMana:       true,
 		// #6593: a draw instant is cast in the end step before the bot's
 		// turn.
 		HoldDrawsForEndStep: true,
@@ -8569,6 +8582,8 @@ func DefaultConfig() Config {
 		HoldUpChargesRows: true,
 		// #6770: what the bot can activate later leaves a held answer's mana.
 		LaterActivationsKeepAnswer: true,
+		// #6770: nor does a tapped surveil the end step makes as well.
+		LaterCardFlowKeepsAnswer: true,
 		// #7084: an instant-speed spend keeps a held card's mana.
 		InstantKeepsHeldMana: true,
 		// #6770: an instant-speed spend keeps a held X draw's X.
@@ -10239,6 +10254,7 @@ func BaselineConfig() Config {
 	c.KeepAnswers = false
 	c.PriceShieldSaves = false
 	c.ShieldsWithExtras = false
+	c.FogSavesHalfLife = false
 	c.HoldUpMana = false
 	c.HoldDrawsForEndStep = false
 	c.DrawFindsLandDrop = false
@@ -10267,6 +10283,7 @@ func BaselineConfig() Config {
 	c.SinkKeepsHeldMana = false
 	c.HoldUpChargesRows = false
 	c.LaterActivationsKeepAnswer = false
+	c.LaterCardFlowKeepsAnswer = false
 	c.InstantKeepsHeldMana = false
 	c.InstantKeepsHeldX = false
 	c.ActivationsKeepAnswer = false

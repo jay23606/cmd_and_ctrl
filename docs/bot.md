@@ -828,6 +828,8 @@ again in the end step before the bot's turn) now waits when its mana leaves
 a payable counterspell or shield uncastable and the hold is worth more. An
 equip after combat (on offer again next turn) waits when the hold is worth
 more than half the equip. `BaselineConfig()` turns it off.
+`LaterCardFlowKeepsAnswer` reads a tapped surveil, scry or draw (Tocasia's Dig
+Site, Castle Vantress), which is no mana sink, the same way.
 
 **A held X draw keeps its X** (#6770 `InstantKeepsHeldX`,
 `held_xdraw.go`). `InstantKeepsHeldMana` leaves a held draw out, because
@@ -8796,6 +8798,19 @@ Take the Bait, Illusionist's Gambit, Druid's Deliverance, Arachnogenesis,
 Galadhrim Ambush, Inkshield, Comeuppance, Channel Harm, Judgment of
 Alexander, Peel Out and Jaheira's Respite (`TestFullShieldsDeclareShieldsController`).
 `heuristic-pureshields` seats today's heuristic without it.
+
+**A fog is cast against half the bot's life** (#6770, `half_life_fog.go`,
+`Config.FogSavesHalfLife`, on; the owner's decision of 2026-12-24). Those fogs
+were cast only against a lethal attack. They are now cast against one that
+costs at least half (`halfLifeShare`) of the bot's current life total. When
+the bot casts, the damage is the combat damage that reaches it after blockers
+are declared (unblocked attackers, and trample over a block). When it holds
+the mana, nothing has attacked, so the damage is the most one opponent's
+creatures can deal, with half of their non-evasive power blocked if the bot has
+a creature (`attackReach`). Take the Bait can't be cast in the bot's main
+phase, so it was held there for nothing, not even a lethal board; the hold now
+reads it from the hand. A shield that also declares `survive` or `protect`
+(Teferi's Protection) is left out. `BaselineConfig()` turns it off.
 
 `BaselineConfig()` turns both off; `heuristic-noholdup` seats today's
 heuristic without them. The measurement is in
