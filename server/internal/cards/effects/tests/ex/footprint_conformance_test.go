@@ -53,6 +53,17 @@ type conformanceCase struct {
 	// drawStep gives the item a triggering draw step: an opponent's
 	// (TheDrawStepPlayerDraws, #7984).
 	drawStep bool
+	// left gives the item a triggering exit: an opponent's creature left
+	// the battlefield under that opponent's control
+	// (TheLeaverControllerDraws, #8089).
+	left bool
+	// died gives the item a triggering death: an opponent's nontoken
+	// creature destroyed before the probe, the event naming the card in
+	// its graveyard (ScheduleForTheDeadCard, #8089). Such a step emits
+	// nothing: the probe proves it did something by the one delayed
+	// trigger it queued, which must name that card, and holds it to
+	// declaring the card read.
+	died bool
 	// setup arranges the board before the probe, under the write lock:
 	// an If's condition made to hold (#3033).
 	setup func(t *testing.T, g *game.Game, me *game.Player, src uuid.UUID)
@@ -124,7 +135,11 @@ var footprintConformanceCases = map[string]conformanceCase{
 	"DamageThePlayerWhoDrew:departed": {step: effects.DamageThePlayerWhoDrew{N: 2}, drew: true, departed: true},
 	"ThePlayerWhoDrewLosesLife":       {step: effects.ThePlayerWhoDrewLosesLife{N: 2}, drew: true},
 	// #7984: Howling Mine's and Rites of Flourishing's "that player".
-	"TheDrawStepPlayerDraws":         {step: effects.TheDrawStepPlayerDraws{N: 2}, drawStep: true},
+	"TheDrawStepPlayerDraws": {step: effects.TheDrawStepPlayerDraws{N: 2}, drawStep: true},
+	// #8089: Takenuma's "its controller draws a card".
+	"TheLeaverControllerDraws": {step: effects.TheLeaverControllerDraws{N: 2}, left: true},
+	// #8089: Agyrem's "return it at the beginning of the next end step".
+	"ScheduleForTheDeadCard":         {step: effects.ScheduleForTheDeadCard{Label: "Footprint conformance — return it", Body: conformanceReturnBody}, died: true},
 	"DamageAttackedPlayer:defending": {step: effects.DamageAttackedPlayer{N: 2, ToDefendingPlayer: true}, attacked: true},
 	"EachOpponentLosesLife":          {step: effects.EachOpponentLosesLife{N: 2}},
 	"Gap8DrainItemAmount":            {step: effects.Gap8DrainItemAmount{}, amount: 2},
@@ -486,6 +501,23 @@ func TestFootprintStepsDoOnlyWhatTheyDeclare(t *testing.T) {
 					Event: game.Event{Kind: game.EventBeginDrawStep, Actor: opp.ID},
 				}
 			}
+			if c.left {
+				item.Trigger = &game.TriggerContext{
+					Event: game.Event{Kind: game.EventLTB, CardID: uuid.New(), LastKnownController: opp.ID, LastKnownTypes: []string{"Creature"}},
+				}
+			}
+			var dead uuid.UUID
+			if c.died {
+				dead = effectstest.PushBattlefieldCreature(g, opp.ID)
+				g.WithWriteLock(func() {
+					if err := g.DestroyPermanentForEffect(dead); err != nil {
+						t.Fatalf("destroying the creature: %v", err)
+					}
+				})
+				item.Trigger = &game.TriggerContext{
+					Event: game.Event{Kind: game.EventLTB, CardID: dead, LastKnownController: opp.ID, LastKnownTypes: []string{"Creature"}},
+				}
+			}
 			steps, ok := effects.StepFootprints(c.step)
 			if !ok {
 				t.Fatalf("the case's %s declares no footprint: give it fields that do", name)
@@ -508,6 +540,7 @@ func TestFootprintStepsDoOnlyWhatTheyDeclare(t *testing.T) {
 				return 0
 			}
 			var powerBefore, powerAfter int
+			var delayed int
 			g.WithWriteLock(func() {
 				if c.setup != nil {
 					c.setup(t, g, me, src)
@@ -515,6 +548,7 @@ func TestFootprintStepsDoOnlyWhatTheyDeclare(t *testing.T) {
 				decl, ok = footprintDeclarationOfSteps(g, item, steps)
 				before = captureConformance(g)
 				events = len(g.Events)
+				delayed = len(g.DelayedTriggers)
 				powerBefore = power()
 				applyErr = c.step.Apply(effects.NewContext(g, item))
 			})
@@ -556,6 +590,19 @@ func TestFootprintStepsDoOnlyWhatTheyDeclare(t *testing.T) {
 				}
 				if !decl.Writes[src] {
 					t.Error("the step changes its source and does not declare it written")
+				}
+			case c.died:
+				if len(emitted) > 0 {
+					t.Errorf("scheduling emitted %v", emitted)
+				}
+				if got := len(g.DelayedTriggers) - delayed; got != 1 {
+					t.Fatalf("queued %d delayed triggers, want 1: the probe proves nothing", got)
+				}
+				if dt := g.DelayedTriggers[len(g.DelayedTriggers)-1]; len(dt.Cards) != 1 || dt.Cards[0] != dead {
+					t.Errorf("the delayed trigger names %v, want the dead card %v", dt.Cards, dead)
+				}
+				if !decl.Reads[dead] {
+					t.Error("the step reads the dead card and does not declare it")
 				}
 			case len(emitted) == 0:
 				t.Errorf("emitted no event: the probe did nothing, so it proves nothing")
@@ -610,6 +657,12 @@ func TestFootprintStepsDoOnlyWhatTheyDeclare(t *testing.T) {
 		})
 	}
 }
+
+// conformanceReturnBody is the delayed body ScheduleForTheDeadCard's case
+// queues. The probe never lets it trigger.
+var conformanceReturnBody = game.DelayedBody("footprint-conformance/return-it", func(*game.Game, *game.StackItem, game.EffectParams) error {
+	return nil
+})
 
 // footprintDeclarationOfSteps is the union of the check's reading of
 // each step, or false when it refuses one. Caller holds the write lock.

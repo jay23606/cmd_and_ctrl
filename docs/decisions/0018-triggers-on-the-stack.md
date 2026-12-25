@@ -6224,3 +6224,166 @@ No snapshot, wire or closure-field change.
   and a live-set record still ask.
 
 **Back-out.** Dropping the two `pinnedExileInsteadRecord` calls brings every prompt back.
+
+## Amendment 2026-12-25 (twentieth) — a plain prevention record to fixed recipients leaves the board readable (#8094) · Accepted · S75
+
+The trig46 audit found Morningtide's Light ("until your next turn, prevent all damage that would be dealt to you")
+making the whole board opaque for a full round: 9 of the 21 "Something in play could change how these triggers resolve"
+prompts in its 32 games, most of them batches with no damage in them (Trostani's gain beside Garruk's Uprising's draw).
+It is a `ScopeGame` record with `ModPreventFromSource`, which the eleventh amendment's rule for scoped records refused.
+Fog's "prevent all combat damage this turn" (`ModPreventCombatDamage`) was refused the same way.
+
+1. **The rule.** `plainPreventionRecord`: a record whose every mod is `ModPreventCombatDamage` or `ModPreventFromSource`
+   carrying nothing but its kind, its player and `CombatOnly`, either game-wide (`ScopeGame`: "to you", "to that player",
+   or to everything) or pinned to the permanents it protects (`ScopeNone`, naming no player), no longer makes the board
+   opaque. While one is in play, a batch that deals damage is also read as causing `EventDamagePrevented`, so a
+   "whenever damage is prevented" row (Selfless Squire) still reacts.
+2. **The argument.** The recipients are fixed: a player, everything, or objects pinned as they are (CR 400.7). The
+   record reads nothing a step can change, since it has no source, property or recipient filter to recheck as the
+   damage would be dealt (CR 615.9), and it neither spends a charge nor does anything with the damage it prevents. So it
+   prevents the same damage in either order. A step's declared damage to a protected recipient is then the most that
+   step can do: the life it is read as losing is an overestimate, which keeps the elimination rule asking (the
+   conservative direction), and a damage or life watcher still counts as a reactor. A pinned record's duration is still
+   the ripple rule's.
+3. **Not covered.** A charge (`ModPreventDamage`, or an `Amount`), whose charge goes to whichever damage comes first; a
+   "next damage from a source" shield; a follow-up (`Then`, `To`: a gain, counters or damage for the damage prevented);
+   a pinned or filtered source, a CR 615.9 recheck, a recipient filter or "you and <types> you control"; a random amount;
+   "dealt to and dealt by"; a redirection; and any field added later. All still make the board opaque.
+
+No snapshot, wire or closure-field change.
+
+### Tests
+
+- `effects/tests/to/trigger_independence_prevention_8094_test.go`: Morningtide's Light's record (for the active player or
+  an opponent), Fog's and Druid's Deliverance's beside God-Pharaoh's Statue's drain and a delayed draw, and Guttersnipe's
+  and Firebrand Archer's damage at a shielded opponent, resolve with no prompt, and the shield still prevents the damage.
+  A 3-point charge and a combat shield with a follow-up still make the board opaque; Selfless Squire beside damage at its
+  shielded controller still asks (reactor), and Vivi's damage at a shielded opponent at 1 life beside Ugin's exile of
+  their permanent still asks (elimination).
+
+**Back-out.** Dropping the `plainPreventionRecord` call in `triggerOrderBoardOpaqueLocked` brings every prompt back.
+
+## Amendment 2026-12-25 (twenty-first) — a replacement that only scales its event's amount is not a reactor (#8095) · Accepted · S75
+
+The trig46 audit found `reactorLocked` counting every battlefield replacement whose `Watches` overlap a batch's events as
+a reactor, as it counts a trigger: "Doubling Season watches tokens being created" beside Myr Battlesphere's Myr and a
+draw, "Angel of Vitality watches life totals" beside five batches of "gain 1 life". trig42 saw the same for token
+makers beside Grumgully. A replacement puts nothing on the stack between the items. One that only scales the amount of
+each event it applies to, and decides whether it applies from that event alone, applies the same way to each item's
+event in either order.
+
+1. **The declaration.** `ReplacementEffect.ScalesOnly` (`ScaledCounterPlacement`, `ScaledTokenCreation`,
+   `ScaledLifeGain`, in `trigger_scaling_replacement.go`) says the effect only scales that one kind of event, as its
+   `Modification` says, and that `AppliesTo` reads only the event: its own object's characteristics and controller,
+   the creating or gaining player, and the source's controller. Never a count of the board, a life total, the turn's
+   history or whose turn it is. Declared on `TokensDoubled` and `AnyPlayersTokensDoubled` (Doubling Season, Parallel
+   Lives, Anointed Procession, Primal Vigor and the rest of that family), Doubling Season's counter row, Hardened Scales,
+   and `LifeGainBecomes` whenever its modification is `ModifyAdd` or `ModifyMultiply` (Angel of Vitality, Rhox
+   Faithmender). Phial of Galadriel's "at 5 or less life" gate and Alhammarret's Archive (whose modification is cleared
+   for the snapshot corpus) take it off again.
+2. **The rule.** `scalingReplacementSetAside`: a battlefield replacement that declares `ScalesOnly`, watches exactly that
+   event's kind, declares a `ModifyAdd` or `ModifyMultiply` of at least 1, and is mandatory is not a reactor.
+3. **The argument.** The effect changes how much of each event happens, never which events happen or to what, so every
+   object a step writes and every event kind it causes is as declared, and two items' conflict on an object, a board or
+   graveyard condition, or a watcher of the event is still the check's. Whether it applies can't change partway
+   through the batch: it reads only the event, and a control or characteristic change of the object an event names is
+   a tie on that object already. A change to its own source is the rules flag's (`markRulesLocked`: an item that changes
+   a permanent bearing a replacement conflicts with every other item). Scaling the amount can't reach another rule:
+   counters on a permanent and tokens don't change the event kinds a footprint declares, and a larger gain of life moves
+   no one toward 0, which is all the elimination rule reads.
+4. **Not covered.** A damage or life-loss amplifier (Torbran, Bloodletter of Aclazotz) changes who can be brought to 0,
+   and a draw multiplier who can deck out: they keep reacting. So do a player's counters (poison), an entry replacement
+   (Kismet's "enters tapped", Grumgully's "enters with an additional +1/+1 counter"), whose added state a later step
+   that touches the entering permanent can see in one order and not the other (an "untap all" before or after a token
+   enters tapped), a "may", a once-per-turn or board-dependent filter, and any row without the declaration.
+
+No snapshot, wire or closure-field change: `ScalesOnly` is catalog data on a `ReplacementEffect`, which is never
+written to disk.
+
+### Tests
+
+- `effects/tests/s82v/scales_only_test.go`: every `ScalesOnly` row in the catalog has a scaling modification, watches
+  exactly its kind, is mandatory, never applies to a player's counters or a loss of life, applies to some probe event,
+  and gives the same answer on every probe event after the board, the life totals and the turn are changed. A board
+  count, a life threshold, a second watched kind, a halving and a loss amplifier declared as a gain one are caught.
+- `effects/tests/to/trigger_independence_scaling_8095_test.go`: Angel of Vitality (either player's) beside God-Pharaoh's
+  Statue's drain and a delayed draw, and Doubling Season, or Parallel Lives with Hardened Scales, beside Young
+  Pyromancer's Elemental and Guttersnipe's damage resolve with no prompt, and Doubling Season still makes two
+  Elementals. Torbran beside two damage triggers, and Ugin's exile of a Doubling Season beside Vivi's damage, still ask.
+- `effects/tests/to/trigger_independence_7813_test.go`: Doubling Season leaves the list of real reactors beside the
+  aristocrats board (Zulaport Cutthroat's drain and Pitiless Plunderer's Treasure), and
+  `TestDoublingSeasonBesideTheAristocratsDoesNotAsk` holds the batch to no prompt, two Treasures and one drain. Academy
+  Manufactor, which replaces the token with others, stays on the list.
+
+**Back-out.** Dropping the `scalingReplacementSetAside` check in `reactorLocked` brings every prompt back.
+
+## Amendment 2026-12-25 (twenty-second) — the player who controlled a departing creature draws, with a footprint (#8089) · Accepted · S75
+
+The pass45 audit of Planechase tables (#8089) found planes' triggered rows declaring no footprint, so a batch with one
+always asked. The largest was Takenuma's "whenever a creature leaves the battlefield, its controller draws a card": a
+wipe under it asked for the order of ten draws beside Solemn Simulacrum's, Skullclamp's or Super Shredder's trigger.
+
+1. **One step.** `FootprintLeaverControllerDraws` ("leaver_controller_draws"): the player who controlled the permanent
+   whose leaving triggered the item, as it last existed on the battlefield (CR 603.10a: the triggering `EventLTB`'s
+   `LastKnownController` stamp), draws N cards. It is read as `FootprintDrawStepPlayerDraws` is (seventh amendment), for
+   that one player, and only while the event carries the stamp and the player is in the game; an exit with no stamp is
+   refused. The primitive is `effects.TheLeaverControllerDraws`; Takenuma's draw row is now
+   `Do(TheLeaverControllerDraws{N: 1})`, keeping its slot and so its catalog ref. With a stamp it draws for that player
+   even when the card itself can no longer be found (a token that left), as the printed text says; with none it falls
+   back to the card's controller as it sits now, as before.
+2. **The argument.** The player is fixed by the triggering event before the batch exists, so the step draws for the
+   same player in every order, and two draws commute. A draw watcher still reacts, and a player who
+   would draw from an empty library is still the elimination rule's. The plane's source being in the command zone
+   changes nothing the step reads.
+3. **Not covered.** Takenuma's chaos bounce, Agyrem's two "return it at the beginning of the next end step" rows and
+   Ten Wizards Mountain's two rows still declare no footprint and keep asking (#8089 stays open for them).
+
+No snapshot, wire or closure-field change.
+
+### Tests
+
+- `effects/tests/ex/footprint_conformance_test.go`: `TheLeaverControllerDraws` draws for the stamped controller and does
+  nothing else.
+- `effects/tests/to/trigger_independence_takenuma_8089_test.go`: a wipe of Zulaport Cutthroat and three creatures under
+  Takenuma (four draws beside three drains) resolves with no prompt, each controller draws, and the drains land. Scrawling
+  Crawler on the board, or an opponent with an empty library, still asks.
+
+**Back-out.** Restoring Takenuma's closure body brings the prompt back.
+
+## Amendment 2026-12-25 (twenty-third) — a death trigger that only schedules a delayed return of its card, with a footprint (#8089) · Accepted · S75
+
+The same Planechase audit (#8089) found Agyrem's two death rows ("return the white creature to the battlefield", "return
+the nonwhite creature to its owner's hand", each "at the beginning of the next end step") declaring no footprint. A
+wipe under Agyrem asked for the order of every one of them (seed 4501000 T6: an 11-trigger prompt), though each only
+creates a delayed trigger for its own card.
+
+1. **One step.** `FootprintScheduleForEventCard` ("schedule_for_event_card"): one delayed trigger is created naming the
+   card the item's triggering `EventLTB` moved, if that card is still in a graveyard and is not a token (CR 603.7a: the
+   delayed ability exists from when the item resolves). Creating it emits no event and changes no object, player or
+   zone, so the step declares only a read of that card, and that the item reads its own event (two items of the row
+   name different cards). An exit that names no card is refused. The primitive is `effects.ScheduleForTheDeadCard`
+   (`Label`, `Body`), Agyrem's former closure moved as it was; both death rows are now a `Do` of it in the same slots,
+   keeping their catalog refs, and the delayed bodies' keys are unchanged.
+2. **The argument.** Each item touches only its own card, read as it sits in the graveyard as the item resolves, so
+   another item that moves or changes that card ties with it (an object tie, which asks), and a player the batch could
+   take out of the game who owns it is the elimination rule's (CR 800.4a takes their cards with them). The delayed
+   triggers the items leave differ only in the order they wait in, and they are ordered on their own, by the same
+   check, when they trigger at the end step. So the order the items resolve in never shows.
+3. **Not covered.** The end-step returns themselves (Agyrem's two delayed bodies) still declare no footprint and keep
+   asking; returning creatures one at a time can show (an entry watcher between them). Ten Wizards Mountain's two rows
+   and Takenuma's chaos bounce need kinds this amendment does not add: a keyword grant to a locked-in set of
+   creatures beside a counter on one of them is an object tie today, and commuting the two needs its own argument.
+
+No snapshot, wire or closure-field change: the delayed trigger and its body are what they were.
+
+### Tests
+
+- `effects/tests/ex/footprint_conformance_test.go`: `ScheduleForTheDeadCard` on an opponent's destroyed creature queues
+  one delayed trigger naming that card, emits nothing, and declares the card read.
+- `effects/tests/to/trigger_independence_agyrem_8089_test.go`: a wipe of Zulaport Cutthroat and four creatures across
+  two players under Agyrem (five returns beside three drains) resolves with no prompt (on the base it asked "The game
+  can't tell whether the order of these triggers matters"), the drains land, five returns wait, and at the end step the
+  white creatures come back and the nonwhite ones go to their owners' hands. An opponent at 1 life whose cards are among
+  the dead still asks (elimination).
+
+**Back-out.** Restoring Agyrem's closure body brings the prompt back.

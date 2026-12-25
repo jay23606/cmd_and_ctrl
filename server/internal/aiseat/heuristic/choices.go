@@ -122,6 +122,8 @@ func (st *state) damageSourceThreat(id string, c *protocol.CardView) float64 {
 // decideChoice takes the highest-valued answer. Ties go to the lowest
 // index, which is the enumerator's own preference order.
 func (p *Policy) decideChoice(ctx context.Context, st *state, moves []legal.Move) aiseat.Decision {
+	// #8103 (rock_removal_turns.go): the answer is a pick, not a hold.
+	st.choiceWindow = true
 	best, bestVal, bestReason := 0, 0.0, "first offered answer"
 	for i := range moves {
 		if i%16 == 0 && ctx.Err() != nil {
@@ -669,6 +671,9 @@ func (p *Policy) choiceValue(st *state, m legal.Move) (float64, string) {
 		answers := 0
 		for _, id := range cp.CardIDs {
 			c := lookup(id)
+			// #8079 (enters_land_tokens.go): the tokens its enters effect
+			// makes, one for each land the bot controls.
+			v += p.searchLandTokensValue(st, ch, c)
 			if byHand {
 				v += st.tutorHandValue(p.cfg, ch, c, &answers)
 				continue

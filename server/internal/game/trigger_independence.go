@@ -88,6 +88,14 @@ const (
 	// event, as for FootprintDamageDrawer, read only while that player is
 	// in the game.
 	FootprintDrawStepPlayerDraws FootprintKind = "draw_step_player_draws"
+	// FootprintLeaverControllerDraws: the player who controlled the
+	// permanent whose leaving the battlefield triggered the item, as it
+	// last existed (its Trigger.Event on an EventLTB, LastKnownController,
+	// CR 603.10a), draws N cards (Takenuma's "its controller draws a
+	// card", #8089). One player fixed by the triggering event, as for
+	// FootprintDrawStepPlayerDraws, read only while the event names that
+	// player and they are in the game.
+	FootprintLeaverControllerDraws FootprintKind = "leaver_controller_draws"
 	// FootprintCounterOnSource: N counters of kind Counter on the item's
 	// source, if it is still on the battlefield.
 	FootprintCounterOnSource FootprintKind = "counter_on_source"
@@ -105,6 +113,15 @@ const (
 	// WithCounters marks the return that gives each creature or
 	// planeswalker an additional counter (Semester's End).
 	FootprintReturnExiled FootprintKind = "return_exiled"
+	// FootprintScheduleForEventCard: one delayed trigger is created
+	// naming the card the item's triggering EventLTB moved, if that card
+	// is still in a graveyard and not a token (Agyrem's "return it ... at
+	// the beginning of the next end step", CR 603.7a, #8089). Creating it
+	// emits no event and changes no object, player or zone; the step
+	// reads the card, so another item that moves or changes it ties with
+	// it. The delayed trigger it leaves is ordered on its own when it
+	// triggers, so the order two of them were created in never shows.
+	FootprintScheduleForEventCard FootprintKind = "schedule_for_event_card"
 	// FootprintDraw: the controller draws N cards.
 	FootprintDraw FootprintKind = "draw"
 	// FootprintMill: the controller mills N cards.
@@ -800,6 +817,11 @@ func (g *Game) triggerOrderConflictLocked(items []*StackItem) triggerOrderWhy {
 			draws[p] += n
 		}
 	}
+	// Damage a plain prevention record stops is prevented instead (#8094),
+	// which a "whenever damage is prevented" row watches (Selfless Squire).
+	if emits[EventDealDamage] && g.plainPreventionInPlayLocked() {
+		emits[EventDamagePrevented] = true
+	}
 	var entries batchEntries
 	var lives batchLives
 	for _, a := range accs {
@@ -1433,7 +1455,7 @@ func footprintReveals(steps []FootprintStep) bool {
 			FootprintTargetPlayerLosesLife, FootprintDamageAttackedPlayer, FootprintCounterOnSource,
 			FootprintExileTargets, FootprintEnergy, FootprintPlayerCounter, FootprintCreateToken,
 			FootprintInvestigate, FootprintMonarch, FootprintHeadChef, FootprintPumpSource,
-			FootprintCondition:
+			FootprintScheduleForEventCard, FootprintCondition:
 		default:
 			return true
 		}
@@ -1453,7 +1475,7 @@ func footprintDecides(steps []FootprintStep) bool {
 			FootprintDamageAttackedPlayer, FootprintCounterOnSource, FootprintExileTargets,
 			FootprintDraw, FootprintMill, FootprintEnergy, FootprintPlayerCounter,
 			FootprintCreateToken, FootprintInvestigate, FootprintMonarch, FootprintHeadChef,
-			FootprintPumpSource, FootprintCondition:
+			FootprintPumpSource, FootprintScheduleForEventCard, FootprintCondition:
 		default:
 			return true
 		}
@@ -1725,18 +1747,37 @@ func (g *Game) addFootprintStepLocked(a *triggerAccess, t *StackItem, s Footprin
 		a.emit(EventSacrifice, EventZoneMove, EventLTB, EventUnattach)
 	case FootprintReturnExiled:
 		return g.addReturnExiledStepLocked(a, s, targets)
+	case FootprintScheduleForEventCard:
+		// The card the triggering exit moved. No exit, or one that names
+		// no card: refused. Whether it is still in a graveyard is read as
+		// the item resolves, so the card is read here, and the item reads
+		// its own event (two of them name different cards).
+		if t.Trigger == nil || t.Trigger.Event.Kind != EventLTB || t.Trigger.Event.CardID == uuid.Nil {
+			return false
+		}
+		a.reads[t.Trigger.Event.CardID] = true
+		a.ownReads = true
 	case FootprintDraw:
 		a.cards[you] = true
 		a.draws[you] += s.N
 		a.emit(EventDrawCard)
-	case FootprintDrawStepPlayerDraws:
-		// The player whose draw step it is, from the triggering event.
-		// No draw-step event, or a player who has left the game: refused.
-		if t.Trigger == nil || t.Trigger.Event.Kind != EventBeginDrawStep {
+	case FootprintDrawStepPlayerDraws, FootprintLeaverControllerDraws:
+		// The player whose draw step it is, or who controlled the
+		// permanent as it left, from the triggering event. No such event,
+		// an exit with no controller stamp, or a player who has left the
+		// game: refused.
+		if t.Trigger == nil {
 			return false
 		}
-		drawer := g.playerByIDLocked(t.Trigger.Event.Actor)
-		if drawer == nil || drawer.Eliminated {
+		var who uuid.UUID
+		switch {
+		case s.Kind == FootprintDrawStepPlayerDraws && t.Trigger.Event.Kind == EventBeginDrawStep:
+			who = t.Trigger.Event.Actor
+		case s.Kind == FootprintLeaverControllerDraws:
+			who, _ = t.Trigger.Event.LeftUnderControlOf()
+		}
+		drawer := g.playerByIDLocked(who)
+		if who == uuid.Nil || drawer == nil || drawer.Eliminated {
 			return false
 		}
 		a.cards[drawer.ID] = true
@@ -2040,6 +2081,9 @@ func (g *Game) triggerOrderBoardOpaqueLocked() (card string, opaque bool) {
 	}
 	for i := range g.ScopedEffects {
 		se := &g.ScopedEffects[i]
+		if plainPreventionRecord(se) {
+			continue
+		}
 		if se.Scope != ScopeNone {
 			if !allCombatDeclarationMods(se.Mods) {
 				return "", true
@@ -2090,6 +2134,71 @@ func pinnedExileInsteadRecord(se *ScopedEffect) bool {
 		}
 	}
 	return true
+}
+
+// plainPreventionRecord reports a damage-prevention record that only
+// prevents all damage to fixed recipients (#8094): "prevent all damage
+// that would be dealt to you" (Morningtide's Light, ModPreventFromSource
+// naming one player, or none for all damage), "prevent all combat damage that would be dealt
+// this turn" (Fog, ModPreventCombatDamage, with or without its player),
+// or either pinned to the permanents it names. ADR 0018's amendment of
+// 2026-12-25 (twentieth) reads past it. Its recipients are fixed (a
+// player, or objects pinned as they are, CR 400.7), it reads nothing a
+// step can change (no source, property or recipient filter rechecked
+// as the damage would be dealt, CR 615.9), and it neither spends itself
+// nor does anything with the damage it prevents, so it prevents the
+// same damage in either order. A step's declared damage to a protected
+// recipient is then an overestimate: the life it loses is the most it
+// can lose, which keeps the elimination rule asking, and a damage
+// watcher still counts as a reactor. A pinned record's duration is the
+// ripple rule's, as for any record. A charge (ModPreventDamage, or an
+// Amount), a "next damage from a source" shield, a follow-up (Then, To),
+// a random amount, "dealt to and dealt by", a redirection and any field
+// added later still make the board opaque.
+func plainPreventionRecord(se *ScopedEffect) bool {
+	if len(se.Mods) == 0 {
+		return false
+	}
+	switch se.Scope {
+	case ScopeGame:
+	case ScopeNone:
+		if len(se.Affected) == 0 {
+			return false
+		}
+	default:
+		return false
+	}
+	for _, m := range se.Mods {
+		rest := m
+		switch m.Kind {
+		case ModPreventCombatDamage:
+		case ModPreventFromSource:
+			// A pinned record protects its objects and names no player.
+			if se.Scope == ScopeNone && m.Player != uuid.Nil {
+				return false
+			}
+		default:
+			return false
+		}
+		rest.Kind, rest.Player, rest.CombatOnly = "", uuid.Nil, false
+		if !reflect.ValueOf(rest).IsZero() {
+			return false
+		}
+	}
+	return true
+}
+
+// plainPreventionInPlayLocked reports a plainPreventionRecord in the
+// game's records.
+//
+// Caller must hold g.mu.
+func (g *Game) plainPreventionInPlayLocked() bool {
+	for i := range g.ScopedEffects {
+		if plainPreventionRecord(&g.ScopedEffects[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 // combatDeclarationModKinds are the mods read only as attackers or
@@ -2267,6 +2376,12 @@ func (g *Game) reactorLocked(emits map[EventKind]bool, entries batchEntries, liv
 				// made each token or zone-moving batch ask until
 				// 2026-10-14.
 				if r.EntryOnly && z == g.Battlefield {
+					continue
+				}
+				// A replacement that only scales the amount of each
+				// event it applies to, deciding from that event alone,
+				// applies the same way in every order (#8095).
+				if z == g.Battlefield && scalingReplacementSetAside(&r) {
 					continue
 				}
 				k, ok := watches(r.Watches)
