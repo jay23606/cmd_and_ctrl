@@ -98,6 +98,13 @@ const (
 	// the beginning of the next end step", #8038). A nontoken card goes to
 	// its owner's graveyard, so the step touches that player's cards.
 	FootprintSacrificeTargets FootprintKind = "sacrifice_targets"
+	// FootprintReturnExiled: each card the item lists that is still in
+	// exile returns to the battlefield under its owner's control, all of
+	// them as one entry (a flicker's delayed "return the exiled card at
+	// the beginning of the next end step", CR 603.7, #8039).
+	// WithCounters marks the return that gives each creature or
+	// planeswalker an additional counter (Semester's End).
+	FootprintReturnExiled FootprintKind = "return_exiled"
 	// FootprintDraw: the controller draws N cards.
 	FootprintDraw FootprintKind = "draw"
 	// FootprintMill: the controller mills N cards.
@@ -364,6 +371,9 @@ type FootprintStep struct {
 	// Options are the templates of a FootprintCreateOneOfTokens step,
 	// one FootprintCreateToken step each.
 	Options []FootprintStep
+	// WithCounters marks a FootprintReturnExiled step whose cards enter
+	// with an additional counter each.
+	WithCounters bool
 }
 
 // FootprintTokenOf describes a token template for a FootprintStep.
@@ -1713,6 +1723,8 @@ func (g *Game) addFootprintStepLocked(a *triggerAccess, t *StackItem, s Footprin
 			}
 		}
 		a.emit(EventSacrifice, EventZoneMove, EventLTB, EventUnattach)
+	case FootprintReturnExiled:
+		return g.addReturnExiledStepLocked(a, s, targets)
 	case FootprintDraw:
 		a.cards[you] = true
 		a.draws[you] += s.N
@@ -1851,6 +1863,17 @@ type FootprintDeclaration struct {
 	Cards            map[uuid.UUID]bool
 	Monarch          bool
 	Emits            map[EventKind]bool
+	// Entries are the permanents the step puts onto the battlefield, as
+	// far as it says: the player each enters under, and whether it is
+	// known not to be a land.
+	Entries []FootprintEntryDeclaration
+}
+
+// FootprintEntryDeclaration is one footprintEntry, for the conformance
+// test.
+type FootprintEntryDeclaration struct {
+	Controller uuid.UUID
+	Nonland    bool
 }
 
 // FootprintDeclarationForTest describes one step the way
@@ -1877,6 +1900,9 @@ func (g *Game) FootprintDeclarationForTest(item *StackItem, s FootprintStep) (Fo
 	d := FootprintDeclaration{
 		Reads: a.reads, Writes: a.writes, Cards: a.cards, Monarch: a.monarch, Emits: a.emits,
 		LifeUp: map[uuid.UUID]bool{}, LifeDown: map[uuid.UUID]bool{},
+	}
+	for _, e := range a.entries {
+		d.Entries = append(d.Entries, FootprintEntryDeclaration{Controller: e.controller, Nonland: e.nonland})
 	}
 	for p, dir := range a.life {
 		if dir&lifeUp != 0 {
@@ -2020,6 +2046,9 @@ func (g *Game) triggerOrderBoardOpaqueLocked() (card string, opaque bool) {
 			}
 			continue
 		}
+		if pinnedExileInsteadRecord(se) {
+			continue
+		}
 		for _, m := range se.Mods {
 			if !characteristicModKinds[m.Kind] {
 				return "", true
@@ -2027,6 +2056,40 @@ func (g *Game) triggerOrderBoardOpaqueLocked() (card string, opaque bool) {
 		}
 	}
 	return "", false
+}
+
+// pinnedExileInsteadRecord reports a locked record that only sends the
+// objects it names to exile instead of wherever else they would go from
+// the battlefield: unearth's and Whip of Erebos's "if it would leave the
+// battlefield, exile it instead" (ModExileInsteadOfLeaving), and Lava
+// Coil's "if that creature would die this turn, exile it instead" pinned
+// to its one creature (ModExileIfWouldDie), each mod with nothing on it
+// but its kind. ADR 0018's amendment of 2026-12-25 (#8093) reads past
+// it. Its objects are fixed and its effect is a fixed redirection of
+// their exit, so it changes the same exits in either order: a step that
+// sacrifices, bounces or exiles one is declared as a move to a
+// graveyard, a hand or exile, a superset of what happens, and a watcher
+// of the death it prevents still counts as a reactor. When the object
+// leaves, the record ends with it (CR 400.7), which no step reads, so
+// its duration's pin is not a ripple either (writtenObjectsRippleLocked).
+// A live-set record (Scope set: Flaying Tendrils, Cosmic Intervention),
+// one that exiles a linked card too, or one with any other mod is not
+// this.
+func pinnedExileInsteadRecord(se *ScopedEffect) bool {
+	if se.Scope != ScopeNone || len(se.Mods) == 0 || len(se.Affected) == 0 {
+		return false
+	}
+	for _, m := range se.Mods {
+		if m.Kind != ModExileInsteadOfLeaving && m.Kind != ModExileIfWouldDie {
+			return false
+		}
+		rest := m
+		rest.Kind = ""
+		if !reflect.ValueOf(rest).IsZero() {
+			return false
+		}
+	}
+	return true
 }
 
 // combatDeclarationModKinds are the mods read only as attackers or
@@ -2452,6 +2515,9 @@ func (g *Game) writtenObjectsRippleLocked(written map[uuid.UUID]bool) bool {
 		}
 	}
 	for i := range g.ScopedEffects {
+		if pinnedExileInsteadRecord(&g.ScopedEffects[i]) {
+			continue
+		}
 		if mentionsAnyID(reflect.ValueOf(g.ScopedEffects[i].Duration), written, seen) {
 			return true
 		}

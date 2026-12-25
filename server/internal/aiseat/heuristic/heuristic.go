@@ -227,6 +227,14 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-without:WaitForMainFromHand`.
 	WaitForMainFromHand bool
+	// CountActivationsWaitForMain extends WaitForMain to a free activation
+	// whose count reads a creature subtype the bot controls (Krenko, Mob
+	// Boss's `tokens_per_controlled`): in the upkeep, before the draw, and
+	// while the hand holds a creature card of it the bot can cast this
+	// turn (waitmain_count.go, #8067). On in
+	// DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-without:CountActivationsWaitForMain`.
+	CountActivationsWaitForMain bool
 	// WaitPastTriggers holds WaitForMain's casts and activations in the
 	// bot's own upkeep and draw step when the stack holds only triggered
 	// abilities that target nothing, as with an empty stack (waitmain.go,
@@ -1018,6 +1026,15 @@ type Config struct {
 	// a card in hand (library_pick.go, #7147). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-librarypickflat`.
 	LibraryPicksByHand bool
+	// TutorPicksByHand prices the pick of a tutor that puts the card it
+	// finds into the bot's hand or on top of its library (Demonic,
+	// Vampiric, Mystical Tutor, transmute) as LibraryPicksByHand prices a
+	// look into hand, not by cardValue (tutor_hand.go, #8068). Needs
+	// LibraryPicksByHand. Off, the arena's
+	// `heuristic-without:TutorPicksByHand`, Personal Tutor took a
+	// seven-mana Kindred Dominance on turn 1 on one land. On in
+	// DefaultConfig; off in BaselineConfig.
+	TutorPicksByHand bool
 	// LookPicksPriceAnswers prices creature removal taken from a look into
 	// hand at what it would remove, not by its mana value
 	// (library_pick_answer.go, #7623). Needs LibraryPicksByHand. On in
@@ -5646,6 +5663,19 @@ type Config struct {
 	// the tutor's cost is mana gone. It does nothing without
 	// PriceSearchedLandDrop.
 	PlanSearchedLandMana bool
+	// PriceRevealedLands prices a "reveal the top N, lands to your hand"
+	// spell (Mulch) at the lands it is expected to find, and the first as
+	// this turn's land drop at the chance it finds one (revealed_lands.go,
+	// #8056). Off (the baseline and the arena's
+	// `heuristic-without:PriceRevealedLands`) it keeps its proxy price.
+	PriceRevealedLands bool
+	// IncarnationDiscardKill discards an incarnation in hand (Brawn) through
+	// an outlet on the bot's board when the keyword it gives from the
+	// graveyard makes this turn's attack lethal, and keeps it at nothing in
+	// that discard (incarnation_discard.go, #8057). Off (the baseline and
+	// the arena's `heuristic-without:IncarnationDiscardKill`) it is cast and
+	// kept as any creature.
+	IncarnationDiscardKill bool
 	// SpareManaKeep is the least mana a turn the bot's other sources must
 	// still make for a rock to be spare under PriceSpareManaSources.
 	SpareManaKeep int
@@ -9293,6 +9323,8 @@ func DefaultConfig() Config {
 		ImpulseNeedsMana: true,
 		// #7147: a pick into hand is priced as a card in hand.
 		LibraryPicksByHand: true,
+		// #8068: and a tutor's pick to hand or top.
+		TutorPicksByHand: true,
 		// #7623: removal picked into hand is worth what it removes.
 		LookPicksPriceAnswers: true,
 		// #7147: a looked-at removal is worth what it would remove.
@@ -9375,6 +9407,8 @@ func DefaultConfig() Config {
 		ActivationsWaitForMain: true,
 		// #6700: so do cycling and a cast another permanent gives flash.
 		WaitForMainFromHand: true,
+		// #8067: and Krenko waits for the Goblin in hand.
+		CountActivationsWaitForMain: true,
 		// #6719: untargeted triggers on the stack leave nothing to answer.
 		WaitPastTriggers: true,
 		// #7828: the upkeep's punisher cast goes at a far better pick.
@@ -9467,11 +9501,13 @@ func DefaultConfig() Config {
 		// #6835: and in the first main phase too.
 		IdleRockFirstMain: true,
 		// #7632: ramp is not held for mana the turn can't use.
-		IdleRockKeepsPayable:  true,
-		IdleRockSurvivesEntry: true,
-		AnimateNeedsUntapped:  true,
-		PriceSearchedLandDrop: true,
-		PlanSearchedLandMana:  true,
+		IdleRockKeepsPayable:   true,
+		IdleRockSurvivesEntry:  true,
+		AnimateNeedsUntapped:   true,
+		PriceSearchedLandDrop:  true,
+		PlanSearchedLandMana:   true,
+		PriceRevealedLands:     true,
+		IncarnationDiscardKill: true,
 		// #5085: a spare mana rock costs what is left of it, so Mind
 		// Stone is cashed in for a card late and kept early.
 		PriceSpareManaSources: true,
@@ -11024,6 +11060,7 @@ func BaselineConfig() Config {
 	c.CreditClampDeaths = false
 	c.ImpulseNeedsMana = false
 	c.LibraryPicksByHand = false
+	c.TutorPicksByHand = false
 	c.LookPicksPriceAnswers = false
 	c.LookWantsAnswer = false
 	c.TutorReadsBoard = false
@@ -11062,6 +11099,7 @@ func BaselineConfig() Config {
 	c.CastWaitsForOwnManaSpell = false
 	c.ActivationsWaitForMain = false
 	c.WaitForMainFromHand = false
+	c.CountActivationsWaitForMain = false
 	c.WaitPastTriggers = false
 	c.PunisherPickAtBest = false
 	c.PriceIdleCrew = false
@@ -11115,6 +11153,8 @@ func BaselineConfig() Config {
 	c.AnimateNeedsUntapped = false
 	c.PriceSearchedLandDrop = false
 	c.PlanSearchedLandMana = false
+	c.PriceRevealedLands = false
+	c.IncarnationDiscardKill = false
 	c.SpareManaKeep = 0
 	c.SpareManaSourceCost = 0
 	// #4976: a pump of the announced X was a benefit with no amount.
@@ -12078,6 +12118,11 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 		if d2, ok := p.landBeforeKill(st, in.Moves, d); ok {
 			return d2, nil, nil
 		}
+		return d, nil, nil
+	}
+	// #8057 (incarnation_discard.go): an incarnation whose keyword makes
+	// the attack lethal is discarded through an outlet, not cast.
+	if d, ok := p.incarnationOutlet(st, in.Moves); ok {
 		return d, nil, nil
 	}
 

@@ -278,6 +278,9 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	if p.TutorsLandToHand < 0 || p.TutorsLandToHand > 0 && p.TutorsLandToHand+max(p.TutorsOntoBattlefield, 0) > p.Tutors {
 		fail("says more cards searched out are lands put into the hand (TutorsLandToHand) than it searches out (Tutors) and does not put onto the battlefield, or below zero (#7632)")
 	}
+	if p.RevealsLandsToHand < 0 {
+		fail("reveals fewer than zero cards for their lands (RevealsLandsToHand, #8056)")
+	}
 	if p.LandsFromHand && p.Lands == 0 {
 		fail("puts lands from the hand (LandsFromHand) but declares no Lands (#7081)")
 	}
@@ -445,6 +448,12 @@ func CheckPurpose(name, where string, slot PurposeSlot, p game.Purpose) {
 	}
 	if l := p.GraveyardTeamWith; l != "" && (slot != PurposeOnCard || l != strings.ToLower(l) || !game.IsLandType(l)) {
 		fail(fmt.Sprintf("sets GraveyardTeamWith %q off the card, or to no lowercase land type — it is the land a card's graveyard clause needs (#7141)", l))
+	}
+	if k := p.GraveyardTeamKeyword; k != "" && (p.GraveyardTeamWith == "" || k != strings.ToLower(k)) {
+		fail(fmt.Sprintf("sets GraveyardTeamKeyword %q without GraveyardTeamWith, or not in lower case — it is the keyword a card's graveyard clause gives (#8057)", k))
+	}
+	if p.DiscardsUnlessNonbasic < 0 || p.DiscardsUnlessNonbasic > 0 && slot != PurposeOnActivated {
+		fail("sets DiscardsUnlessNonbasic below zero or off an activated row (#8057)")
 	}
 	switch p.ExilesDiscard {
 	case "":
