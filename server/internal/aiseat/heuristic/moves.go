@@ -76,6 +76,9 @@ func (p *Policy) valueOf(st *state, m legal.Move) (float64, string) {
 	}
 	// #4979: a lifelink grant's counters (lifegain_payoff.go).
 	v += p.lifelinkGrantPayoff(st, m)
+	// #8008 (untap_land_pick.go): an untap of the bot's own land, by the
+	// mana that land's next tap makes.
+	v += p.untapLandPickBonus(st, m)
 	// #7087 (attacker_save.go): a life gain that outlives lethal combat.
 	v += p.lifeGainSaveValue(st, m)
 	// #7116 (commander_shield.go): so is a flash shield.
@@ -108,6 +111,8 @@ func (p *Policy) valueOf(st *state, m legal.Move) (float64, string) {
 		}
 		c -= poisonCostValue(st, n)
 	}
+	// #7150 (spent_counters.go): counters nothing else uses.
+	c += p.storedCountersBack(st, m)
 	// #6713 (life_buys.go): an untap of the bot's lands is worth what
 	// the mana casts this turn, in place of the payoff and life proxy.
 	if uv, why, ok := p.lifeBuysUntap(st, m, c); ok {
@@ -515,6 +520,16 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		if !across && p.clampOntoFodder(st, src, cp) {
 			return clampFodderValue, "equip onto the creature a sacrifice takes next"
 		}
+		// #7150: before combat, when the attack kills a seat, a move is
+		// judged by the attack it leaves the bot (equip_split.go).
+		if !across && !hastePlanned {
+			if sv, ruled := p.equipSplitValue(st, src, cp, st.manaSpentBy(m)); ruled {
+				if sv < 0 {
+					return sv, "equip: the attack is better with it where it is"
+				}
+				return sv, "equip splits the attack for a kill"
+			}
+		}
 		// #7626: after combat a shield Equipment is judged by the shield it
 		// gives the commander (shield_commander.go).
 		shieldMoved := false
@@ -582,6 +597,10 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		if row := rowAt(src, cp.AbilityIndex); !across {
 			if why, empty := st.emptyRow(p.cfg, src, row, cp); empty {
 				return emptyActivation, why
+			}
+			// #7150 (populate_new_token.go).
+			if p.emptyPopulate(st, row, len(cp.Targets)) {
+				return emptyActivation, "activate: no token worth populating"
 			}
 			if p.idleMill(st, m, row, cp.Targets) {
 				return emptyActivation, "activate: milling an opponent leads nowhere"
@@ -766,7 +785,7 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		var animV float64
 		if p.cfg.PriceManaValueAnimate && !across && src != nil {
 			if row := rowAt(src, cp.AbilityIndex); row != nil && manaValueAnimateLabel(row.Label) {
-				rowTargets, animV = st.splitManaValueAnimatePicks(rowTargets, p.cfg.ManaValueAnimateSparesOwn)
+				rowTargets, animV = st.splitManaValueAnimatePicks(rowTargets, p.cfg.ManaValueAnimateSparesOwn, p.cfg.ManaValueAnimateTappedOwn)
 			}
 		}
 		// #7694: an activated fight at an opponent's creature is worth
@@ -894,6 +913,9 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 				if ps.tutorsLandToHand > 0 {
 					v += p.searchedLandDropValue(st, src, ps)
 				}
+				// #7150 (land_return.go): what a return of the graveyard's
+				// lands pays besides the lands.
+				v += p.landReturnPayoffs(st, src, row)
 				// #7090 (sweep_drains.go): an activated sweep, a
 				// planeswalker's minus, pays the death drains it sets
 				// off, as a cast one does.
@@ -1052,6 +1074,13 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			if cv, ok := p.freeTeamCountersValue(st, src, row); ok {
 				v, reason, purposed = cv, "activate (counters on the team, the tap is free)", true
 			}
+			// #7150: a counter moved onto another creature
+			// (counter_move.go), in place of ActivateBase and the pick's
+			// flat price.
+			if cv, ok := p.counterMoveValue(st, src, row, cp); ok {
+				v, reason, purposed = cv, "activate (a counter moved to a better creature)", true
+				targetV = 0
+			}
 			// #6665: creature tokens its source's counters count
 			// (victim_dies.go): Twitching Doll's Spiders.
 			if tv, ok := p.countedTokensRowValue(st, src, row); ok {
@@ -1110,7 +1139,7 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 					reason = "activate (its best mode)"
 				}
 			}
-			v += rider
+			v += rider - p.populateCounterCost(st, row, cp)
 			// #7655: a mill that takes an opponent's last card
 			// (decking_mill.go).
 			if dv, why := p.deckingMillValue(st, rowPurpose(src, cp.AbilityIndex)); dv > 0 {
@@ -1474,6 +1503,9 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	// what it saves from the stack or from combat, and less than passing
 	// when it saves nothing (shield_save.go).
 	if v, why, ok := p.shieldCastValue(st, card, cp); ok {
+		if v > 0 {
+			v -= p.shieldSpend(card, m, cp)
+		}
 		return v, why
 	}
 	// #3961: Burn at the Stake tapping no creature deals no damage.
@@ -1717,6 +1749,8 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		}
 		// #6696: what the cast sets off on the bot's board (cast_engines.go).
 		v += st.castPayoffs(p.cfg, card)
+		// #7150: and what its surveil grows (surveil_growth.go).
+		v += p.surveilGrowth(st, m, card)
 		// #7617: and less what the next upkeep edict takes with it out
 		// (doomed_creatures.go).
 		fed := p.upkeepEdictCost(st, card, cp, ps)
@@ -1724,6 +1758,8 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		if fed > 0 {
 			finisherWhy += " (an upkeep edict takes it)"
 		}
+		// #7150: and what a draw that untaps its lands does (refunded_draw.go).
+		v += p.refundedDrawPayoffs(st, m)
 		// #7653: the token copy a paid offspring cost makes (offspring.go).
 		v += p.offspringValue(st, card, cp)
 		// #7653: and the extra bodies' blocks at low life (extra_blockers.go).
@@ -1797,6 +1833,8 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		// #7811 (cast_counter_mana.go): the mana this cast's counters make.
 		if r := p.rampPremiumCast(st, card, cp); r > 0 {
 			v += r
+			// #8048 (rock_tie_colours.go): rocks of one price, by colour.
+			v += st.rockTieColourFit(p.cfg, card)
 			reason = "cast mana source"
 		}
 		switch {
@@ -2391,6 +2429,8 @@ func (st *state) cardTargetValue(cfg Config, id string) float64 {
 				base = max(base, st.w.CreatureValue(attackGrown(c)))
 			}
 		}
+		// #8055 (duel_dork_kill.go): a duel opponent's opening mana.
+		base += st.duelOpeningDorkTempo(cfg, c)
 		// #6658, #6719 (engine_growth.go): the board an engine grows.
 		base += st.engineGrowth(cfg, c)
 		// #6719 (opposing_yield.go): what its declared firing rows yield.
