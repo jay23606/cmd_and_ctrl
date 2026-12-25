@@ -93,6 +93,11 @@ const (
 	FootprintCounterOnSource FootprintKind = "counter_on_source"
 	// FootprintExileTargets: exile the card the item targets.
 	FootprintExileTargets FootprintKind = "exile_targets"
+	// FootprintSacrificeTargets: its controller sacrifices each permanent
+	// the item lists that they still control (a delayed "sacrifice it at
+	// the beginning of the next end step", #8038). A nontoken card goes to
+	// its owner's graveyard, so the step touches that player's cards.
+	FootprintSacrificeTargets FootprintKind = "sacrifice_targets"
 	// FootprintDraw: the controller draws N cards.
 	FootprintDraw FootprintKind = "draw"
 	// FootprintMill: the controller mills N cards.
@@ -105,7 +110,8 @@ const (
 	FootprintEnergy FootprintKind = "energy"
 	// FootprintPlayerCounter: the controller gets N counters of the kind
 	// in Counter, a player counter with no rule of its own (S9-06: acorn
-	// counters, "you get {A}").
+	// counters, "you get {A}"; experience counters, #8033). Never poison:
+	// a state-based action reads that.
 	FootprintPlayerCounter FootprintKind = "player_counter"
 	// FootprintCreateToken: the controller creates N copies of Token.
 	FootprintCreateToken FootprintKind = "create_token"
@@ -1281,6 +1287,9 @@ func (g *Game) triggerAccessLocked(t *StackItem) (triggerAccess, bool) {
 	if steps, ok := keyedBodyFootprints[t.Body]; ok && t.Body != CatalogTriggeredBodyKey {
 		return g.keyedTriggerAccessLocked(t, steps)
 	}
+	if steps, ok := delayedBodyFootprintOf(t.Body); ok {
+		return g.delayedTriggerAccessLocked(t, steps)
+	}
 	if t.Body != CatalogTriggeredBodyKey || t.Params.Ability == nil {
 		return triggerAccess{}, false
 	}
@@ -1665,6 +1674,26 @@ func (g *Game) addFootprintStepLocked(a *triggerAccess, t *StackItem, s Footprin
 			a.writes[id] = true
 		}
 		a.emit(EventZoneMove, EventLTB, EventUnattach)
+	case FootprintSacrificeTargets:
+		// CR 701.21a: only a permanent its controller controls can be
+		// sacrificed, and the body skips the rest (#8038). Each one it
+		// takes leaves for a graveyard: the event kinds of a zone move
+		// off the battlefield, the sacrifice itself, and a nontoken
+		// card added to its owner's graveyard.
+		for _, id := range targets {
+			c, ok := g.LookupCardForEffect(id)
+			if !ok || c.Controller != you {
+				continue
+			}
+			if z := g.findCardZoneLocked(id); z == nil || z.Kind != ZoneBattlefield {
+				continue
+			}
+			a.writes[id] = true
+			if !c.IsToken() {
+				a.cards[c.Owner] = true
+			}
+		}
+		a.emit(EventSacrifice, EventZoneMove, EventLTB, EventUnattach)
 	case FootprintDraw:
 		a.cards[you] = true
 		a.draws[you] += s.N
@@ -2169,7 +2198,7 @@ func (g *Game) reactorLocked(emits map[EventKind]bool, entries batchEntries, liv
 		for _, zk := range triggerZones.zonesFor(k) {
 			for _, z := range g.triggerZonesOfKindLocked(zk) {
 				for i := range z.Cards {
-					if triggerZones.declares(CatalogKey(z.Cards[i])) {
+					if triggerZones.declares(CatalogKey(z.Cards[i])) && declaredZoneRowWatches(z.Cards[i], zk, k) {
 						return whyCardName(z.Cards[i]), k, true
 					}
 				}
@@ -2233,6 +2262,31 @@ func (g *Game) reactorLocked(emits map[EventKind]bool, entries batchEntries, liv
 		}
 	}
 	return "", "", false
+}
+
+// declaredZoneRowWatches reports whether the card c, sitting in a zone
+// of kind zk, has a triggered ability that watches events of kind k from
+// that zone, as harvestFromDeclaredZone would fire it (#8032). The index
+// says only that some card watches k from zk and that c declares some
+// zone: Edgar Markov's eminence row watches spells cast from the command
+// zone, so it doesn't react to a token entering. Its zone-granted rows
+// count too, and a card the check can't read (no rows, a suspend or
+// exile countdown) counts as watching.
+func declaredZoneRowWatches(c Card, zk ZoneKind, k EventKind) bool {
+	if CatalogTriggers == nil || c.SuspendGranted || c.ExileCountdown.Active() {
+		return true
+	}
+	c.Controller = c.Owner
+	triggers := append(TriggersForCard(c), zoneGrantedTriggersOf(&c)...)
+	if len(triggers) == 0 {
+		return true
+	}
+	for _, t := range triggers {
+		if TriggerWatchesFromZone(t, zk) && triggerWatches(t.Watches, k) {
+			return true
+		}
+	}
+	return false
 }
 
 // entryWatchSetAsideLocked reports whether the trigger row t of the

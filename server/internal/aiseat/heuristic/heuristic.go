@@ -598,6 +598,13 @@ type Config struct {
 	// #7186). On in DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-earlyfaceburn`.
 	DuelFaceBurnReach bool
+	// DuelOpeningDorkKill prices removal at the one live opponent's mana
+	// creature, while that opponent has at most duelOpeningSources mana
+	// sources, with the land drop's worth of tempo the creature adds on
+	// top of its body (duel_dork_kill.go, #8055). On in DefaultConfig;
+	// off in BaselineConfig and the arena's
+	// `heuristic-without:DuelOpeningDorkKill`.
+	DuelOpeningDorkKill bool
 	// DeclaredRowsPayLife charges the life an activated row costs when the
 	// row's purpose already prices what it does, at the life the opposing
 	// board leaves. Off, the LifePayoff proxy is added on top of a declared
@@ -1309,6 +1316,15 @@ type Config struct {
 	// spends nothing the bot would otherwise keep. Off (the zero value)
 	// charges the whole board value, the pre-S66 price.
 	SacrificeDyingAnyway bool
+	// DeclaredRemovalDooms reads a creature that an opponent's spell
+	// declaring `remove` targets (no modes, no bounce, no benefit for that
+	// target) as lost for certain in dyingAnyway, not at
+	// RemovalConfidence (declared_removal_dooms.go, #8054). Off, the
+	// arena's `heuristic-without:DeclaredRemovalDooms`, a sacrifice of
+	// the target still paid a fifth of its price, and Village Rites
+	// passed under Go for the Throat at the creature. On in
+	// DefaultConfig; off in BaselineConfig.
+	DeclaredRemovalDooms bool
 	// DoomedLifeOutlets lets a sacrifice whose only other cost is a
 	// little life (Warren Soultrader's "Pay 1 life, Sacrifice another
 	// creature") take SacrificeDyingAnyway's bar, as a free outlet's
@@ -9084,6 +9100,8 @@ func DefaultConfig() Config {
 		MillsKeepLibrary: true,
 		// #7186: a duel's face burn waits for reach.
 		DuelFaceBurnReach: true,
+		// #8055: and its opening removal takes the mana creature.
+		DuelOpeningDorkKill: true,
 		// #7117: a declared row's life is a cost, not a second payoff.
 		DeclaredRowsPayLife: true,
 		// #7187: so is a rider row's.
@@ -9450,6 +9468,8 @@ func DefaultConfig() Config {
 		DevourPermanent:    0.25,
 
 		SacrificeDyingAnyway: true,
+		// #8054: a declared removal spell's target is lost for certain.
+		DeclaredRemovalDooms: true,
 		// The mixed-table study (#3615): Warren Soultrader's 1 life.
 		DoomedLifeOutlets: true,
 		// #7372: no dying-anyway bar for a token made in response.
@@ -10147,6 +10167,7 @@ func BaselineConfig() Config {
 	c.DiscardCountsAllSources = false
 	// §7, sacrifice outlets (PR 8).
 	c.SacrificeDyingAnyway = false
+	c.DeclaredRemovalDooms = false
 	c.DoomedLifeOutlets = false
 	c.DoomedAtFirstSight = false
 	c.DoomedCounters = false
@@ -10871,6 +10892,7 @@ func BaselineConfig() Config {
 	c.HoldCommanderShields = false
 	c.MillsKeepLibrary = false
 	c.DuelFaceBurnReach = false
+	c.DuelOpeningDorkKill = false
 	c.DeclaredRowsPayLife = false
 	c.RiderRowsPayLife = false
 	c.ReadLifeGainLock = false

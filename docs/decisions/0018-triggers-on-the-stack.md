@@ -6002,3 +6002,98 @@ prompt and draws one card under an opponent's Teferi +1 static, and gives none u
 still asks under an opponent's granted hexproof.
 
 **Back-out.** Making `playerStaticReadable` return false brings every prompt back.
+
+## Amendment 2026-12-24 (thirteenth) — a delayed trigger's body declares its footprint (#8038) · Accepted · S75
+
+The trig43 audit found that a delayed trigger (CR 603.7) asked for an order beside every other trigger. Its stack item
+is keyed by its registered body (`sacrifice/listed-cards`, `exile/listed-cards`, `draw/one-card`), not stamped with a
+catalog row, and no body declared what it does. So the check could never describe one: Kiki-Jiki's "sacrifice the token"
+beside God-Pharaoh's Statue's drain, an unearth exile beside a draw, two tokens leaving at once. 47 of 118 order prompts
+in the audit's 16 logged games had a delayed trigger in the batch.
+
+1. **The seam.** `BodyRef.Footprint(steps...)` declares a body's footprint beside its registration, as
+   `BodyRef.Removes` declares what it takes off the battlefield (`game/delayed_footprint.go`). It is a table filled at
+   init and never reached from a `Game`, so the closure ratchet is unchanged. `triggerAccessLocked` reads it after
+   `keyedBodyFootprints`, for an item exactly as `DelayedTrigger.stackItem` makes it: the engine's stamps, the
+   controller, the label, the body and the listed cards as its card targets. An item with `Params`, a payload, X, modes
+   or a turned-over source is refused, so it still asks.
+2. **One new step.** `FootprintSacrificeTargets`: the item's controller sacrifices each listed permanent they still
+   control, which is what the body does (CR 701.21a). It writes each such permanent, touches its owner's cards when it
+   isn't a token (it goes to their graveyard), and emits a sacrifice and a zone move off the battlefield. The exile body
+   declares `FootprintExileTargets` and the draw body `FootprintDraw` 1, the steps catalog rows already use.
+3. **The argument** is the #3013 amendment's test for a primitive. The steps touch only the listed objects and the
+   controller's library, fixed when the trigger was created and not chosen as it resolves. Everything that can make the
+   order show is already the check's: a written object that bears rules (`markRulesLocked`), a watcher of the death or
+   zone move (the reactor rule), an intervening "if" that reads the board (Platoon Dispenser's "two or more other
+   creatures"), and two items on one object.
+4. **Not covered:** a delayed return of exiled cards to the battlefield (#8039) puts a permanent onto the battlefield
+   and needs an entry step. Every body without a declaration still asks. **Snapshot:** none. The item is unchanged, and
+   the declaration is read from the body key a restored item already carries.
+
+### Tests
+
+- `effects/tests/ex/footprint_conformance_delayed_test.go`: every declaring body has a case, and each one resolves its
+  real item (scheduled, fired at the end step) over a token, a nontoken creature and an opponent's creature. It fails on
+  any event, player or object change outside the declaration.
+- `effects/tests/to/trigger_independence_8038_test.go`: Kiki-Jiki's copy end to end beside the Statue, an unearth exile,
+  Bauble's draw, and two tokens leaving, all with no prompt. Zulaport Cutthroat, Platoon Dispenser's "if" and two
+  removals of one token still ask, and so does an item with `Params`.
+
+**Back-out.** Dropping the `delayedBodyFootprintOf` hook from `triggerAccessLocked` brings every prompt back.
+
+## Amendment 2026-12-24 (fourteenth) — an eminence trigger's zone check is a source read (#8032) · Accepted · S75
+
+The trig42 audit found Edgar Markov's Vampire beside City of Brass's "1 damage to you" asking for an order that can't
+matter (12 prompts in 3 of 40 games). Edgar's row is a `Do(CreateToken)`, but `effects.EminenceTrigger` wrapped it in a
+closure for its intervening "if Edgar is in the command zone or on the battlefield", so the row declared nothing.
+
+1. **The condition.** `effects.CondEminence` is that "if" (CR 603.4), re-checked as the item resolves. It reads one fact
+   about the item's source, the zone it is in, so it declares a `FootprintCondSource` read: only another item that
+   writes that object can change the answer. No footprinted step moves a card out of a command zone.
+2. **The wrapper.** `EminenceTrigger` builds `InterveningIf(CondEminence{}, t)` when the Effect is a `Do`, so the row
+   keeps its steps' footprint (as `InterveningIf` does, #4019). Hand-written eminence rows (Inalla, Sidar Jabari, Sahir,
+   Arahbo) keep their closure and declare nothing, as before.
+3. **The reactor rule's other zones.** A card off the battlefield counted as a reactor when it declared any
+   non-battlefield trigger and some card in the catalog watched the batch's event from that zone. So Edgar in the command
+   zone "watched permanents entering", because other commanders do. `declaredZoneRowWatches` now asks the card's own rows,
+   as `harvestFromDeclaredZone` fires them: a row that watches that event from that zone. Its zone-granted rows count, and
+   a card with no rows to read, a granted suspend or an exile countdown still counts as watching.
+
+No snapshot, wire or closure-field change.
+
+### Tests
+
+- `effects/tests/to/trigger_independence_8032_test.go`: Edgar's eminence row declares a source read and its token;
+  Edgar beside City of Brass makes its Vampire with no prompt from the command zone and from the battlefield; Edgar moved
+  to a graveyard before the trigger resolves makes nothing; Inalla in the command zone, whose eminence row watches a
+  Wizard entering, still asks as a reactor.
+
+**Back-out.** Dropping the `Do` branch in `EminenceTrigger` and the `declaredZoneRowWatches` call brings every prompt
+back.
+
+## Amendment 2026-12-24 (fifteenth) — "you get an experience counter" declares its step (#8033) · Accepted · S75
+
+The trig42 audit found Meren of Clan Nel Toth's "whenever another creature you control dies, you get an experience
+counter" asking beside every other death trigger (12 of 180 distinct prompts in 40 games: Stitcher's Supplier's mill,
+Skullclamp's draw, Vat of Rebirth). The row was a closure, `effects.YouGetAnExperienceCounter`.
+
+1. **No new step.** `FootprintPlayerCounter` (S9-06, the acorn counter) already says "the controller gets N counters of
+   a kind with no rule of its own", and `effects.GetPlayerCounters` declares it. An experience counter is such a kind: no
+   rule reads it, only the cards that count it. Poison is not, and never uses the step.
+2. **What still conflicts.** The step is a write (`writesAnything`) and emits `EventPlayerCounterPlaced`, so a static
+   that reads experience counters through the layers (Minthara's "+1/+0 for each experience counter") still conflicts
+   with an item that reads a characteristic, a board condition still sees it, and a watcher of a player getting
+   counters (All Will Be One) still reacts. Every other reader of experience counters (Meren's end step, Katara, Ezuri,
+   Kalemne) is a closure with no footprint, which conflicts with everything already.
+3. **Rows.** `effects.GetAnExperienceCounter` is `Do(GetPlayerCounters{experience, 1})`, the same placement through the
+   ADR 0056 window. Meren, Mizzix, Daxos, Ezuri, Kalemne, Azlask, Aang, Katara, Kratos, Minthara, Toph and Zuko use it as
+   the whole Effect of their experience row. Kelsien's delayed body, Otharri's and The Goblin Sparring Grounds' mana rider
+   keep the closure. Row keys and labels are unchanged; no snapshot, wire or closure-field change.
+
+### Tests
+
+- `effects/tests/to/trigger_independence_8033_test.go`: Meren, Mizzix and Daxos declare one experience counter; Meren
+  beside Stitcher's Supplier (one, two and three deaths) and beside Skullclamp goes on with no prompt, and the counters,
+  the mill and the draws all land; beside All Will Be One it still asks, as a reactor.
+
+**Back-out.** Pointing the rows back at `YouGetAnExperienceCounter` brings every prompt back.
