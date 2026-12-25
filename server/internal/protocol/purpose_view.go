@@ -348,13 +348,17 @@ type PurposeView struct {
 	// (#6917): "source_plus_one_counters" (Hangarback Walker's dies
 	// trigger), "source_counters" (Twitching Doll's sacrifice row),
 	// "source_power" (Elenda, the Dusk Rose's dies trigger),
-	// "lands_you_control" (Garruk, Primal Hunter's −6, #7912), "x" (the
+	// "lands_you_control" (Garruk, Primal Hunter's −6, #7912; Avenger of
+	// Zendikar's enters Plants, on the card itself, #8079), "x" (the
 	// X its spell was cast with, on the card itself: Secure the Wastes,
 	// #8015).
 	TokensCounted string `json:"tokens_counted,omitempty"`
 	// Energy is the energy counters it gives its controller (ADR 0129
 	// §7).
 	Energy int `json:"energy,omitempty"`
+	// BecomesMonarch: the row makes its controller the monarch ("When
+	// this enters, you become the monarch", #8104).
+	BecomesMonarch bool `json:"becomes_monarch,omitempty"`
 	// Sweep is present on a board wipe.
 	Sweep *SweepView `json:"sweep,omitempty"`
 	// PickedRemoval is present on a spell that removes one permanent
@@ -921,6 +925,9 @@ func (p *PurposeView) Priced() bool {
 	q.TeamCounters, q.TeamSubtype, q.TeamCountersSourcePower = 0, "", false
 	// And the lands a graveyard holds (graveyard_lands.go, #6809).
 	q.LandsFromGraveyard = false
+	// Nor the crown an enters row takes, which the cast reads
+	// (crown_cast.go, #8104).
+	q.BecomesMonarch = false
 	// Nor the lands a spell takes back to hand, which a dredge offer's
 	// price reads (dredge.go, #6764).
 	q.ReturnsLandsToHand = 0
@@ -1629,6 +1636,10 @@ type SweepView struct {
 	DefendingPlayer bool `json:"defending_player,omitempty"`
 	// SparesKeyword: a defending_player sweep spares creatures with it.
 	SparesKeyword string `json:"spares_keyword,omitempty"`
+	// OnlyKeyword: only permanents of the class with this keyword are
+	// removed ("destroy all creatures with flying", #8100). Sent with
+	// partial; with it, the class and the keyword are the whole set.
+	OnlyKeyword string `json:"only_keyword,omitempty"`
 	// OpponentsOnly: only permanents its controller's opponents
 	// control are removed.
 	OpponentsOnly bool `json:"opponents_only,omitempty"`
@@ -1770,6 +1781,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		TokensPerControlled:         p.TokensPerControlled,
 		TokensCounted:               string(p.TokensCounted),
 		Energy:                      p.Energy,
+		BecomesMonarch:              p.BecomesMonarch,
 		DeathPayoff:                 p.DeathPayoff,
 		DeathPayoffAnyCreature:      p.DeathPayoffAnyCreature,
 		DeathPayoffOthersOnly:       p.DeathPayoffOthersOnly,
@@ -2063,6 +2075,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 			SparesTarget:    s.SparesTarget,
 			DefendingPlayer: s.DefendingPlayer,
 			SparesKeyword:   s.SparesKeyword,
+			OnlyKeyword:     s.OnlyKeyword,
 			OpponentsOnly:   s.OpponentsOnly,
 			MinX:            s.MinX,
 			Partial:         s.Partial,

@@ -1359,6 +1359,14 @@ type Config struct {
 	// bounced the Forest Dryad token (activation_return_cost.go, #8069).
 	// On in DefaultConfig; off in BaselineConfig.
 	ActivationReturnsTokenCost bool
+	// SweepOnlyKeyword reads a sweep's declared OnlyKeyword
+	// (only_keyword_sweep.go, #8100): Whiptongue Hydra's "destroy all
+	// creatures with flying" removes no creature without flying, and
+	// takes every creature with it whole, not at the Partial share. Off,
+	// the arena's `heuristic-without:SweepOnlyKeyword`, the sweep reads
+	// as Partial alone, and Walking Ballista fired its counters into the
+	// Hydra as dying anyway. On in DefaultConfig; off in BaselineConfig.
+	SweepOnlyKeyword bool
 	// DoomedLifeOutlets lets a sacrifice whose only other cost is a
 	// little life (Warren Soultrader's "Pay 1 life, Sacrifice another
 	// creature") take SacrificeDyingAnyway's bar, as a free outlet's
@@ -3310,6 +3318,11 @@ type Config struct {
 	// mana and the walker is not skipped for the turn. Off (the baseline
 	// and the arena's `heuristic-nofreebeforehold`) the pass stands.
 	FreeBeforeHold bool
+	// RollDieBeforeHold rolls the free ({0}) planar die before a hold
+	// turns the bot's own main phase into a pass (planar_die_hold.go,
+	// #8102): the roll spends none of the held mana, and the turn's free
+	// roll is not thrown away. On in DefaultConfig; off in BaselineConfig.
+	RollDieBeforeHold bool
 	// LoyaltyBeforeCast activates the best free plus loyalty ability
 	// before an instant or a sorcery that declares no sweep in the bot's
 	// own sorcery-speed window (loyalty_before_cast.go, #7088): Elspeth's
@@ -3379,6 +3392,13 @@ type Config struct {
 	// (enter_exile_each.go, #7986). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-without:PriceEnterExileEach`.
 	PriceEnterExileEach bool
+	// PriceCrownCasts prices a permanent whose enters row makes the bot
+	// the monarch (Purpose.BecomesMonarch, crown_cast.go, #8104) at
+	// CrownCards cards, the crown #7225's attacks are priced by, while
+	// the bot is not the monarch. Off, the arena's
+	// `heuristic-without:PriceCrownCasts`, Court of Locthwain was a flat
+	// +2.00 and never cast. On in DefaultConfig; off in BaselineConfig.
+	PriceCrownCasts bool
 	// PriceEnterDamage prices a permanent whose enters trigger deals
 	// damage to a creature an opponent controls (Purpose.EntersDamagesCreature)
 	// by the best opposing creature that damage kills (enter_damage.go,
@@ -3515,6 +3535,13 @@ type Config struct {
 	// Off (the baseline and `heuristic-without:SweepXFloor`) the sweep is
 	// read at every X, partially, as it was declared before.
 	SweepXFloor bool
+	// SweepStopsNextKill gives a cast sweep LethalBonus at
+	// Weights.DangerLife or less when the creatures it removes are what
+	// makes the next opponent's lethal attack lethal (sweep_stops_kill.go,
+	// #8077, bot88). Off (the baseline and
+	// `heuristic-without:SweepStopsNextKill`) a wipe at low life is priced
+	// by the board it takes, as at any life.
+	SweepStopsNextKill bool
 	// CastBeforeLoot charges an activation that discards on resolution
 	// (Lord Windgrace's +2) what each card it must discard is worth to
 	// keep, when the window also offers that card's cast
@@ -4149,6 +4176,16 @@ type Config struct {
 	// PriceLandCountedTokens`, the row keeps the flat activation price.
 	// On in DefaultConfig; off in BaselineConfig.
 	PriceLandCountedTokens bool
+	// PriceEntersLandTokens prices a permanent whose enters effect makes
+	// a creature token for each land its controller controls (Avenger of
+	// Zendikar's 0/1 Plants, the card's TokensCounted
+	// "lands_you_control", enters_land_tokens.go, #8079) by those tokens,
+	// the lands counted on the bot's battlefield: on the cast, and on a
+	// search pick that puts it onto the battlefield or into a hand that
+	// casts it soon. Off, `heuristic-without:PriceEntersLandTokens`, it
+	// is priced by its body alone. On in DefaultConfig; off in
+	// BaselineConfig.
+	PriceEntersLandTokens bool
 
 	// SacrificeReadsCountedTokens charges a sacrifice paid to another
 	// source's cost the creature tokens the sacrificed permanent's own
@@ -5291,6 +5328,10 @@ type Config struct {
 	// that would leave its instant removal uncastable
 	// (tax_held_removal.go, #7617).
 	TaxKeepsRemoval bool
+	// AttackTaxKeepsRemoval charges a taxed attack that is not an all-in
+	// kill the held instant removal its tax leaves uncastable
+	// (attack_tax_held.go, #8101).
+	AttackTaxKeepsRemoval bool
 	// GiftDrawPayoffs charges a card given to an opponent what that
 	// opponent's own draw triggers and hand-sized creatures make of it
 	// (gift_draw_payoffs.go, #7617).
@@ -8572,6 +8613,8 @@ func DefaultConfig() Config {
 		PriceResolutionLife: true,
 		// #7060: a loyalty ability is not skipped for a hold.
 		FreeBeforeHold: true,
+		// #8102: and the free planar die is rolled before a hold.
+		RollDieBeforeHold: true,
 		// #7088: a free plus ability before a cast.
 		LoyaltyBeforeCast: true,
 		// #7040: and a creature's enters removal is priced.
@@ -8591,6 +8634,8 @@ func DefaultConfig() Config {
 		PriceTokenDoublers: true,
 		// #7986: and a per-opponent enters exile (enter_exile_each.go).
 		PriceEnterExileEach: true,
+		// #8104: a cast that takes the crown.
+		PriceCrownCasts: true,
 		// #8051: and one that damages an opposing creature.
 		PriceEnterDamage: true,
 		// #7900: an enters trigger's reanimation is priced with its return.
@@ -8620,10 +8665,12 @@ func DefaultConfig() Config {
 		// #7563: no attack whose own trigger decks the bot.
 		AttackDrawsCheckLibrary: true,
 		// #3615: Aetherize answers an attack, not a board.
-		PriceAttackerSweeps:  true,
-		PricePowerSweeps:     true,
-		PriceColoredSweeps:   true,
-		SweepXFloor:          true,
+		PriceAttackerSweeps: true,
+		PricePowerSweeps:    true,
+		PriceColoredSweeps:  true,
+		SweepXFloor:         true,
+		// #8077: at low life, the wipe that stops the next lethal attack.
+		SweepStopsNextKill:   true,
 		SurviveSavesByThreat: true,
 		PriceNinjutsu:        true,
 		// #7009: encore, unearth and Skeleton Crew by what they return.
@@ -8790,6 +8837,8 @@ func DefaultConfig() Config {
 		PriceCountedTokens: true,
 		// #7912: and Garruk's Wurms, a token for each land.
 		PriceLandCountedTokens: true,
+		// #8079: and Avenger of Zendikar's enters Plants.
+		PriceEntersLandTokens: true,
 
 		// #8006: and a sacrifice to another cost pays for those tokens.
 		SacrificeReadsCountedTokens: true,
@@ -9095,10 +9144,12 @@ func DefaultConfig() Config {
 		// #6763: a fight prompt and Summoner's Sending's counter.
 		PriceFightPrompts: true,
 		// #7617: a yes is priced by what it costs the bot.
-		DeclineOwnLoss:         true,
-		PriceTapOffers:         true,
-		PriceUpkeepDraws:       true,
-		TaxKeepsRemoval:        true,
+		DeclineOwnLoss:   true,
+		PriceTapOffers:   true,
+		PriceUpkeepDraws: true,
+		TaxKeepsRemoval:  true,
+		// #8101: nor from an attack tax.
+		AttackTaxKeepsRemoval:  true,
 		GiftDrawPayoffs:        true,
 		UnsupportedCasts:       true,
 		PriceUpkeepEdicts:      true,
@@ -9606,6 +9657,8 @@ func DefaultConfig() Config {
 		DeclaredRemovalDooms: true,
 		// #8069: a token returned to pay an activation is lost.
 		ActivationReturnsTokenCost: true,
+		// #8100: "destroy all creatures with flying" spares the rest.
+		SweepOnlyKeyword: true,
 		// The mixed-table study (#3615): Warren Soultrader's 1 life.
 		DoomedLifeOutlets: true,
 		// #7372: no dying-anyway bar for a token made in response.
@@ -10312,6 +10365,7 @@ func BaselineConfig() Config {
 	c.SacrificeDyingAnyway = false
 	c.DeclaredRemovalDooms = false
 	c.ActivationReturnsTokenCost = false
+	c.SweepOnlyKeyword = false
 	c.DoomedLifeOutlets = false
 	c.DoomedAtFirstSight = false
 	c.DoomedCounters = false
@@ -10686,6 +10740,7 @@ func BaselineConfig() Config {
 	c.PriceLifeBuys = false
 	c.PriceResolutionLife = false
 	c.FreeBeforeHold = false
+	c.RollDieBeforeHold = false
 	c.LoyaltyBeforeCast = false
 	c.PriceEnterRemoval = false
 	c.PriceEnterEdicts = false
@@ -10698,6 +10753,7 @@ func BaselineConfig() Config {
 	c.PriceFirstMainRows = false
 	c.PriceTokenDoublers = false
 	c.PriceEnterExileEach = false
+	c.PriceCrownCasts = false
 	c.PriceEnterDamage = false
 	c.PriceEnterReanimation = false
 	c.PriceOwnDrawPunishers = false
@@ -10717,6 +10773,7 @@ func BaselineConfig() Config {
 	c.PricePowerSweeps = false
 	c.PriceColoredSweeps = false
 	c.SweepXFloor = false
+	c.SweepStopsNextKill = false
 	c.CastBeforeLoot = false
 	c.PlanHandDiscardsLast = false
 	c.PriceMayRummage = false
@@ -10803,6 +10860,7 @@ func BaselineConfig() Config {
 	c.PriceTargetDrawsX = false
 	c.PriceCountedTokens = false
 	c.PriceLandCountedTokens = false
+	c.PriceEntersLandTokens = false
 	c.SacrificeReadsCountedTokens = false
 	c.PriceFreeChoiceValue = false
 	c.TopCardsFeedRevealDrain = false
@@ -10977,6 +11035,7 @@ func BaselineConfig() Config {
 	c.PriceTapOffers = false
 	c.PriceUpkeepDraws = false
 	c.TaxKeepsRemoval = false
+	c.AttackTaxKeepsRemoval = false
 	c.GiftDrawPayoffs = false
 	c.UnsupportedCasts = false
 	c.PriceUpkeepEdicts = false
@@ -11543,6 +11602,9 @@ type state struct {
 	enterSeen map[string]int
 	// menaceBlocks is Config.MenaceBlocks, for matchBlocks (#6610).
 	menaceBlocks bool
+	// sweepOnlyKeyword is Config.SweepOnlyKeyword, for sweepRemoves and
+	// sweepShare (only_keyword_sweep.go, #8100).
+	sweepOnlyKeyword bool
 	// menaceTwo is Config.MenaceNeedsTwo, for lethalCombatWith (#6724).
 	menaceTwo bool
 	// trimLethal is Config.TrimCountsLethalCombat under SearchLethal,
@@ -11838,9 +11900,10 @@ func (p *Policy) newState(in aiseat.Input) *state {
 	}
 	v := &in.View
 	st := &state{
-		landChoices:  in.Moves,
-		menaceBlocks: p.cfg.MenaceBlocks,
-		menaceTwo:    p.cfg.MenaceNeedsTwo,
+		landChoices:      in.Moves,
+		menaceBlocks:     p.cfg.MenaceBlocks,
+		sweepOnlyKeyword: p.cfg.SweepOnlyKeyword,
+		menaceTwo:        p.cfg.MenaceNeedsTwo,
 		// #7150
 		trimLethal:   p.cfg.SearchLethal && p.cfg.TrimCountsLethalCombat,
 		pendingBatch: p.cfg.SpreadTriggerPicks,
@@ -12293,6 +12356,9 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 	if d2, ok := p.freeBeforeHold(st, in.Moves, d); ok {
 		// #7060 (free_before_hold.go): a loyalty ability spends none of
 		// the held mana, so it is made before the hold's pass.
+		d, plan = d2, nil
+	} else if d2, ok := p.rollDieBeforeHold(st, in.Moves, d); ok {
+		// #8102 (planar_die_hold.go): and so does the free planar die.
 		d, plan = d2, nil
 	} else if d2, ok := p.loyaltyBeforeCast(st, in.Moves, d); ok {
 		// #7088 (loyalty_before_cast.go): a free plus ability before a

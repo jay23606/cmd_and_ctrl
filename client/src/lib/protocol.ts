@@ -5518,6 +5518,9 @@ export interface PurposeView {
   face_down?: number;
   // ADR 0129 §7: energy counters it gives its controller.
   energy?: number;
+  // #8104: the row makes its controller the monarch ("When this enters,
+  // you become the monarch").
+  becomes_monarch?: boolean;
   sweep?: SweepView;
   death_payoff?: boolean;
   // #6595: the death_payoff row also fires on another player's
@@ -5934,6 +5937,8 @@ export interface SweepView {
   damages_opponents?: boolean;
   defending_player?: boolean;
   spares_keyword?: string;
+  // #8100: only creatures of the class with this keyword are removed.
+  only_keyword?: string;
   opponents_only?: boolean;
   // #8025: the sweep happens only at an announced X of at least this.
   min_x?: number;

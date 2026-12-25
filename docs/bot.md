@@ -5273,6 +5273,22 @@ on the card with its token's body, and under `PriceXTokens`
 body before the purpose is priced. `heuristic-without:PriceXTokens`
 prices them as before.
 
+**Tokens an enters effect makes per land** (#8079). Avenger of
+Zendikar's enters trigger ("a 0/1 green Plant for each land you
+control") declared nothing, so every cast and every tutor priced it as a
+plain 5/5 (4.36) at any land count, and Finale of Devastation at about 22
+lands took Rampaging Baloths over it. The card now declares
+`tokens_counted: lands_you_control`, 0/1, on the card itself, as a
+permanent's enters effect (the catalog check allows that count on the
+card as well as on an activated row). Under `PriceEntersLandTokens`
+(`enters_land_tokens.go`) the Plants are counted off the lands the bot
+controls and priced as any declared token is (`tokensValue`): on the cast
+and wherever else the card's enters effect is priced, and on a search
+pick that puts the card onto the battlefield or into a hand that casts it
+by its next main phase. `heuristic-without:PriceEntersLandTokens` prices
+the body alone. A search pick still reads no other enters purpose (Old
+One Eye's Tyranid), which is #8079's second part.
+
 Loyalty a planeswalker cannot use is cheaper (#6665,
 `spare_loyalty.go`). A counter is worth `Weights.Loyalty` (0.40) up to
 the planeswalker's dearest fixed minus ability and one more, the counter
@@ -5531,6 +5547,15 @@ today's heuristic without it):
   not pay an opponent's card or token tax (Rhystic Study) with the mana that
   keeps its instant removal castable on the opponents' turns, when the removal,
   at the share `holdUp` gives held removal, is worth more than the tax's gift.
+- **`AttackTaxKeepsRemoval`** (`attack_tax_held.go`, #8101). The same for an
+  attack tax (CR 508.1h: Propaganda, Baird, Summon: Yojimbo's chapter II). A
+  taxed attack that is not an all-in kill is charged, for each instant the bot
+  can cast now and could not after the tax, its best removal pick at that
+  share. A whole swing (`attack_wide.go`) is charged the same for its members'
+  taxes together, as many as the mana pays for. In data84's seed 8484302 the
+  bot held three mana for Beast Within, then paid {2} each for Evolution Sage
+  and Yuma; Sage's tax left Beast Within payable, and Yuma's didn't. Now Yuma
+  stays home and the Beast Within is kept.
 Temple Bell's shared card (`judged-eb525546-2089-s0`) is `PriceFixedSymmetricDraws`' (#7764),
 and Mikokoro now declares `each_player_draws` for it too.
 
@@ -12440,6 +12465,19 @@ face or a planeswalk is worth and would otherwise tap its lands into the
 die every turn. `aiseat/planar_die_bot_test.go` holds both halves on a
 two-seat Planechase table of blank planes.
 
+The free roll is also taken before a hold (#8102, `RollDieBeforeHold`,
+`planar_die_hold.go`). When the main-phase decision is one of the four
+passes that keep mana up for an instant or a flash card (`hold up: …`,
+`plan: held …`, `hold for an opponent's turn: …`, `hold for the end step
+before my turn: …`), the `{0}` die is rolled first, as `FreeBeforeHold`
+does for a free loyalty ability. The roll spends none of the held mana, and
+the next window makes the hold again. Before it, 19 of the 20 turns in
+data85's 24 Planechase games on which the bot did not roll ended on such a
+pass. `boteval arena --planechase` plays an arena table with the Planechase
+option on and the dump's planes as the communal planar deck, as the live
+server does. Measured in
+[the measurement](bot-measurements/8102-the-free-planar-die-before-a-hold.md).
+
 ## Taking a card from the sideboard (ADR 0191)
 
 A deck's sideboard is the cards the seat owns outside the game
@@ -16180,6 +16218,22 @@ costs the life the opponents' declared "a creature dies" drains then take, and
 gains `LethalBonus` at a creature without which the first lethal attack to
 come, in turn order, no longer kills. `BaselineConfig()` turns it off;
 `heuristic-lowlifepickblind` seats today's heuristic without it.
+
+## A wipe at low life that stops the next lethal attack (#8077, S75)
+
+At 1 life against a 7/5 Demon that had hit it the turn before, the bot cast
+its commander over Austere Command's two creature modes, which killed the
+Demon (seed 8800306, round 9). A sweep is priced by the board it takes, less
+the wipe reserve, and that price does not say the creatures it takes are the
+ones about to kill the bot. With `Config.SweepStopsNextKill`
+(`sweep_stops_kill.go`), at `Weights.DangerLife` or less, a cast sweep gains
+`LethalBonus` when the creatures it removes whole make the first lethal attack
+to come, in turn order, no longer lethal. This is #7500's `stopsNextKill`
+check. The bot's own creatures that the sweep takes don't count as blockers.
+A partial sweep, a creature its controller saves for free and an
+attacking-creatures sweep don't count. `heuristic-without:SweepStopsNextKill`
+seats today's heuristic without it. See
+[the measurement](bot-measurements/8077-a-wipe-that-stops-the-next-kill.md).
 
 ## A suspend waits for the rock it can't be paid beside (#7483, S75)
 
