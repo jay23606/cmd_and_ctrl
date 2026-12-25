@@ -175,6 +175,12 @@ type Purpose struct {
 	// Untap all lands you control". What it buys is the mana those lands
 	// make again this turn, so a reader prices it by what that mana casts.
 	UntapsLands bool
+	// UntapsTargets is set on an activated row whose whole effect untaps
+	// its targets (#7627): Tezzeret the Seeker's "+1: Untap up to two
+	// target artifacts", Tyvar, Jubilant Brawler's "+1: Untap up to one
+	// target creature". A pick that is already untapped gains nothing
+	// from it, so a reader prices only the tapped ones.
+	UntapsTargets bool
 	// SelfMills is set on an activated row whose effect mills its
 	// controller's own library (#7175): Skola Grovedancer's "{2}{G}: Mill a
 	// card." 1. Not a payoff, but cards the library loses, which a nearly
@@ -2147,9 +2153,12 @@ type TargetPurpose struct {
 	// controller that is a copy of its picked permanent and nothing else
 	// (CR 707.2, #7575): Stolen Identity. The copy is legendary when the
 	// permanent is, so a reader can see that the legend rule (CR 704.5j)
-	// takes it from a player who already has one. A copy with an exception
-	// ("except it isn't legendary", "except it's a 1/1 green Frog") or one
-	// that leaves at the end step does not declare it. Declared only on a
+	// takes it from a player who already has one. The red "copy with
+	// haste" spells (Heat Shimmer, Electroduplicate, Twinflame, #8072)
+	// declare it too: their exception only adds haste, an end-step
+	// sacrifice or exile, or the artifact type, and the legend rule takes
+	// the copy at once. Any other exception ("except it isn't legendary",
+	// "except it's a 1/1 green Frog") does not declare it. Declared only on a
 	// clause that can pick a permanent, and on no other change to the same
 	// pick.
 	MakesTokenCopy bool
@@ -3268,6 +3277,7 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		EachPlayerDraws:     p.EachPlayerDraws + o.EachPlayerDraws,
 		ControllerLosesLife: p.ControllerLosesLife + o.ControllerLosesLife,
 		UntapsLands:         p.UntapsLands || o.UntapsLands,
+		UntapsTargets:       p.UntapsTargets || o.UntapsTargets,
 		RefundsLands:        p.RefundsLands + o.RefundsLands,
 		ReturnsLandsToHand:  p.ReturnsLandsToHand + o.ReturnsLandsToHand,
 		SelfMills:           p.SelfMills + o.SelfMills,

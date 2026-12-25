@@ -713,6 +713,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 				rowTargets = st.dropRegoads(rowTargets)
 			}
 		}
+		// #7627: an untap row's pick that is already untapped
+		// (untap_up_to.go).
+		if p.cfg.UntapPicksSkipUntapped && !across && src != nil {
+			rowTargets = st.dropUntappedPicks(rowPurpose(src, cp.AbilityIndex), rowTargets)
+		}
 		// #7022: a steal from the opponent the attack kills this turn
 		// (owner_leaves.go).
 		if row := rowAt(src, cp.AbilityIndex); !across && row != nil && stealLabel(row.Label) && p.onlyDoomedSteals(st, rowTargets) {
@@ -1770,6 +1775,12 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		if fed > 0 {
 			finisherWhy += " (an upkeep edict takes it)"
 		}
+		// #8078 (held_sweep_body.go): and the body its own castable wipe
+		// would take.
+		if hv, why := p.heldSweepBodyCost(st, m, card, cp); hv > 0 {
+			v -= hv
+			finisherWhy += why
+		}
 		// #7150: and what a draw that untaps its lands does (refunded_draw.go).
 		v += p.refundedDrawPayoffs(st, m)
 		// #7653: the token copy a paid offspring cost makes (offspring.go).
@@ -2461,9 +2472,13 @@ func (st *state) cardTargetValue(cfg Config, id string) float64 {
 		base += st.clockShield(cfg, c)
 		// #7214 (lord_anthem.go): what a lord's anthem gives.
 		base += st.anthemLoss(cfg, c)
+		// #8103 (rock_removal_turns.go): a rock's mana over the rounds left.
+		base = max(base, st.rockRemovalFloor(cfg, c))
 		// #6699 (mana_denial.go): mana its controller has nothing to
 		// spend on.
 		base *= st.manaDenialShare(cfg, c)
+		// #8103: the bot's own Auras go with it.
+		base -= st.ownAurasLost(cfg, c)
 		if cfg.PriceSagaChapters {
 			// #6719 (saga_chapters.go): the chapters a Saga has left.
 			base *= sagaShareLeft(c)

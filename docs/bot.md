@@ -989,7 +989,11 @@ Four picks used `cardValue`, a card's worth as a board piece:
   bot's hand (Dragonlord Ojutai, Dig Through Time, Professor Onyx) prices it
   as a card in hand (`nonlandKeepValue`). An instant the bot can cast is
   worth at least a card (`Weights.Hand`), and one it can't cast yet is
-  discounted once, however far off it is. A land or a plain mana rock is a
+  discounted once while it is at most two mana short (counting the lands in
+  hand). Past that, `LookPickFarDiscount` (#7623) takes `DistanceDiscount`
+  again for each mana, so Professor Onyx's +1 at four lands no longer takes
+  an 11-mana Worldspine Wurm over a castable Nightmare Shepherd (bot48, seed
+  7880005). A land or a plain mana rock is a
   spare (0.30 a mana) with seven sources, with two lands in hand, or with one
   land in hand and five sources.
 - `PriceGraveyardSearch`: a search into the bot's graveyard (Entomb, Buried
@@ -3745,6 +3749,21 @@ rows. judged39 saw Kiora's Follower untap an untapped Chasm Skulker over
 cracking a Clue (`judged-fb7e8856-1889-s2`). `heuristic-untapuntapped`
 seats today's heuristic without the rule.
 
+### An untap row's already-untapped pick adds nothing (#7627, S75)
+
+`Config.UntapPicksSkipUntapped` (on, `untap_up_to.go`) covers the rows
+`IdleUntapPicks` leaves out: planeswalker untaps of "up to N" targets,
+where the loyalty is still worth having with no pick (Tezzeret the
+Seeker's +1, Tyvar, Jubilant Brawler's +1, Teferi, Temporal Archmage's −1,
+Teferi, Timebender's +2, Kiora, Master of the Depths' +1, Nissa, Genesis
+Mage's +2). Each row declares `untaps_targets` on the card, and a pick
+that is already untapped is dropped before the targets are priced, so a
+tapped pick wins and an untapped one is priced as no pick. Off, each
+untapped pick of the bot's own added `OwnPermanentTarget`, and bot68 and
+data69 counted 83 of 92 walker untaps that untapped only untapped
+permanents. `heuristic-without:UntapPicksSkipUntapped` seats today's
+heuristic without it.
+
 ### An undeclared bullet's player pick on a value row (#7421, S75)
 
 `Config.UndeclaredModePicks` (on, `mode_player_pick.go`). Survivor's Med
@@ -3970,6 +3989,15 @@ and `heuristic-without:<Switch>` seats today's heuristic without it:
   the bot holds a sweep it wants and can pay for next turn is priced on
   that sweep's deaths, a saga's first chapter included (The Night of the
   Doctor).
+- `Config.HeldSweepChargesBody` (`held_sweep_body.go`, #8078): in the bot's
+  own main phase, a permanent cast is charged the share of its body that a
+  sweep in hand removes whole, times its permanent value. That applies when
+  the sweep is offered and payable now, the mana does not pay both, and the
+  sweep's best cast on offer is priced at 4.0 or more. Kynaios and Tiro no
+  longer goes down beside a Supreme Verdict priced +6.54 that kills him the
+  next turn. A turn-3 Day of Judgment at +3.01 into four small creatures is
+  still held, and the commander is cast. See
+  [the measurement](bot-measurements/8078-a-body-before-its-own-wipe.md).
 - `Config.ShrinkTheFodder` (`shrink_picks.go`): with a sacrifice in reach,
   -1/-1 counters go on the creature the bot is about to sacrifice.
 
@@ -3983,6 +4011,19 @@ and `heuristic-without:<Switch>` seats today's heuristic without it:
   rock with no other ability counts half when its controller has more than
   `LandsWanted` mana sources and at most one card in hand. The leader's
   ninth land is worth less than a rock of a seat with cards to cast.
+- `Config.RemovalPricesRockTurns` (`rock_removal_turns.go`, #8103): in a
+  choice window, where every answer is a pick and no hold is on offer (a
+  trigger's target), an opposing pure mana rock is worth at least its
+  repeatable mana times `SpellPerMana` for each round before round 8. Sol
+  Ring on round 4 is 4.80, over a tapped 2/2 at 4.15; it was 1.85, one
+  turn's mana, and Summon: Yojimbo's chapter I exiled the 2/2
+  (`judged-d4271053-510-s3`). Casts and activations keep the old price,
+  because there the pick is also weighed against holding the removal. With
+  the floor there, the bot fired Seal of Cleansing at a Talisman on round 2
+  and Assassin's Trophy at Sol Ring, both positions that strong players
+  hold. A pick also loses the value of each Aura the bot controls on it,
+  since the Aura goes to the graveyard when its host leaves.
+  `heuristic-without:RemovalPricesRockTurns` turns it off.
 
 ### A blocker that grows, and a blocker that keeps its counters (#7730, #7726, S75)
 
@@ -5916,6 +5957,19 @@ triggered ability still goes first. Cracking a
 noncreature permanent that sacrifices itself for a land (Wayfarer's
 Bauble) now counts as a ramp cast. `BaselineConfig` leaves all three
 switches off.
+
+**A spent enters row is no engine** (`Config.TrinketSkipsSpentRows`,
+`ramp_first_minor.go`, #7711). A triggered row the view marks as having had
+its one chance to fire (`spent`, #7619, or `enters`, #7637) no longer makes
+a noncreature permanent an engine, so Ransom Note, a Clue whose "when this
+enters, surveil 1" is long gone, is a trinket and Thought Vessel goes before
+Kolaghan's Command at it. A row with any other trigger keeps the permanent
+an engine. `judged-1a87e343-417-s2` stays a known miss because its frozen
+view predates both marks; `TestSpentCluePosition` passes it with the marks
+a live view sends. `idleEntersCost` still charges the first unmarked
+trigger: charging only an `enters` row lost `judged-2eb709a2-589-s1`, whose
+frozen The Master of Keys predates the mark too.
+`heuristic-without:TrinketSkipsSpentRows` turns it off.
 
 **A Food's life after the next swing** (`Config.FoodReadsThreat`,
 `food_treasure.go`, #7475). #6901's `FoodByLife` priced Tireless

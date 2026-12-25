@@ -1040,6 +1040,14 @@ type Config struct {
 	// (library_pick_answer.go, #7623). Needs LibraryPicksByHand. On in
 	// DefaultConfig; off in BaselineConfig.
 	LookPicksPriceAnswers bool
+	// LookPickFarDiscount discounts a card taken from a look into hand by
+	// DistanceDiscount for each mana it is short past lookPickNearShort,
+	// on top of libraryPickValue's one step (library_pick.go, #7623). Off
+	// (the baseline and `heuristic-without:LookPickFarDiscount`) a card
+	// seven mana short lost one step, as one two short does, and Professor
+	// Onyx's +1 took an 11-mana Worldspine Wurm at four lands over a
+	// castable Nightmare Shepherd (bot48, seed 7880005).
+	LookPickFarDiscount bool
 	// LookWantsAnswer prices a removal spell taken from a library look into
 	// hand by the best permanent it could remove, while the hand holds no
 	// removal for it (look_answer.go, #7147). On in DefaultConfig; off in
@@ -3542,6 +3550,13 @@ type Config struct {
 	// `heuristic-without:SweepStopsNextKill`) a wipe at low life is priced
 	// by the board it takes, as at any life.
 	SweepStopsNextKill bool
+	// HeldSweepChargesBody charges a permanent cast in the bot's own main
+	// phase the share of its body that a sweep in hand would remove, when
+	// that sweep is payable now but not beside the body and is worth
+	// casting on today's board (held_sweep_body.go, #8078, bot88). Off (the
+	// baseline and `heuristic-without:HeldSweepChargesBody`) the body is
+	// priced alone, and the bot can cast its commander into its own wipe.
+	HeldSweepChargesBody bool
 	// CastBeforeLoot charges an activation that discards on resolution
 	// (Lord Windgrace's +2) what each card it must discard is worth to
 	// keep, when the window also offers that card's cast
@@ -7267,6 +7282,14 @@ type Config struct {
 	// sacrifices, and Go for the Throat was held with Questing Beast,
 	// Titania and Goreclaw in reach.
 	PriceCasualtyCopy bool
+	// TrinketSkipsSpentRows reads the view's spent mark on triggered rows
+	// (ramp_first_minor.go's trinket, #7711): a spent row (rowSpent) on a
+	// noncreature permanent does not make it an engine, so removal at a
+	// Clue whose enters trigger has fired waits behind ramp on turns 2 and
+	// 3. Off (the baseline and the arena's
+	// `heuristic-without:TrinketSkipsSpentRows`) every triggered row makes
+	// an engine.
+	TrinketSkipsSpentRows bool
 	// ChargeExileSelf charges a row of the bot's own that exiles its
 	// source from the battlefield as a cost for that source, as a
 	// sacrifice of it is charged (exile_self_cost.go, #3615 judged44). Off
@@ -7406,6 +7429,16 @@ type Config struct {
 	// keeps the flat activation price, and Kiora's Follower untapped an
 	// untapped Chasm Skulker over cracking a Clue.
 	IdleUntapPicks bool
+	// UntapPicksSkipUntapped prices a row that declares UntapsTargets
+	// (Tezzeret the Seeker's "+1: Untap up to two target artifacts",
+	// Tyvar, Jubilant Brawler's "+1: Untap up to one target creature")
+	// without the picks that are already untapped: untapping them does
+	// nothing, so a tapped pick, or no pick, wins (untap_up_to.go, #7627).
+	// Off (the baseline and `heuristic-without:UntapPicksSkipUntapped`)
+	// each pick of the bot's own adds OwnPermanentTarget whatever its
+	// state, and the walkers untapped untapped permanents in 83 of 92
+	// activations (bot68, data69).
+	UntapPicksSkipUntapped bool
 	// UntapSwapIsIdle prices a "{T}: Untap another target permanent." row
 	// aimed at another of the bot's tapped untappers, no bigger than the
 	// source, below passing: one of the two stays tapped, so it nets
@@ -7729,6 +7762,13 @@ type Config struct {
 	// worth when its controller is flooded, with a card in hand at most
 	// (mana_denial.go, #6699).
 	ManaDenialByHand bool
+	// RemovalPricesRockTurns prices a removal pick at an opposing pure
+	// mana rock by its mana over the rounds before round 8, SpellPerMana a
+	// mana a round, and charges the bot's own Auras on a pick
+	// (rock_removal_turns.go, #8103). Off (the baseline and the arena's
+	// `heuristic-without:RemovalPricesRockTurns`) a rock is about one
+	// turn's mana, and Summon: Yojimbo exiled a 2/2 over Sol Ring.
+	RemovalPricesRockTurns bool
 	// SpecialYieldsToRamp prices a special action that costs mana (suspend,
 	// foretell, plot) just below a mana source cast on offer that the
 	// turn's mana cannot pay beside it (special_yield.go, #3615 judged46).
@@ -8670,7 +8710,9 @@ func DefaultConfig() Config {
 		PriceColoredSweeps:  true,
 		SweepXFloor:         true,
 		// #8077: at low life, the wipe that stops the next lethal attack.
-		SweepStopsNextKill:   true,
+		SweepStopsNextKill: true,
+		// #8078: a body cast in place of its own castable wipe pays for it.
+		HeldSweepChargesBody: true,
 		SurviveSavesByThreat: true,
 		PriceNinjutsu:        true,
 		// #7009: encore, unearth and Skeleton Crew by what they return.
@@ -9422,6 +9464,8 @@ func DefaultConfig() Config {
 		TutorPicksByHand: true,
 		// #7623: removal picked into hand is worth what it removes.
 		LookPicksPriceAnswers: true,
+		// #7623: a look's pick far from castable is discounted per mana.
+		LookPickFarDiscount: true,
 		// #7147: a looked-at removal is worth what it would remove.
 		LookWantsAnswer: true,
 		// #7411: a tutor's pick reads the board.
@@ -9984,6 +10028,8 @@ func DefaultConfig() Config {
 		PreventShieldsHelpPick: true,
 		// #7719: casualty's copy is priced.
 		PriceCasualtyCopy: true,
+		// #7711: a spent enters row does not make an engine.
+		TrinketSkipsSpentRows: true,
 		// judged44: a row that exiles its own source pays for it.
 		ChargeExileSelf: true,
 		// #7450: a lone attacker's exalted and double strike in the kill.
@@ -10028,6 +10074,8 @@ func DefaultConfig() Config {
 		ZeroXDamageIsEmpty: true,
 		// judged39: an untap of an untapped permanent nets nothing.
 		IdleUntapPicks: true,
+		// #7627: an untap row's already-untapped pick adds nothing.
+		UntapPicksSkipUntapped: true,
 		// #8081: two untappers untapping each other net nothing.
 		UntapSwapIsIdle: true,
 		// judged41: Carpet of Flowers at the seat with the Islands.
@@ -10121,6 +10169,8 @@ func DefaultConfig() Config {
 		ShrinkTheFodder:       true,
 		OpposingEntryCounters: true,
 		ManaDenialByHand:      true,
+		// #8103: an opposing rock's mana over the rounds left.
+		RemovalPricesRockTurns: true,
 		// judged46: a suspend waits for the mana rock it can't be paid beside.
 		SpecialYieldsToRamp: true,
 		// data57: Selective Obliteration names the colour that keeps the most.
@@ -10774,6 +10824,7 @@ func BaselineConfig() Config {
 	c.PriceColoredSweeps = false
 	c.SweepXFloor = false
 	c.SweepStopsNextKill = false
+	c.HeldSweepChargesBody = false
 	c.CastBeforeLoot = false
 	c.PlanHandDiscardsLast = false
 	c.PriceMayRummage = false
@@ -11173,6 +11224,7 @@ func BaselineConfig() Config {
 	c.LibraryPicksByHand = false
 	c.TutorPicksByHand = false
 	c.LookPicksPriceAnswers = false
+	c.LookPickFarDiscount = false
 	c.LookWantsAnswer = false
 	c.TutorReadsBoard = false
 	c.TutorSeesWipeKills = false
@@ -11312,6 +11364,7 @@ func BaselineConfig() Config {
 	c.ChargeCreatureSelfSacrifice = false
 	c.PreventShieldsHelpPick = false
 	c.PriceCasualtyCopy = false
+	c.TrinketSkipsSpentRows = false
 	c.ChargeExileSelf = false
 	c.LoneAttackGrants = false
 	c.AmassedArmyDamagePicks = false
@@ -11336,6 +11389,7 @@ func BaselineConfig() Config {
 	c.RaceSendsFreeExtras = false
 	c.ZeroXDamageIsEmpty = false
 	c.IdleUntapPicks = false
+	c.UntapPicksSkipUntapped = false
 	c.PickCountsTargetsPermanents = false
 	c.UndeclaredModePicks = false
 	c.IdleUntapPayments = false
@@ -11391,6 +11445,7 @@ func BaselineConfig() Config {
 	c.ShrinkTheFodder = false
 	c.OpposingEntryCounters = false
 	c.ManaDenialByHand = false
+	c.RemovalPricesRockTurns = false
 	c.SpecialYieldsToRamp = false
 	c.PriceColorKeep = false
 	c.PriceClashKeep = false
@@ -11596,6 +11651,10 @@ func (p *Policy) Reset() {
 // under a millisecond on a four-player board, which is what keeps
 // the policy inside MaxThink with room to spare.
 type state struct {
+	// choiceWindow is set while decideChoice prices the answers to a
+	// pending choice, whose every answer is a pick: no hold is on offer
+	// (rock_removal_turns.go, #8103).
+	choiceWindow bool
 	// enterSeen is Policy.enterSeen as this decision began: the
 	// creature_enters damage a card name's rows declared when last seen
 	// this game (#6923, mass_return.go). Read only.
@@ -11628,7 +11687,10 @@ type state struct {
 	wardReadsAttached bool
 	// landChoices are the legal drops whose sequencing can differ (#4317).
 	landChoices []legal.Move
-	landUnlocks map[string]bool
+	// heldSweepCasts memoizes heldSweepCast: a held sweep's best cast on
+	// offer this decision, by its instance (#8078, held_sweep_body.go).
+	heldSweepCasts map[string]heldSweepCastOffer
+	landUnlocks    map[string]bool
 	// landSpend caches landRaisesSpend by land instance (#6765).
 	landSpend map[string]bool
 	// landTwoTurns caches taplandNowOverTwoTurns by "slow/fast" land
