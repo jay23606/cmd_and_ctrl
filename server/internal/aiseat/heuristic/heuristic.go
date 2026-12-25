@@ -1610,6 +1610,13 @@ type Config struct {
 	// attaches and holds unattach rows whose benefit is not modelled (#4321).
 	// Off preserves the flat activation price for arena comparisons.
 	PriceReconfigure bool
+	// FirstEquipAtRest ranks, under PriceAttachHosts, the first equip of an
+	// Equipment against the best host the #2449 move rule would leave it
+	// on (attach_host.go's attachRestShortfall, #7864), and charges a host
+	// the move rule would take it off again a little more. Off, the first
+	// equip and the move rule could pick different hosts, and the bot paid
+	// the equip twice in one main phase.
+	FirstEquipAtRest bool
 	// PriceAttachHosts prices the first equip of an Equipment and the
 	// cast of a buff Aura at one of the bot's creatures by what the
 	// attachment's static grant adds to that creature against the best
@@ -4490,6 +4497,14 @@ type Config struct {
 	// loyalty). Off (the baseline) every creature outside the swing stays
 	// home unless raceFreeExtra sends it.
 	RaceSpareKillsWalker bool
+	// WalkerBounceOff prices a vigilant attack at an opponent's
+	// planeswalker that bounces off its controller's blockers as
+	// AttackBounceOff prices one at a player, plus the share of loyalty it
+	// takes when it is not blocked, and lets it be sent as an attack with
+	// nothing to lose (attack_walker_bounce.go, #7611,
+	// judged-41b97135-1738-s3). Needs AttackBounceOff. Off (the baseline)
+	// such an attack is worth nothing and the bounce-off goes at a player.
+	WalkerBounceOff bool
 	// WideKeepsOpenSeats holds the swing of several attackers
 	// (attack_wide.go) to AttackOpenSeats' rule: an attacker with a seat
 	// where nothing can block it does not join a swing at a seat that can
@@ -4900,6 +4915,14 @@ type Config struct {
 	// keeps the flat activation price. On in DefaultConfig; off in
 	// BaselineConfig.
 	PriceAdapt bool
+	// AdaptReadsCostClause reads an adapt row by its declared
+	// Purpose.Adapt (adapt.go, #8001): Pteramander's and Etherium
+	// Pteramander's rows, whose labels go on after "Adapt 4." with a cost
+	// reduction. Off, `adaptRe` misses them, so the
+	// row is priced by its declared source counters even with the
+	// counters already on, and taken last as a mana sink. On in
+	// DefaultConfig; off in BaselineConfig.
+	AdaptReadsCostClause bool
 	// PriceMonstrosityX prices a "Monstrosity X." row of the bot's own
 	// creature by the X counters the move announces, as a declared
 	// Monstrosity N is priced (source_counter.go, #7010): Hydra
@@ -6694,6 +6717,13 @@ type Config struct {
 	// taken (block_fog.go, #3615 blocks1). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-chumpunderfog`.
 	BlockHeldFog bool
+	// BlockReadsPlayerShields reads GameView.PlayerShields in a block: a
+	// shield already up that prevents all (combat) damage to the bot
+	// this turn leaves no life to block for, unless damage can't be
+	// prevented (block_player_shield.go, #7728: Selfless Squire chumping
+	// Titania under its own shield). Off (the baseline and
+	// `heuristic-without:BlockReadsPlayerShields`) the damage counts.
+	BlockReadsPlayerShields bool
 	// HeldFogReadsCantCast leaves a held Fog stamped `cant_cast` out of
 	// BlockHeldFog's test (block_fog.go, #3615 judged25): under an
 	// opponent's "your opponents can't cast spells during your turn"
@@ -7037,6 +7067,14 @@ type Config struct {
 	// `heuristic-becomecopyflat`) every candidate keeps the flat
 	// OwnPermanentTarget, and the Imitator copied Ripjaw Raptor over a 7/7.
 	PriceBecomeCopyPicks bool
+	// PriceBecomeCopyRows prices an activated row of the bot's own whose
+	// source becomes a copy of its pick until end of turn (Mirage Mirror,
+	// Mirror of the Forebears) by the body it becomes for the combat left
+	// this turn, never at a legend the bot controls and never twice in one
+	// window (become_copy_row.go, #8087). Off (BaselineConfig and the
+	// arena's `heuristic-without:PriceBecomeCopyRows`) its pick is priced
+	// as an undeclared pick: an opponent's permanent as removed.
+	PriceBecomeCopyRows bool
 	// CopyPickReadsSetSize prices a token copy that has the total size of
 	// the creatures on offer (Benthic Anomaly) at that size, whichever one
 	// it copies (copy_set_size.go, #7621). Off (the baseline) each
@@ -8137,6 +8175,8 @@ func DefaultConfig() Config {
 		// #4302: a change until end of turn, priced by what it does now.
 		PriceTemporaryEffects: true,
 		PriceReconfigure:      true,
+		// #7864: a first equip onto a host the move rule leaves it on.
+		FirstEquipAtRest: true,
 		// #7205: an attachment's host by what its grant adds there.
 		PriceAttachHosts: true,
 		// #7618: a free +1/+1 counter where it does the most.
@@ -8864,6 +8904,8 @@ func DefaultConfig() Config {
 		RaceSpareKillsWalker: true,
 		WideKeepsOpenSeats:   true,
 		AttackGangFullWorth:  true,
+		// #7611: a vigilant bounce-off goes at the planeswalker.
+		WalkerBounceOff: true,
 		// #7284: and yields while no crack-back comes near a kill.
 		ReserveYieldsToCrackBack: true,
 		FightRowsHarmOwn:         true,
@@ -8955,6 +8997,8 @@ func DefaultConfig() Config {
 		PassingControlSparesOwner: true,
 		// #6665: adapt by its counters.
 		PriceAdapt: true,
+		// #8001: and an adapt row with a cost clause after it.
+		AdaptReadsCostClause: true,
 		// #7010: Monstrosity X by its announced X.
 		PriceMonstrosityX: true,
 		// #3615: an edict row by what the opponents sacrifice.
@@ -9756,6 +9800,8 @@ func DefaultConfig() Config {
 		BlockKillSaves: true,
 		// blocks1: no chump under a held Fog.
 		BlockHeldFog: true,
+		// #7728: a shield already up.
+		BlockReadsPlayerShields: true,
 		// judged25: a Fog the table stops casting is no Fog.
 		HeldFogReadsCantCast: true,
 		// data66: a Fog the open mana's colours can't pay is no Fog.
@@ -9852,6 +9898,8 @@ func DefaultConfig() Config {
 		CounterPickReadsEachOf: true,
 		// #7315: a "becomes a copy of" pick by the body it copies.
 		PriceBecomeCopyPicks: true,
+		// #8087: Mirage Mirror by the body it becomes for the turn.
+		PriceBecomeCopyRows: true,
 		// #7621: a copy with the total size has it whichever it copies.
 		CopyPickReadsSetSize: true,
 		// #7621: and a chosen copy is a new token, legend rule and all.
@@ -10217,6 +10265,7 @@ func BaselineConfig() Config {
 	// #4302: a change until end of turn priced as an ordinary target.
 	c.PriceTemporaryEffects = false
 	c.PriceReconfigure = false
+	c.FirstEquipAtRest = false
 	// #7205: the first equip was flat on every host.
 	c.PriceAttachHosts = false
 	// #7618: a gift of counters goes on the first creature listed.
@@ -10387,6 +10436,7 @@ func BaselineConfig() Config {
 	c.BlockPairLeadsBest = false
 	c.BlockKillSaves = false
 	c.BlockHeldFog = false
+	c.BlockReadsPlayerShields = false
 	c.HeldFogReadsCantCast = false
 	c.HeldFogPaysColors = false
 	c.SplitHalfCasts = false
@@ -10817,6 +10867,7 @@ func BaselineConfig() Config {
 	c.ReserveYieldsToWalkerKill = false
 	c.WalkerKillBeforeAttrition = false
 	c.RaceSpareKillsWalker = false
+	c.WalkerBounceOff = false
 	c.WideKeepsOpenSeats = false
 	c.AttackGangFullWorth = false
 	c.ReserveYieldsToCrackBack = false
@@ -10873,6 +10924,7 @@ func BaselineConfig() Config {
 	c.KeepAnswerForPassing = false
 	c.PassingControlSparesOwner = false
 	c.PriceAdapt = false
+	c.AdaptReadsCostClause = false
 	c.PriceMonstrosityX = false
 	c.PriceEdictRows = false
 	c.ChargeGrantedSacrifice = false
@@ -11184,6 +11236,7 @@ func BaselineConfig() Config {
 	c.CounterPickReadsSummary = false
 	c.CounterPickReadsEachOf = false
 	c.PriceBecomeCopyPicks = false
+	c.PriceBecomeCopyRows = false
 	c.CopyPickReadsSetSize = false
 	c.ChosenCopyIsNewToken = false
 	c.CopyPickSeesEnterTrigger = false

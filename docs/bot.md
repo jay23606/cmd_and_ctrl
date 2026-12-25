@@ -12800,6 +12800,30 @@ died, where Faerie Mastermind's chump on Aetherborn Marauder left it on 3.
 `heuristic-without:HeldFogPaysColors` turns it off; `BaselineConfig()`
 leaves it off.
 
+### No chump under a shield already up (#7728, S75)
+
+`block_fog.go` reads a Fog still in hand. A shield already up was only
+the banner's label (`damage_shields: ["Selfless Squire"]`), with no
+protected player or scope, so at 9 life facing 20 the bot chumped Titania
+with the Selfless Squire whose own enters trigger had already prevented
+all damage to it this turn, and would have grown the Squire by 20
+(`judged-e1855174-1447-s3`).
+
+The view now carries `player_shields` (additive, `GameView.PlayerShields`,
+`game.PlayerDamageShields`): one entry per live shield that prevents all
+damage, or all combat damage, that would be dealt to a player this turn
+from any source, with the protected player's id ("" for every player, a
+cast Fog). A shield against one source, a charged one or one on
+permanents only is not listed.
+
+`Config.BlockReadsPlayerShields` (on, `block_player_shield.go`): with one
+on the bot or on every player, and no "damage can't be prevented" effect
+live, no attacker connects. A block saves no life, poison, commander
+damage or crown, and is priced only for what it kills and loses.
+`heuristic-without:BlockReadsPlayerShields` seats today's heuristic
+without it; `BaselineConfig()` turns it off.
+[Measurement](bot-measurements/7728-block-reads-player-shields.md).
+
 ### A double striker's two hits in a block (#3615 blocks1, S75)
 
 `decideBlock` read the damage coming at the bot as each attacker's
@@ -14390,6 +14414,21 @@ With `Config.AttackBounceOff` (on, `attack_bounce_off.go`):
 - Like an attack at an open seat, the best bounce-off attack above zero
   with no downside is sent when no attack clears `PassThreshold`.
 
+A vigilant bounce-off at an opponent's planeswalker is priced the same way
+(`Config.WalkerBounceOff`, #7611, on; off in `BaselineConfig`;
+`attack_walker_bounce.go`). The walker price had the defender's best block
+keep the whole loyalty, so an attack every block stops was worth exactly
+nothing there, and the bounce-off went at a player. In
+`judged-41b97135-1738-s3` the vigilant 1/5 Ms. Bumbleflower attacked a
+player on 37 for 1 beside that player's Garruk, Cursed Huntsman on 2
+loyalty, though the same blockers stopped it either way. Now such an
+attack, under the same checks, is worth 0.10 plus 0.10 times the share of
+the loyalty it takes unblocked, so it outbids the player's bounce-off and
+still no attack that deals damage, and it is sent as the attack with
+nothing to lose. `heuristic-without:WalkerBounceOff` seats today's
+heuristic with it off. The games are in
+[the measurement](bot-measurements/7611-a-vigilant-bounce-off-at-a-planeswalker.md).
+
 A row that counts its tokens off its source as it fires
 (`tokens_counted`, as Elenda's dies trigger does, #6917) is priced with
 `Config.AttackCountedTokens` (#7381, on; off in `BaselineConfig` and the
@@ -15276,6 +15315,28 @@ declares, or 0.60, half a card, when it declares none, as every Equipment
 row does today. The best host still keeps the old price, and a move
 between two of the bot's creatures is not affected.
 `heuristic-without:PriceHostTriggers` turns it off.
+
+**A first equip goes on a host the move rule leaves it on**
+([#7864](https://github.com/krakenhavoc/cmd_and_ctrl/issues/7864),
+`Config.FirstEquipAtRest`, `attach_host.go`). The first equip ranks hosts by
+what the grant adds to each, and the #2449 move rule moves an Equipment to a
+creature whose body is worth more than its host's with the Equipment. When the
+two disagreed the bot paid the equip twice in one main phase: Sword of Fire and
+Ice onto a 2/1 Inspiring Overseer, then onto Aurelia (who already had
+protection, so the shield went uncounted), and Sword of Feast and Famine onto a
+4/4 Monk, then onto an 8/6 Loyal Warhound. A host the move rule would take the
+Equipment off again (`equipRestsOn`: another legal host's `CreatureValue` beats
+this one with the grant; a fresh creature that needs a haste Equipment to
+attack stays put, as `hostNeedsHaste` says) now has the second equip taken off
+its gain, 0.1 plus 0.2 per mana of the equip cost, and the shortfall is
+measured against the best host so priced. A kill this turn's attack makes still
+wins (Sword of the Animist on the 2-power attacker that puts 5 through). The
+best host it stays on keeps the flat price. The same switch keeps the move rule
+from undoing #7669's host-trigger pricing (`triggerHoldsHost`): before the
+bot's attack, an Equipment whose row waits on its host's attack or combat
+damage (Mage Slayer, Sword of the Animist) is not moved off a host that can
+still fire it this turn onto one that can't. `BaselineConfig()` turns it off;
+`heuristic-without:FirstEquipAtRest` in the arena.
 
 The same switch covers two more moves. An Equipment's own trigger that
 attaches it ("When Embercleave enters, attach it to target creature you

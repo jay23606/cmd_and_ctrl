@@ -1417,6 +1417,13 @@ type Purpose struct {
 	// activator.
 	SourceCounters int
 
+	// Adapt is the N of an activated row's "Adapt N" (CR 701.46a: if the
+	// source has no +1/+1 counters on it, put N on it), declared where the
+	// row's label goes on after the keyword (#8001): Pteramander's and
+	// Etherium Pteramander's "Adapt 4. This ability costs {1} less…" 4. A
+	// reader prices the row as nothing once the source has a counter.
+	Adapt int
+
 	// TeamPump is what an activated row gives each creature its
 	// controller controls until end of turn, with no target (#4320):
 	// Purphoros, God of the Forge's "{2}{R}: Creatures you control get
@@ -3025,6 +3032,11 @@ const (
 	// SweepCountPermanentCardsInYourGraveyard counts the permanent cards
 	// in its controller's graveyard (Terror Tide's fathomless descent).
 	SweepCountPermanentCardsInYourGraveyard SweepCount = "permanent_cards_in_your_graveyard"
+	// SweepCountCountersOnSource counts the counters on the ability's
+	// source as it resolves: Mount Keralia's "damage equal to the number
+	// of pressure counters on it" (#8082). The kind isn't named; a reader
+	// that can't see the source takes it as unknown.
+	SweepCountCountersOnSource SweepCount = "counters_on_source"
 )
 
 // SweepCounts lists every SweepCount. The registration guard reads it.
@@ -3032,6 +3044,7 @@ var SweepCounts = []SweepCount{
 	SweepCountSubtypeYouControl, SweepCountTargetPower,
 	SweepCountArtifactCreaturesYouControl, SweepCountDomain,
 	SweepCountCardTypesInYourGraveyard, SweepCountPermanentCardsInYourGraveyard,
+	SweepCountCountersOnSource,
 }
 
 // SweepMatches lists every SweepMatch, in declaration order. The
