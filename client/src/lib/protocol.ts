@@ -5912,6 +5912,8 @@ export interface SweepView {
   defending_player?: boolean;
   spares_keyword?: string;
   opponents_only?: boolean;
+  // #8025: the sweep happens only at an announced X of at least this.
+  min_x?: number;
   partial?: boolean;
   // #7682: what the sweep gives the players whose permanents it takes.
   returns?: SweepReturnView;
@@ -6461,6 +6463,13 @@ export interface CardFaceView extends CastSurfaceView {
    * another card. Its front image (face 0). Absent on every printed face.
    */
   scryfall_id?: string;
+  /**
+   * #8034: what a cast of this face does (ADR 0126), read off the face's
+   * own catalog key. Present on a castable face other than the one that is
+   * up (Earth, Heaven // Earth's aftermath half, in a graveyard). Absent on
+   * every other face, and when the face declares nothing.
+   */
+  purpose?: PurposeView;
 }
 
 export interface NoUntapView {

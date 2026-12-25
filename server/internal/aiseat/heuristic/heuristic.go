@@ -78,6 +78,14 @@ type Config struct {
 	// LandDropColours. On in DefaultConfig; off in BaselineConfig and the
 	// arena's `heuristic-nolandtext`.
 	LandDropReadsText bool
+	// HoldExileLand (#8031, exile_land_hold.go) keeps a land whose entry
+	// exiles a target player's graveyard (Bojuka Bog) in hand while an
+	// opponent shows a reanimation engine, another land is in hand and no
+	// opposing graveyard is worth exiling yet: the drop pays
+	// exileLandHoldCost. Needs LandDropReadsText. Off (the
+	// baseline) Bog is priced as any tapped land and was played on turn 1
+	// into four empty graveyards.
+	HoldExileLand bool
 	// CheckLandEntry reads a checkland's "enters tapped unless you
 	// control an Island or a Swamp" (purpose land_entry_unless_land_types,
 	// #6775) as untapped while the bot controls a land of one of those
@@ -1203,6 +1211,11 @@ type Config struct {
 	// cast_own_stack.go). On in DefaultConfig; off in BaselineConfig and
 	// the arena's `heuristic-castonownfetch`.
 	CastWaitsForOwnLandSearch bool
+	// CastWaitsForOwnManaSpell widens CastWaitsForOwnStack to the bot's
+	// own permanent spell with a mana ability, a rock or a dork cast
+	// first (#8035, own_mana_spell.go). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-without:CastWaitsForOwnManaSpell`.
+	CastWaitsForOwnManaSpell bool
 	// PriceIdleCrew prices crewing a Vehicle below passing when the crew
 	// can pay off nothing this turn: the Vehicle is already a creature,
 	// or no attack (the bot's turn) or block (an opponent's) is left
@@ -2022,6 +2035,14 @@ type Config struct {
 	// row (landfall_kinds.go, #7135). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-landfallplain`.
 	LandfallPayoffKinds bool
+	// LandfallQuestCounters reads a landfall row's `quest_counters` and
+	// `quest_threshold` (Earthbender Ascension, #8005): the row is a
+	// landfall payoff, so the card goes before the land drop, and each
+	// land is priced as a share of the +1/+1 counter the threshold pays,
+	// or the whole counter once the source is one land short of it. Off,
+	// a row declaring them is read as no landfall row (landfall_quest.go).
+	// On in DefaultConfig; off in BaselineConfig.
+	LandfallQuestCounters bool
 	// PriceFetchLandfall adds, to a fetch land's activation (a land
 	// that sacrifices itself to put `lands` onto the battlefield), what
 	// the bot's landfall payoffs pay for each land it puts down, and
@@ -2970,6 +2991,12 @@ type Config struct {
 	// cannot cast. On in DefaultConfig; off in BaselineConfig and the
 	// arena's `heuristic-noremovalmana`.
 	HoldRemovalMana bool
+	// HoldRemovalEveryPick gives held removal with several picks (Curtains'
+	// Call: destroy two target creatures) the hold card HoldRemovalMana
+	// gives a one-pick cast (hold_removal_picks.go, #8045), so the plan no
+	// longer taps out around it. On in DefaultConfig; off in BaselineConfig
+	// and the arena's `heuristic-without:HoldRemovalEveryPick`.
+	HoldRemovalEveryPick bool
 	// DeathDrains counts the bot's death drains (Zulaport Cutthroat,
 	// Blood Artist: a death_payoff row that declares what one death
 	// drains, doubled by Teysa Karlov's death_extra_triggers) in the
@@ -3401,6 +3428,12 @@ type Config struct {
 	// and `heuristic-without:PriceColoredSweeps`) the class is read as no
 	// sweep, and the −X keeps the flat activate price that grows with X.
 	PriceColoredSweeps bool
+	// SweepXFloor reads a sweep's declared X floor (#8025, data78,
+	// sweep_x_floor.go): Martial Coup's "If X is 5 or more, destroy all
+	// other creatures" takes nothing at X = 3 and every creature at X = 5.
+	// Off (the baseline and `heuristic-without:SweepXFloor`) the sweep is
+	// read at every X, partially, as it was declared before.
+	SweepXFloor bool
 	// CastBeforeLoot charges an activation that discards on resolution
 	// (Lord Windgrace's +2) what each card it must discard is worth to
 	// keep, when the window also offers that card's cast
@@ -3584,6 +3617,14 @@ type Config struct {
 	// #7781: Decimate's land was always its own). On in DefaultConfig;
 	// off in BaselineConfig and `heuristic-without:RemovalOrdersOwnLast`.
 	RemovalOrdersOwnLast bool
+	// GraveyardTargetOrder (#8024, graveyard_target_order.go) ranks a
+	// card in a graveyard in TargetOrder by its mana value, creature
+	// cards first among equals and lands last, so the enumerator's cap
+	// keeps the biggest reanimation targets: Scavenging Ooze is offered
+	// Sheoldred, Whispering One in a forty-card set of graveyards. Off
+	// (the baseline) a graveyard card scores zero and the cap keeps the
+	// engine's order, the first seat's graveyard oldest first.
+	GraveyardTargetOrder bool
 	// BeneficialOrdersOwnFirst ranks the bot's own permanents and its own
 	// seat before every opponent's in the target order of a clause the
 	// card declares Beneficial, so the enumerator's cap keeps the picks
@@ -4875,6 +4916,13 @@ type Config struct {
 	// DefaultConfig; off in BaselineConfig and the arena's
 	// `heuristic-landuntapsasremoval`.
 	PriceLandUntaps bool
+	// UntapPickByMana orders the picks of an activation that untaps the
+	// land it targets (Nissa, Who Shakes the World's +1, #8008) by the
+	// mana that land's next tap makes, `trigger_adds` included, and above
+	// all by whether that mana casts a card in hand (untap_land_pick.go).
+	// Off, every land pick is priced the same and the first listed wins.
+	// On in DefaultConfig; off in BaselineConfig.
+	UntapPickByMana bool
 	// SelfUntapReadsTapped refuses a self-untap row (`untap_self`,
 	// #2500) at a source that is already untapped, which does nothing
 	// whatever the row nets (untap_untapped.go, #7772): Sage of the Maze
@@ -6520,6 +6568,12 @@ type Config struct {
 	// costs four. A fused cast stays both halves. On in DefaultConfig; off
 	// in BaselineConfig and the arena's `heuristic-without:SplitHalfCasts`.
 	SplitHalfCasts bool
+	// FaceCastReadsPurpose prices a cast of a card's other face by that
+	// face's own declared purpose (CardFaceView.Purpose), where the face
+	// had none (#8034, face_purpose.go): Earth, Heaven // Earth's aftermath
+	// half, is the sweep it declares. On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-without:FaceCastReadsPurpose`.
+	FaceCastReadsPurpose bool
 	// BlockDoubleStrike counts a double striker's two hits in the damage
 	// a block reads as coming at the bot and as saved (block_double_strike.go,
 	// #3615 blocks1). On in DefaultConfig; off in BaselineConfig and the
@@ -7834,6 +7888,8 @@ func DefaultConfig() Config {
 		LandDropByTurnMana: true,
 		LandDropColours:    true,
 		LandDropReadsText:  true,
+		// #8031: Bojuka Bog kept until a graveyard is worth it.
+		HoldExileLand: true,
 		// #6775: a checkland's entry read off the board.
 		CheckLandEntry: true,
 		// #6776: Bojuka Bog before Hallowed Fountain on an idle turn.
@@ -8003,6 +8059,7 @@ func DefaultConfig() Config {
 		PriceLandfallDoublers:  true,
 		PriceLandfallCasts:     true,
 		LandfallPayoffKinds:    true,
+		LandfallQuestCounters:  true,
 		PriceFetchLandfall:     true,
 		PriceTokenPayoffs:      true,
 		PriceCastEnterPayoffs:  true,
@@ -8242,6 +8299,8 @@ func DefaultConfig() Config {
 		ReleaseMarkedKills: true,
 		// #6770: held removal keeps its mana when that is worth more.
 		HoldRemovalMana: true,
+		// #8045: and so does held removal with several picks.
+		HoldRemovalEveryPick: true,
 		// #3615: a toughness pump with nothing to stop waits.
 		PriceIdlePumps: true,
 		// #3615: a utility creature is worth its rows.
@@ -8345,6 +8404,7 @@ func DefaultConfig() Config {
 		PriceAttackerSweeps:  true,
 		PricePowerSweeps:     true,
 		PriceColoredSweeps:   true,
+		SweepXFloor:          true,
 		SurviveSavesByThreat: true,
 		PriceNinjutsu:        true,
 		// #7009: encore, unearth and Skeleton Crew by what they return.
@@ -8392,6 +8452,8 @@ func DefaultConfig() Config {
 		OwnSeatLast: true,
 		// #7781: a removal cast's own picks come after opponents'.
 		RemovalOrdersOwnLast: true,
+		// #8024: the cap keeps a graveyard's biggest cards.
+		GraveyardTargetOrder: true,
 		// #7854: a clause that helps its pick offers the bot's own first.
 		BeneficialOrdersOwnFirst: true,
 		// #6849: and a bare modal mode reads the card's "remove".
@@ -8739,6 +8801,7 @@ func DefaultConfig() Config {
 		PriceUntapPicks: true,
 		// #7134: Magus of the Candelabra untaps for the mana it nets.
 		PriceLandUntaps: true,
+		UntapPickByMana: true,
 		// #7772: no untap of an untapped source.
 		SelfUntapReadsTapped: true,
 		// #3615: Fact or Fiction's piles, split and picked.
@@ -9144,6 +9207,8 @@ func DefaultConfig() Config {
 		CastWaitsForOwnStack: true,
 		// #7015: and for its own land search, a fetch land cracked first.
 		CastWaitsForOwnLandSearch: true,
+		// #8035: and for its own mana rock or dork spell.
+		CastWaitsForOwnManaSpell: true,
 		// #6700: an activation that costs mana waits for the main phase.
 		ActivationsWaitForMain: true,
 		// #6700: so do cycling and a cast another permanent gives flash.
@@ -9489,6 +9554,8 @@ func DefaultConfig() Config {
 		HeldFogPaysColors: true,
 		// #7879: a split card's front half is cast as that half.
 		SplitHalfCasts: true,
+		// #8034: a face cast is priced by the face's own purpose.
+		FaceCastReadsPurpose: true,
 		// blocks1: a double striker's second hit in a block.
 		BlockDoubleStrike: true,
 		// bot62: a first striker that can't kill a trampler holds its toughness.
@@ -9879,6 +9946,7 @@ func BaselineConfig() Config {
 	c.LandDropByTurnMana = false
 	c.LandDropColours = false
 	c.LandDropReadsText = false
+	c.HoldExileLand = false
 	c.CheckLandEntry = false
 	c.IdleTaplandBeforeShock = false
 	c.LandDropBySpend = false
@@ -10102,6 +10170,7 @@ func BaselineConfig() Config {
 	c.HeldFogReadsCantCast = false
 	c.HeldFogPaysColors = false
 	c.SplitHalfCasts = false
+	c.FaceCastReadsPurpose = false
 	c.BlockDoubleStrike = false
 	c.BlockFirstStrikeTramples = false
 	c.BlockToxicPoison = false
@@ -10175,6 +10244,7 @@ func BaselineConfig() Config {
 	c.PriceLandfallDoublers = false
 	c.PriceLandfallCasts = false
 	c.LandfallPayoffKinds = false
+	c.LandfallQuestCounters = false
 	c.PriceFetchLandfall = false
 	// #3165: creature-enter payoffs on tokens.
 	c.PriceTokenPayoffs = false
@@ -10312,6 +10382,7 @@ func BaselineConfig() Config {
 	c.CommanderReadsTeamGrowth = false
 	c.ReleaseMarkedKills = false
 	c.HoldRemovalMana = false
+	c.HoldRemovalEveryPick = false
 	c.LandFloorCountsHand = false
 	c.RockCoversLand = false
 	c.DeathDrains = false
@@ -10373,6 +10444,7 @@ func BaselineConfig() Config {
 	c.PriceAttackerSweeps = false
 	c.PricePowerSweeps = false
 	c.PriceColoredSweeps = false
+	c.SweepXFloor = false
 	c.CastBeforeLoot = false
 	c.PlanHandDiscardsLast = false
 	c.DiscardKeepsHeldPick = false
@@ -10398,6 +10470,7 @@ func BaselineConfig() Config {
 	c.PriceOwnRemoval = false
 	c.OwnSeatLast = false
 	c.RemovalOrdersOwnLast = false
+	c.GraveyardTargetOrder = false
 	c.BeneficialOrdersOwnFirst = false
 	c.BareModesRemove = false
 	c.BeneficialClauseKeeps = false
@@ -10590,6 +10663,7 @@ func BaselineConfig() Config {
 	c.StackSelfSacrifice = false
 	c.PriceUntapPicks = false
 	c.PriceLandUntaps = false
+	c.UntapPickByMana = false
 	c.SelfUntapReadsTapped = false
 	c.PricePiles = false
 	c.PriceSurveil = false
@@ -10792,6 +10866,7 @@ func BaselineConfig() Config {
 	c.LifeSaveReadsStack = false
 	c.CastWaitsForOwnStack = false
 	c.CastWaitsForOwnLandSearch = false
+	c.CastWaitsForOwnManaSpell = false
 	c.ActivationsWaitForMain = false
 	c.WaitForMainFromHand = false
 	c.WaitPastTriggers = false
@@ -11079,6 +11154,9 @@ type Policy struct {
 	hasteMoves *turnEquipMoves
 	// splitMoves is the Equipment equip_split.go moved this turn (#7150).
 	splitMoves *turnEquipMoves
+	// hasteRuns is the dry runs Rank and decide share within one
+	// DecideTraced call (#7962, haste_share.go); nil outside one.
+	hasteRuns *hasteShare
 	// benefitsThisTurn is how often each trigger source gave its
 	// beneficial pick to each target this turn (#6572,
 	// beneficial_pick.go).
@@ -11179,6 +11257,8 @@ type state struct {
 	castsTheirCards bool
 	// splitHalfCasts is Config.SplitHalfCasts (#7879, split_half.go).
 	splitHalfCasts bool
+	// faceCastPurpose is Config.FaceCastReadsPurpose (#8034, face_purpose.go).
+	faceCastPurpose bool
 	// wardReadsRow is Config.WardCostReadsRow (#7534, ward_targets.go).
 	wardReadsRow bool
 	// cleanupKept is the card this turn's cleanup discard keeps, or ""
@@ -11285,6 +11365,13 @@ type state struct {
 	// equipSplits is judgeEquipSplit's answer by Equipment and new host
 	// (equip_split.go).
 	equipSplits map[string]equipSplit
+	// hasteRuns is the DecideTraced call's shared dry runs, when this
+	// is the state Rank or decide built (#7962, haste_share.go);
+	// hasteRunsOwner and hasteRunsView are the state and view it was
+	// attached to, so a copy or a swapped view does not read it.
+	hasteRuns      *hasteShare
+	hasteRunsOwner *state
+	hasteRunsView  *protocol.GameView
 	// beforeMyMain is the bot's own upkeep or draw step with an empty
 	// stack and a main phase still to come this turn: a window before
 	// its main phase, where the mana it
@@ -11523,7 +11610,8 @@ func (p *Policy) newState(in aiseat.Input) *state {
 		wardReadsRow:      p.cfg.WardCostReadsRow,
 		wardReadsAttached: p.cfg.WardReadsAttached,
 		// #7879 (split_half.go).
-		splitHalfCasts: p.cfg.SplitHalfCasts,
+		splitHalfCasts:  p.cfg.SplitHalfCasts,
+		faceCastPurpose: p.cfg.FaceCastReadsPurpose,
 	}
 	st.cleanupKept = p.keptAtCleanup(st)
 	p.scaleLifeToStart(st)
@@ -11701,6 +11789,7 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 	defer p.mu.Unlock()
 
 	st := p.newState(in)
+	p.shareHasteRuns(st, in.Seat)
 	p.noteDoomWitness(st)
 
 	// Windows where the enumerator offers one family of moves and

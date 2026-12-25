@@ -423,6 +423,11 @@ type answerWindow struct {
 	// stack and a main phase still to come (#7816, own_combat_value.go): a
 	// value cast can wait for it.
 	ownCombatIdle bool
+	// ownDeclareIdle is set in the seat's own declare attackers step with
+	// nothing attacking, nothing on the stack and a main phase still to
+	// come (#7991, own_declare_idle.go): no move with no verdict answers
+	// anything there.
+	ownDeclareIdle bool
 	// drawPunishers holds, in the seat's own upkeep, the permanents its
 	// opponents control with a triggered row declared to fire on each
 	// card an opponent of theirs draws (#7590, drawPunisherVerdict):
@@ -436,6 +441,10 @@ type answerWindow struct {
 	// threats are the stack items whose threat counts now (readStack,
 	// #7173), for readYouThreat.
 	threats []stackEntry
+	// buriedTargets holds the opponents' items with only their harmless
+	// items above them (#7906, buried_counter.go): a move aimed only at
+	// them waits until one is on top.
+	buriedTargets map[uuid.UUID]bool
 }
 
 // answerWindow is the enumerator's window, read on first use.
@@ -506,6 +515,7 @@ func readAnswerWindow(g *game.Game, seat uuid.UUID) answerWindow {
 	mainPhase := g.Turn.Step == game.StepPrecombatMain || g.Turn.Step == game.StepPostcombatMain
 	w.manaIdle = !(active && mainPhase) && len(stackEntries(g)) == 0 && !g.KeepsUnspentMana(seat)
 	w.ownCombatIdle = ownCombatIdle(g, seat)
+	w.ownDeclareIdle = ownDeclareIdle(g, seat)
 	if active && g.Turn.Step == game.StepUpkeep {
 		w.drawPunishers = opposingDrawPunishers(g, seat)
 	}
@@ -957,16 +967,23 @@ func (w *answerWindow) readStack(g *game.Game, seat uuid.UUID) {
 	// topHarmless is the Seq of the highest opponent's item that threatens
 	// nothing (CR 405.2).
 	var topHarmless uint64
+	harmless := map[uuid.UUID]bool{}
 	for _, e := range entries {
-		if e.item == nil || e.controller == seat || e.item.EndsOnlyExpiredGoads() {
+		if e.item == nil || e.controller == seat {
+			continue
+		}
+		if e.item.EndsOnlyExpiredGoads() {
+			harmless[e.id] = true
 			continue
 		}
 		var alone answerWindow
 		alone.readStackEntries(g, seat, []stackEntry{e})
 		if !alone.matched.HasAny(savingAnswers) {
 			topHarmless = max(topHarmless, e.item.Seq)
+			harmless[e.id] = true
 		}
 	}
+	w.readBuriedTargets(seat, entries, harmless)
 	read := entries[:0:0]
 	for _, e := range entries {
 		if e.controller != seat && e.item != nil && e.item.Seq != 0 && e.item.Seq < topHarmless {

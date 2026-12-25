@@ -2531,6 +2531,14 @@ type LandfallPayoff struct {
 	// creature (#7724): Bristly Bill, Spine Sower 1. Counters is the
 	// ones on its own source.
 	TargetCounters int
+	// QuestCounters is the quest counters it puts on its own source
+	// (#8005): Earthbender Ascension 1. Each builds toward QuestThreshold.
+	QuestCounters int
+	// QuestThreshold is the quest counters its source needs for the
+	// firing to put a +1/+1 counter on a target creature its controller
+	// controls (#8005): Earthbender Ascension 4. Set with QuestCounters
+	// only. A reader counts the source's counters from the view.
+	QuestThreshold int
 }
 
 // CreatureEnterPayoff is what a row pays its controller for each
@@ -2828,6 +2836,11 @@ type Sweep struct {
 	// control", "you don't control", and "target player controls",
 	// which is cast at an opponent.
 	OpponentsOnly bool
+	// MinX is the smallest announced X at which the sweep happens at all
+	// (#8025): Martial Coup's and White Sun's Twilight's "If X is 5 or
+	// more, destroy all other creatures" is MinX 5. Below it the spell
+	// resolves without the sweep. Zero for a sweep with no such floor.
+	MinX int
 	// Partial is set when the printed sweep spares some permanents of
 	// the Matches class by a condition this type does not name:
 	// nonwhite, nontoken, without flying, power 4 or greater, with no

@@ -1461,6 +1461,12 @@ type LandfallPayoffView struct {
 	// TargetCounters is the +1/+1 counters it puts per land on one
 	// target creature (#7724): Bristly Bill, Spine Sower 1.
 	TargetCounters int `json:"target_counters,omitempty"`
+	// QuestCounters is the quest counters it puts per land on its own
+	// source, and QuestThreshold the count at which a firing also puts a
+	// +1/+1 counter on a target creature (#8005): Earthbender Ascension
+	// 1 and 4.
+	QuestCounters  int `json:"quest_counters,omitempty"`
+	QuestThreshold int `json:"quest_threshold,omitempty"`
 }
 
 // CreatureEnterPayoffView is game.CreatureEnterPayoff on the wire: what a
@@ -1597,6 +1603,9 @@ type SweepView struct {
 	// OpponentsOnly: only permanents its controller's opponents
 	// control are removed.
 	OpponentsOnly bool `json:"opponents_only,omitempty"`
+	// MinX: the sweep happens only when the announced X is at least
+	// this (Martial Coup's "If X is 5 or more", #8025).
+	MinX int `json:"min_x,omitempty"`
 	// Partial: some permanents of the class are spared by a condition
 	// the view does not name, so Matches is an upper bound.
 	Partial bool `json:"partial,omitempty"`
@@ -1899,6 +1908,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 			CreatureSubtype: l.CreatureSubtype,
 			TokenPower:      l.TokenPower, TokenToughness: l.TokenToughness, TokenKeywords: l.TokenKeywords,
 			TargetCounters: l.TargetCounters,
+			QuestCounters:  l.QuestCounters, QuestThreshold: l.QuestThreshold,
 		}
 	}
 	if c := p.CreatureEnterPayoff; c != nil {
@@ -2019,6 +2029,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 			DefendingPlayer: s.DefendingPlayer,
 			SparesKeyword:   s.SparesKeyword,
 			OpponentsOnly:   s.OpponentsOnly,
+			MinX:            s.MinX,
 			Partial:         s.Partial,
 
 			KeepsOneOfEachType: s.KeepsOneOfEachType,

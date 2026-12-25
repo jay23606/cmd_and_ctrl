@@ -1597,6 +1597,15 @@ puts a creature onto the battlefield (Birthing Pod) holds nothing.
 `BaselineConfig()` turns it off; `heuristic-castonownfetch` seats today's
 heuristic without it.
 
+`Config.CastWaitsForOwnManaSpell` (#8035, `own_mana_spell.go`) widens it
+again, to the bot's own permanent spell whose card has a mana ability (a
+rock or a dork, never a land). In #3615 judged68 (`judged-257c4622-761-s3`)
+the bot cast Thran Dynamo, then Abrade in response with its Swamp and
+Commander's Sphere, and the 5 mana The Lord of Pain needed once the Dynamo
+resolved was gone. A spell that is no mana permanent holds nothing.
+`BaselineConfig()` turns it off; `heuristic-without:CastWaitsForOwnManaSpell`
+seats today's heuristic without it.
+
 **So does an activation the bot's own items can only help** (#7671,
 `ActivationWaitsForOwnStack`, `activation_own_stack.go`). On the bot's own
 turn, with only its own items on the stack, an activation that costs mana
@@ -8973,6 +8982,10 @@ A damage pick is not held this way (early burn is not worth a turn's
 development), and the window's line is moved to the card's best pick
 (`held_pick.go`) before the hold weighs it. `BaselineConfig()` turns it
 off; `heuristic-noremovalmana` seats today's heuristic without it.
+With `Config.HoldRemovalEveryPick` (on, #8045, `hold_removal_picks.go`) a
+held cast with several picks (Curtains' Call's two creatures) is a hold card
+too, at every pick, where it had none and the plan tapped out around it.
+`heuristic-without:HoldRemovalEveryPick` seats today's heuristic without it.
 
 ### Mana held up for an instant (#6596, S75)
 
@@ -16367,6 +16380,22 @@ CR 702.102a) is both halves and keeps its price, and so does every card that
 is not a split card. `BaselineConfig()` turns it off,
 `heuristic-without:SplitHalfCasts` in the arena.
 [Measurement](bot-measurements/7879-a-split-cards-front-half.md).
+
+## A cast of another face reads that face's purpose (#8034, S75)
+
+`castFaceOf` builds the face a cast names and drops the card's purpose,
+rows and abilities, which are the front face's. Nothing took their place,
+so every second face (an aftermath half, an MDFC back, an adventure) was
+priced at the flat cast rate. The view now stamps a castable face's own
+declared purpose on that face (`CardFaceView.purpose`, read off the face's
+catalog key, [protocol.md](protocol.md)), and with
+`Config.FaceCastReadsPurpose` (`face_purpose.go`) a cast of that face is
+priced by it. In #3615 judged68 (`judged-506f1cd3-1633-s3`) the bot was on
+2 life, heads-up against Hideous Taskmaster 7/2 and Eldrazi Displacer 3/3,
+neither flying. Earth for X=3 from its graveyard was +3.00 "cast spell",
+Genesis Hydra (+3.70) was cast, and the bot died to the board Earth wipes.
+`BaselineConfig()` turns it off, `heuristic-without:FaceCastReadsPurpose`
+in the arena.
 
 ## Token doublers, first-main triggers and enters steals (#7654, S75)
 

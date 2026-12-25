@@ -5772,6 +5772,16 @@ before can start asking.
 
 **Back-out.** Making `ownEntrySetAside` return false fails the Solemn, Mulldrifter, Bastion and Ty Lee tests above.
 
+### Note 2026-12-24 (#8019): the registry sets `Enters` on a literal "When this enters" row
+
+Decision 1 left `Enters` to `effects.WhenThisEnters`, but about 200 rows spell the same trigger out: `Watches`
+`EventETB` alone with `AppliesTo` `effects.Self` or `effects.B06SelfETB` (every gain land through `RegisterGainLand`,
+Bojuka Bog), or an inline closure with the same body. The trig42 audit counted 27 of 180 prompts in 40 games from them.
+`FileDef` now sets `Enters` on such a row (`effects.IsWhenThisEntersRow`, by the condition's code pointer, as
+`EntersTreasuresOf` reads `Self`), and the 57 inline closures became `effects.Self`. The promise and its probe,
+`TestEntersRowsMatchOnlyTheirOwnEntry`, are unchanged; the probe now covers these rows too. The bot's readers of the
+row's `enters` flag (#7637) see it on these rows as well. Tests: `effects/tests/to/trigger_independence_enters_rows_test.go`.
+
 ## Amendment 2026-12-24 (eighth) — "Whenever you gain life" reacts only to its controller's gain (#7820) · Accepted · S83
 
 ### What was wrong
@@ -5961,3 +5971,34 @@ draw both with no prompt under Orzhov Advokist's record, under a scoped "can't b
 `setTypes`. A scoped record that adds "can't activate" to the same attack restriction still asks.
 
 **Back-out.** Dropping the `allCombatDeclarationMods` test from `triggerOrderBoardOpaqueLocked` brings every prompt back.
+
+## Amendment 2026-12-24 (twelfth) — a player's cast-timing, activation-timing or can't-attack static leaves the board readable (#8023) · Accepted · S75
+
+The trig42 audit (the same 40 games as #8019) found 22 board-opaque prompts with no card named. With #8000's fix in, the
+only cause left on each board was one `PlayerStatic`: Teferi, Time Raveler's +1, "until your next turn, you may cast
+sorcery spells as though they had flash". `triggerOrderBoardOpaqueLocked` gave up on any player static at all.
+
+### Decision
+
+The owner's trig42 routine assigned the audit's fixes. This one widens #8000's argument from scoped records to players.
+
+1. **`playerStaticReadable`** reads past a player static whose only statements are a cast-timing rule (`Timing`), an
+   activation-timing grant (`ActivationTiming`) or a "creatures can't attack you" grant (`CantAttack`). The source,
+   label and duration don't count as statements.
+2. **The argument.** A cast-timing rule is read only as its player casts a spell (CR 601.3), an activation-timing grant
+   only as an ability is activated (CR 602.5), and a can't-attack grant only as attackers are declared (CR 508.1).
+   Nothing a batch resolves does any of those, so the static changes no step in either order.
+3. **Still opaque:** a static with any other field set, among them a keyword (hexproof, protection), a life lock or
+   floor, a cast ban, a counter shield, a hand-size grant, a granted mana ability and the next-spell promise. The test
+   zeroes the three fields it allows and asks whether anything is left (`reflect.Value.IsZero`), so a field added to
+   `PlayerStatic` later keeps the board opaque until it is argued here.
+
+No snapshot, wire or closure-field change.
+
+### Tests
+
+`effects/tests/to/trigger_independence_player_static_test.go`: Phyrexian Arena beside Bitterblossom at my upkeep gives no
+prompt and draws one card under an opponent's Teferi +1 static, and gives none under an opponent's can't-attack grant. It
+still asks under an opponent's granted hexproof.
+
+**Back-out.** Making `playerStaticReadable` return false brings every prompt back.
