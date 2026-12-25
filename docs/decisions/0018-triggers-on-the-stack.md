@@ -6097,3 +6097,56 @@ Skullclamp's draw, Vat of Rebirth). The row was a closure, `effects.YouGetAnExpe
   the mill and the draws all land; beside All Will Be One it still asks, as a reactor.
 
 **Back-out.** Pointing the rows back at `YouGetAnExperienceCounter` brings every prompt back.
+
+## Amendment 2026-12-25 (sixteenth) — "target opponent loses that much life" declares its step (#8064) · Accepted · S75
+
+The trig45 audit of aristocrats boards found "whenever you gain life, target opponent loses that much life" asking in
+every batch it joined: 19 of 518 prompts in 60 games, 11 of them in one turn with Vito, Thorn of the Dusk Rose beside
+Sanguine Bond and nothing else, one prompt per gain. The row (`effects.WheneverYouGainLifeTargetOpponentLosesThatMuch`)
+was a closure.
+
+1. **No new step.** `FootprintTargetPlayerLosesLife` (Blood Artist's half of a drain) now honours `AmountFromItem`, as
+   `FootprintLoseLifeEachOpponent` does since S82 S8-01: the loss is the item's own `Params.Amount`, which the row's
+   Build froze from the gain as the trigger was put on the stack. The elimination rule reads that amount.
+2. **The frozen amount is a constant of the item.** A footprint with an `AmountFromItem` step reads `Params.Amount`, so
+   the "carries nothing the footprint does not read" test clears it, as it already did for a `FootprintCondSourceSize`
+   comparison (#7455). Lurking Spinecrawler's drain, declared with `AmountFromItem` but refused by that test until now,
+   is described too.
+3. **What still conflicts.** The step reads its target and lowers a life total, so a life-total watcher (Exquisite
+   Blood, Vito or Bond themselves beside a gain in the batch) still reacts, and an opponent the losses could take out
+   of the game still asks through the elimination rule.
+4. **Rows.** The row's Effect is `Do(TargetPlayerLosesItemAmount{})`, the same loss, now only at a target still legal
+   as it resolves (CR 608.2b). Vito, Sanguine Bond, Defiant Bloodlord, Professor Dellian Fel and
+   Asmoranomardicadaistinaculdacar use it. Row keys and labels are unchanged; no snapshot, wire or closure-field change.
+
+### Tests
+
+- `effects/tests/to/trigger_independence_8064_test.go`: Vito and Sanguine Bond declare one targeted loss of the item's
+  amount; the two beside each other drain 6 for a gain of 3 with no prompt; they still ask with the opponent at 2,
+  beside Exquisite Blood, and beside Cruel Celebrant's gain.
+
+**Back-out.** Pointing the row back at its closure brings every prompt back.
+
+## Amendment 2026-12-25 (seventeenth) — "each opponent loses N life and you gain the life lost" declares its steps (#8080) · Accepted · S75
+
+The same trig45 audit found Kokusho, the Evening Star's death trigger asking beside every other death trigger (7 of 518
+prompts in 60 games: Grim Haruspex's draw, Falkenrath Noble's and Blood Artist's drains, Cruel Celebrant, Zulaport
+Cutthroat). Every row that drains through `effects.B21DrainEachOpponentAndGainTheTotal` called it from a closure.
+
+1. **No new step.** `effects.DrainEachOpponentGainTheTotal{N}` is that helper as a Do step, and declares
+   `FootprintLoseLifeEachOpponent` N and then `FootprintGainLife`, the shape Cruel Celebrant's drain already declares.
+2. **Why the gain needs no amount.** The gain is the sum of what the opponents lost. Each loses a fixed N, so another
+   item in the batch can change the sum only by taking an opponent out of the game first. The elimination rule reads
+   the step's losses and asks in exactly that case. A life-total watcher still reacts to both steps.
+3. **Rows.** Kokusho, Agent of Masks, Subversion and Servant of Tymaret use the step as their whole Effect. Gray
+   Merchant (a devotion count), Exsanguinate and Debt to the Deathless (spells, never in a batch), extort, and the
+   activated drains keep calling the helper. Row keys and labels are unchanged, and the keyed gain tail
+   (`drain/gain-the-life-lost`) is the same; no snapshot, wire or closure-field change.
+
+### Tests
+
+- `effects/tests/to/trigger_independence_8080_test.go`: the four rows declare the two steps; Kokusho dying beside Grim
+  Haruspex and beside Falkenrath Noble goes on with no prompt, and every loss, gain and draw lands; with the opponent
+  at 5 it still asks.
+
+**Back-out.** Pointing the rows back at their closures brings every prompt back.
