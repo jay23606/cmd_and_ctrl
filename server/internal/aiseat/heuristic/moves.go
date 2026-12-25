@@ -627,6 +627,10 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			if p.idleUntapPicks(st, cp) {
 				return idleEquipMove, "untap a permanent that is already untapped"
 			}
+			// #8081: two untappers untapping each other (untap_swap.go).
+			if p.untapSwapPicks(st, cp) {
+				return idleEquipMove, "untap another untapper: one of the two stays tapped"
+			}
 			// #7644: a tap that turns a face-down attacker up
 			// (face_up_tapper.go).
 			if v, why, ok := p.faceUpTapValue(st, src, cp); ok {
@@ -635,6 +639,11 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 			// #7274: a fight between two of the bot's own creatures
 			// (own_fight_row.go).
 			if v, why, ok := p.ownFightRowValue(st, cp); ok {
+				return v, why
+			}
+			// #8087: a row whose source becomes a copy of its pick until
+			// end of turn (become_copy_row.go).
+			if v, why, ok := p.becomeCopyRowValue(st, cp); ok {
 				return v, why
 			}
 		}
@@ -1237,6 +1246,9 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 				v -= bounceShare * st.permanentValue(c)
 			}
 		}
+		// #8069: a token returned to pay the cost is gone
+		// (activation_return_cost.go).
+		v -= p.activationReturnCost(st, cp.ReturnIDs)
 		// #1600: a permanent exiled to pay the cost leaves the board as
 		// surely as a sacrificed one, so it costs the same.
 		for _, id := range cp.ExilePermanentIDs {

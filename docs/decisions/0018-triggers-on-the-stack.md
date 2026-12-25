@@ -6097,3 +6097,130 @@ Skullclamp's draw, Vat of Rebirth). The row was a closure, `effects.YouGetAnExpe
   the mill and the draws all land; beside All Will Be One it still asks, as a reactor.
 
 **Back-out.** Pointing the rows back at `YouGetAnExperienceCounter` brings every prompt back.
+
+## Amendment 2026-12-25 (sixteenth) — "target opponent loses that much life" declares its step (#8064) · Accepted · S75
+
+The trig45 audit of aristocrats boards found "whenever you gain life, target opponent loses that much life" asking in
+every batch it joined: 19 of 518 prompts in 60 games, 11 of them in one turn with Vito, Thorn of the Dusk Rose beside
+Sanguine Bond and nothing else, one prompt per gain. The row (`effects.WheneverYouGainLifeTargetOpponentLosesThatMuch`)
+was a closure.
+
+1. **No new step.** `FootprintTargetPlayerLosesLife` (Blood Artist's half of a drain) now honours `AmountFromItem`, as
+   `FootprintLoseLifeEachOpponent` does since S82 S8-01: the loss is the item's own `Params.Amount`, which the row's
+   Build froze from the gain as the trigger was put on the stack. The elimination rule reads that amount.
+2. **The frozen amount is a constant of the item.** A footprint with an `AmountFromItem` step reads `Params.Amount`, so
+   the "carries nothing the footprint does not read" test clears it, as it already did for a `FootprintCondSourceSize`
+   comparison (#7455). Lurking Spinecrawler's drain, declared with `AmountFromItem` but refused by that test until now,
+   is described too.
+3. **What still conflicts.** The step reads its target and lowers a life total, so a life-total watcher (Exquisite
+   Blood, Vito or Bond themselves beside a gain in the batch) still reacts, and an opponent the losses could take out
+   of the game still asks through the elimination rule.
+4. **Rows.** The row's Effect is `Do(TargetPlayerLosesItemAmount{})`, the same loss, now only at a target still legal
+   as it resolves (CR 608.2b). Vito, Sanguine Bond, Defiant Bloodlord, Professor Dellian Fel and
+   Asmoranomardicadaistinaculdacar use it. Row keys and labels are unchanged; no snapshot, wire or closure-field change.
+
+### Tests
+
+- `effects/tests/to/trigger_independence_8064_test.go`: Vito and Sanguine Bond declare one targeted loss of the item's
+  amount; the two beside each other drain 6 for a gain of 3 with no prompt; they still ask with the opponent at 2,
+  beside Exquisite Blood, and beside Cruel Celebrant's gain.
+
+**Back-out.** Pointing the row back at its closure brings every prompt back.
+
+## Amendment 2026-12-25 (seventeenth) — "each opponent loses N life and you gain the life lost" declares its steps (#8080) · Accepted · S75
+
+The same trig45 audit found Kokusho, the Evening Star's death trigger asking beside every other death trigger (7 of 518
+prompts in 60 games: Grim Haruspex's draw, Falkenrath Noble's and Blood Artist's drains, Cruel Celebrant, Zulaport
+Cutthroat). Every row that drains through `effects.B21DrainEachOpponentAndGainTheTotal` called it from a closure.
+
+1. **No new step.** `effects.DrainEachOpponentGainTheTotal{N}` is that helper as a Do step, and declares
+   `FootprintLoseLifeEachOpponent` N and then `FootprintGainLife`, the shape Cruel Celebrant's drain already declares.
+2. **Why the gain needs no amount.** The gain is the sum of what the opponents lost. Each loses a fixed N, so another
+   item in the batch can change the sum only by taking an opponent out of the game first. The elimination rule reads
+   the step's losses and asks in exactly that case. A life-total watcher still reacts to both steps.
+3. **Rows.** Kokusho, Agent of Masks, Subversion and Servant of Tymaret use the step as their whole Effect. Gray
+   Merchant (a devotion count), Exsanguinate and Debt to the Deathless (spells, never in a batch), extort, and the
+   activated drains keep calling the helper. Row keys and labels are unchanged, and the keyed gain tail
+   (`drain/gain-the-life-lost`) is the same; no snapshot, wire or closure-field change.
+
+### Tests
+
+- `effects/tests/to/trigger_independence_8080_test.go`: the four rows declare the two steps; Kokusho dying beside Grim
+  Haruspex and beside Falkenrath Noble goes on with no prompt, and every loss, gain and draw lands; with the opponent
+  at 5 it still asks.
+
+**Back-out.** Pointing the rows back at their closures brings every prompt back.
+
+## Amendment 2026-12-25 (eighteenth) — a flicker's delayed return declares an entry footprint (#8039) · Accepted · S75
+
+The trig43 audit found a flicker's end-step return ("return the exiled card to the battlefield under its owner's control
+at the beginning of the next end step": Flickerwisp, Ghostway, Eerie Interlude, Yorion, Vizier of Deferment) asking
+beside every other trigger. The thirteenth amendment gave delayed bodies a footprint and left this one out: a return is
+an entry, not a removal.
+
+1. **One new step.** `FootprintReturnExiled` (`game/delayed_footprint_return.go`), declared by the four return bodies
+   (`flicker/return-exiled-to-owners`, `-to-owners-tapped`, `-with-additional-counters`, `-lands-tapped`;
+   `WithCounters` on Semester's End's). Each listed card still in exile is written and recorded as an entry under its
+   **owner**, known not to be a land when its type line says so, the facts the landfall filter (#3556) reads. The step
+   emits a zone move and an entry, and a counter placement when a card enters with counters (the additional counter, a
+   planeswalker's loyalty, or a card's own "enters with N counters"). A card no longer in exile is skipped, as the body
+   skips it, and stays a read.
+2. **What the card brings.** The step describes a card only when it brings nothing another item can feel: no triggered
+   ability, no static, replacement or rules-bearing slot beyond an unconditional "enters tapped" or "enters with N
+   counters" of its own (`SelfEntersTapped`, `SelfEntryCounters`), no text left to the table, not face down, not an
+   Aura (CR 303.4f attaches it as it enters), not a battle, not a creature with toughness 0 or less, and not a legend
+   whose owner already controls one of that name (CR 704.5j). Any other card leaves the item undescribed, so it asks.
+   A card with a "when this enters" trigger (Mulldrifter) still asks: describing its trigger is not part of this step.
+3. **The argument** is the thirteenth amendment's. The listed cards were fixed when the trigger was created. Whatever
+   can make the order show is already the check's: a watcher of the entry (Soul Warden, the reactor rule), a landfall
+   watcher when a land may enter under its controller, an intervening "if" that reads the board (Platoon Dispenser),
+   a static that could change an entering card's types, and two items on one card.
+
+No snapshot, wire or closure-field change. The conformance test's declaration now carries the step's entries
+(`FootprintDeclaration.Entries`), and a new permanent on the battlefield must match one.
+
+### Tests
+
+- `effects/tests/ex/footprint_conformance_delayed_test.go`: each return body resolves its real item over a creature
+  card, a planeswalker card, an opponent's land card and a card that left exile, and fails on anything outside the
+  declaration.
+- `effects/tests/to/trigger_independence_8039_test.go`: Flickerwisp's return of a vanilla creature beside
+  God-Pharaoh's Statue resolves with no prompt and the creature comes back under its owner; the opponent's creature, the
+  counters, tapped and lands-tapped returns, Tatyova beside an opponent's land and a return beside a token's sacrifice
+  don't ask. Soul Warden, Tatyova beside my land, Platoon Dispenser, a returning card with a trigger and a duplicate
+  legend still ask.
+
+**Back-out.** Dropping the four `.Footprint` declarations brings every prompt back.
+
+## Amendment 2026-12-25 (nineteenth) — a record that only sends its own objects to exile leaves the board readable (#8093) · Accepted · S75
+
+The trig43 audit (evidence on #8000) and the trig46 audit found unearth's "if it would leave the battlefield, exile it
+instead" making the whole board opaque for as long as the unearthed creature is out. It is a `ScopeNone` record pinned to
+that creature whose mod (`ModExileInsteadOfLeaving`) is not a characteristic change, so the eleventh amendment's rule
+for locked records refused it, and every batch at the table asked "Something in play could change how these triggers
+resolve". Lava Coil's and Disintegrate's "if that creature would die this turn, exile it instead" pinned to one creature
+(`ModExileIfWouldDie`) is the same record.
+
+1. **The rule.** `pinnedExileInsteadRecord`: a `ScopeNone` record whose every mod is `ModExileInsteadOfLeaving` or
+   `ModExileIfWouldDie` with nothing on it but its kind no longer makes the board opaque, and its duration's pin on its
+   object is not a ripple (`writtenObjectsRippleLocked`).
+2. **The argument.** The objects are fixed and the effect is a fixed redirection of their exit to exile (CR 614.1a),
+   so it changes the same exits in either order. A step that sacrifices, bounces or exiles such an object is declared as
+   a move to a graveyard, a hand or exile, a superset of what happens, so what it can conflict with is already the
+   check's: a watcher of the death or the zone move still reacts, an intervening "if" on the board or a graveyard still
+   sees it, and two items on one object still tie. When the object leaves, the record ends with it (CR 400.7), which no
+   step reads.
+3. **Not covered.** A live-set record (`Scope` set: Flaying Tendrils' "if a creature would die this turn", Cosmic
+   Intervention), one that also exiles a linked card (`ExileLinked`), a damage-prevention record (Morningtide's Light's
+   "prevent all damage that would be dealt to you", #8094) and any other mod still make the board opaque.
+
+No snapshot, wire or closure-field change.
+
+### Tests
+
+- `effects/tests/to/trigger_independence_exile_instead_test.go`: an unearthed creature beside God-Pharaoh's Statue and a
+  delayed draw, unearth's own exile, a sacrifice of the creature, and Lava Coil's record on a creature all resolve with no
+  prompt, and the sacrificed creature ends in exile. Zulaport Cutthroat beside the sacrifice, Platoon Dispenser's "if",
+  and a live-set record still ask.
+
+**Back-out.** Dropping the two `pinnedExileInsteadRecord` calls brings every prompt back.

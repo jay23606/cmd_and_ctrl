@@ -311,6 +311,10 @@ type PurposeView struct {
 	// card, put into the hand (#7632): Sylvan Scrying 1. Never more than
 	// Tutors.
 	TutorsLandToHand int `json:"tutors_land_to_hand,omitempty"`
+	// RevealsLandsToHand is how many cards from the top of the library it
+	// reveals, every land among them put into the hand (#8056): Mulch 4.
+	// It may find no land.
+	RevealsLandsToHand int `json:"reveals_lands_to_hand,omitempty"`
 	// LandsFromHand: those lands come from its controller's hand (#7081).
 	LandsFromHand bool `json:"lands_from_hand,omitempty"`
 	// Tutors is the cards it searches out to hand or to the top of the
@@ -647,6 +651,10 @@ type PurposeView struct {
 	// Dusk Rose's 1. On an opponent_creature_dies row, the same for one
 	// such death (#7477): Yahenni, Undying Partisan's 1.
 	SourceCounters int `json:"source_counters,omitempty"`
+	// Adapt is the N of an activated row's "Adapt N" (CR 701.46a),
+	// declared where the label goes on after the keyword (#8001):
+	// Pteramander's 4.
+	Adapt int `json:"adapt,omitempty"`
 	// DoublesTeamCounters: an activated row of the controller's own
 	// doubles the +1/+1 counters on each creature its controller
 	// controls, once (#6595): Bristly Bill, Spine Sower.
@@ -685,6 +693,13 @@ type PurposeView struct {
 	// and they control a land of this type (lower case), creatures they
 	// control have a keyword (#7141): Brawn "forest". On the card.
 	GraveyardTeamWith string `json:"graveyard_team_with,omitempty"`
+	// GraveyardTeamKeyword is the keyword that clause gives (#8057):
+	// Brawn "trample". On the card, beside GraveyardTeamWith.
+	GraveyardTeamKeyword string `json:"graveyard_team_keyword,omitempty"`
+	// DiscardsUnlessNonbasic is how many cards an activated row discards
+	// unless the land returned for its cost had a nonbasic land type
+	// (#8057): Wonderscape Sage 1.
+	DiscardsUnlessNonbasic int `json:"discards_unless_nonbasic,omitempty"`
 	// ExilesDiscard: a triggered row exiles each card its controller
 	// discards from their graveyard (#7242): "may" (Currency Converter)
 	// or "always" (Bag of Holding).
@@ -915,6 +930,10 @@ func (p *PurposeView) Priced() bool {
 	// And what a death does by its source's power, and a clause that works
 	// from the graveyard, which the drains and the blocks read (#7141).
 	q.DamageEachOpponentPower, q.GraveyardTeamWith = false, ""
+	// And the keyword it gives, and a discard that hangs on the land
+	// returned, which an incarnation's discard reads (#8057,
+	// incarnation_discard.go).
+	q.GraveyardTeamKeyword, q.DiscardsUnlessNonbasic = "", 0
 	// And that a card returns itself, which its discard reads
 	// (discard_return.go, #7242).
 	q.SelfReturn = nil
@@ -1739,6 +1758,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		RefundsLands:                p.RefundsLands,
 		TutorsOntoBattlefield:       p.TutorsOntoBattlefield,
 		TutorsLandToHand:            p.TutorsLandToHand,
+		RevealsLandsToHand:          p.RevealsLandsToHand,
 		Tutors:                      p.Tutors,
 		SelfMillTutor:               p.SelfMillTutor,
 		Tokens:                      p.Tokens,
@@ -1794,6 +1814,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		ExtraLoyaltyActivations:     p.ExtraLoyaltyActivations,
 		Impulse:                     p.Impulse,
 		SourceCounters:              p.SourceCounters,
+		Adapt:                       p.Adapt,
 		DoublesTeamCounters:         p.DoublesTeamCounters,
 		TeamCounters:                p.TeamCounters,
 		TeamSubtype:                 p.TeamSubtype,
@@ -1802,6 +1823,8 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		ReturnsLandsToHand:          p.ReturnsLandsToHand,
 		ReturnsSource:               p.ReturnsSource,
 		GraveyardTeamWith:           p.GraveyardTeamWith,
+		GraveyardTeamKeyword:        p.GraveyardTeamKeyword,
+		DiscardsUnlessNonbasic:      p.DiscardsUnlessNonbasic,
 		ExilesDiscard:               p.ExilesDiscard,
 		EachOpponentDiscards:        p.EachOpponentDiscards,
 		NextSpellForLife:            p.NextSpellForLife,

@@ -398,6 +398,14 @@ export interface SnapshotPayload {
 // table's match and, between two of its games, the sideboarding window.
 // A best-of-one table has one too, with best_of 1; a score is shown
 // only for a longer match.
+// #7728: one whole damage shield on a player (GameView.player_shields).
+export interface PlayerShieldView {
+  // The protected player's id; absent for every player.
+  player?: string;
+  // "All combat damage".
+  combat_only?: boolean;
+}
+
 export interface MatchView {
   best_of: number;
   // The number of the game in play, or of the last game played while
@@ -709,6 +717,10 @@ export interface GameView {
   // "<card> (<source>)" with "— N left" on a charged one, oldest first.
   // Absent on nearly every turn.
   damage_shields?: string[];
+  // #7728: the whole shields on players ("prevent all [combat] damage
+  // that would be dealt to <player> this turn" from any source): the
+  // protected player's id, absent for every player (a cast Fog).
+  player_shields?: PlayerShieldView[];
   // ADR 0108 §3: one line per live "it deals double (triple) that damage
   // instead" effect a resolved spell or ability made (Insult, Isengard
   // Unleashed, Lightning's Stagger), oldest first, already worded for the
@@ -5674,6 +5686,14 @@ export interface PurposeView {
   // #7632: how many of `tutors` can find nothing but a land card, put into
   // the hand (Sylvan Scrying 1).
   tutors_land_to_hand?: number;
+  // #8056: how many cards from the top of the library it reveals, every
+  // land among them put into the hand (Mulch 4). It may find no land.
+  reveals_lands_to_hand?: number;
+  // #8057: the keyword a card's graveyard clause gives (Brawn "trample").
+  graveyard_team_keyword?: string;
+  // #8057: on an activated row, how many cards it discards unless the
+  // land returned for its cost had a nonbasic land type (Wonderscape Sage 1).
+  discards_unless_nonbasic?: number;
   // #4320: on an activated row of its controller's own, or (#6594) on the
   // card, or (#6610) on a spell's mode, what it gives each creature its controller controls until end
   // of turn, with no target (Purphoros, God of the Forge's {2}{R} row:

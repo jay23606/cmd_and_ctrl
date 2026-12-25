@@ -128,6 +128,8 @@ var footprintConformanceCases = map[string]conformanceCase{
 	"DamageAttackedPlayer:defending": {step: effects.DamageAttackedPlayer{N: 2, ToDefendingPlayer: true}, attacked: true},
 	"EachOpponentLosesLife":          {step: effects.EachOpponentLosesLife{N: 2}},
 	"Gap8DrainItemAmount":            {step: effects.Gap8DrainItemAmount{}, amount: 2},
+	"TargetPlayerLosesItemAmount":    {step: effects.TargetPlayerLosesItemAmount{}, targetPlayer: true, amount: 2},
+	"DrainEachOpponentGainTheTotal":  {step: effects.DrainEachOpponentGainTheTotal{N: 2}},
 	"ExileChosenTarget":              {step: effects.ExileChosenTarget{}, target: true},
 	"GainLifeEqualToSubject": {
 		step: effects.GainLifeEqualToSubject{Stat: effects.SubjectToughness}, subject: true,
@@ -633,6 +635,7 @@ func footprintDeclarationOfSteps(g *game.Game, item *game.StackItem, steps []gam
 			out.Emits[k] = true
 		}
 		out.Monarch = out.Monarch || d.Monarch
+		out.Entries = append(out.Entries, d.Entries...)
 	}
 	return out, true
 }

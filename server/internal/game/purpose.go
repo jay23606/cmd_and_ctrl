@@ -639,6 +639,12 @@ type Purpose struct {
 	// make (Elfhame Sanctuary's upkeep). With TutorsOntoBattlefield,
 	// never more than Tutors.
 	TutorsLandToHand int
+	// RevealsLandsToHand is how many cards from the top of its
+	// controller's library it reveals, putting every land card among them
+	// into the hand (#8056): Mulch 4. Not a search: it may find no land,
+	// and the lands it finds are not chosen. Zero for a reveal whose
+	// lands go elsewhere or that takes another kind of card.
+	RevealsLandsToHand int
 	// SelfMillTutor is how many cards it searches out into its
 	// controller's graveyard: Entomb 1, Buried Alive 3.
 	SelfMillTutor int
@@ -1314,6 +1320,15 @@ type Purpose struct {
 	// body's death turns the clause on. Declared on the card; refused
 	// off it.
 	GraveyardTeamWith string
+	// GraveyardTeamKeyword is the keyword that clause gives (#8057):
+	// Brawn's "trample", Anger's "haste", in lower case. Only beside
+	// GraveyardTeamWith.
+	GraveyardTeamKeyword string
+	// DiscardsUnlessNonbasic is how many cards an activated row has its
+	// controller discard unless the land returned for its cost had a
+	// nonbasic land type (#8057): Wonderscape Sage 1. Not in Discards,
+	// which is a discard the row always makes.
+	DiscardsUnlessNonbasic int
 	// ExilesDiscard: a triggered row exiles each card its controller
 	// discards from their graveyard (#7242), so the card is no use there:
 	// ExilesDiscardMay or ExilesDiscardAlways. Refused off a triggered
@@ -1401,6 +1416,13 @@ type Purpose struct {
 	// row: an any-player row grows whoever controls the source, not the
 	// activator.
 	SourceCounters int
+
+	// Adapt is the N of an activated row's "Adapt N" (CR 701.46a: if the
+	// source has no +1/+1 counters on it, put N on it), declared where the
+	// row's label goes on after the keyword (#8001): Pteramander's and
+	// Etherium Pteramander's "Adapt 4. This ability costs {1} less…" 4. A
+	// reader prices the row as nothing once the source has a counter.
+	Adapt int
 
 	// TeamPump is what an activated row gives each creature its
 	// controller controls until end of turn, with no target (#4320):
@@ -3010,6 +3032,11 @@ const (
 	// SweepCountPermanentCardsInYourGraveyard counts the permanent cards
 	// in its controller's graveyard (Terror Tide's fathomless descent).
 	SweepCountPermanentCardsInYourGraveyard SweepCount = "permanent_cards_in_your_graveyard"
+	// SweepCountCountersOnSource counts the counters on the ability's
+	// source as it resolves: Mount Keralia's "damage equal to the number
+	// of pressure counters on it" (#8082). The kind isn't named; a reader
+	// that can't see the source takes it as unknown.
+	SweepCountCountersOnSource SweepCount = "counters_on_source"
 )
 
 // SweepCounts lists every SweepCount. The registration guard reads it.
@@ -3017,6 +3044,7 @@ var SweepCounts = []SweepCount{
 	SweepCountSubtypeYouControl, SweepCountTargetPower,
 	SweepCountArtifactCreaturesYouControl, SweepCountDomain,
 	SweepCountCardTypesInYourGraveyard, SweepCountPermanentCardsInYourGraveyard,
+	SweepCountCountersOnSource,
 }
 
 // SweepMatches lists every SweepMatch, in declaration order. The
@@ -3283,12 +3311,14 @@ func (p Purpose) plus(o Purpose, leftClauses int) Purpose {
 		SurviveNeedsGift:            p.SurviveNeedsGift || o.SurviveNeedsGift,
 		RemovesByBounce:             p.RemovesByBounce || o.RemovesByBounce,
 		Discards:                    p.Discards + o.Discards,
+		DiscardsUnlessNonbasic:      p.DiscardsUnlessNonbasic + o.DiscardsUnlessNonbasic,
 		DiscardsHand:                p.DiscardsHand || o.DiscardsHand,
 		DrawsIfDiscards:             p.DrawsIfDiscards || o.DrawsIfDiscards,
 		Lands:                       p.Lands + o.Lands,
 		Tutors:                      p.Tutors + o.Tutors,
 		TutorsOntoBattlefield:       p.TutorsOntoBattlefield + o.TutorsOntoBattlefield,
 		TutorsLandToHand:            p.TutorsLandToHand + o.TutorsLandToHand,
+		RevealsLandsToHand:          p.RevealsLandsToHand + o.RevealsLandsToHand,
 		SelfMillTutor:               p.SelfMillTutor + o.SelfMillTutor,
 		Tokens:                      p.Tokens + o.Tokens,
 		CreatureTokens:              p.CreatureTokens + o.CreatureTokens,
