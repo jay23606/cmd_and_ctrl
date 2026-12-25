@@ -1170,6 +1170,16 @@ PRs 2 and 3 can be built in parallel. The owner's answers leave this plan as it 
 
 **Back-out** is in `autotap_tap43_generic_test.go`. Dropping `demand` fails `TestAutoTapGenericCostKeepsTheRedSourcesBesideAHeldCommander`. `TestAutoTapGenericCostBesideAHeldCommanderAlone` is the guard and passes both ways.
 
+### Amendment 2026-12-25: the held cards' {S} pips count the snow sources kept ([#8149](https://github.com/krakenhavoc/cmd_and_ctrl/issues/8149))
+
+**Why.** The held-cards climb leaves out one planned permanent at a time. Beside a held `{S}{S}` instant, a `{2}` paid with Snow-Covered Island and Snow-Covered Forest leaves out one snow land, and the plan that still keeps one snow source cannot pay `{S}{S}`. Both plans scored the same, so the climb stopped and the held card was refused. The tie-break (tap43's `demand`) counted coloured pips only, and `{S}` is paid only by mana from a snow source (CR 107.4h), so no count read the snow lands.
+
+**What changes.** `heldScore` gains `snow`, ranked after `coverage` and before `colours`. It counts the untapped snow sources, each once, capped at the `{S}` pips the held cards print between them (`snowPipsOf`). It counts only when those pips are two or more: a single `{S}` is paid by any snow source, so a payment that holds one held `{S}` is unchanged. The Island and the Forest then pay the `{2}` and keep both snow lands.
+
+**Never weaker or stronger.** Ordering only. It is a tie-break below payable, together, the float counts, keep, mana left, restricted mana, demand and coverage, so it moves a payment only between plans that score the same on all of those. It is bounded as every held-cards preference is: the same cost from the same candidates, spending nothing dearer, carried out on a clone first. Manual tapping is unchanged.
+
+**Back-out** is in `autotap_tap46_snow_test.go`. Dropping `snow` fails `TestAutoTapSnowHeldKeepsBothSnowLands`.
+
 ## Measurements
 
 PRs 4c and 5 add their rows under PR 2's baseline, and PR 6 records the exit run against P1–P7. PRs 4, 4b and 4d reported theirs in their pull requests (#2752, #2776, #2778).

@@ -506,7 +506,12 @@ type heldScore struct {
 	// held Lightning Bolt and {R}{R}.
 	demand   int
 	coverage int // untapped sources of a colour a held card needs
-	colours  int // colours the untapped plain sources make (follow4, #7248); set only by betterCostedLocked
+	// snow is the untapped snow sources, each counted once, capped at the
+	// {S} pips the held cards print between them (tap46, #8149). Only two
+	// or more {S} count: one {S} is paid by any snow source, so the key
+	// stays zero beside it. Only a snow source pays an {S} (CR 107.4h).
+	snow    int
+	colours int // colours the untapped plain sources make (follow4, #7248); set only by betterCostedLocked
 }
 
 func (a heldScore) better(b heldScore) bool {
@@ -542,6 +547,9 @@ func (a heldScore) better(b heldScore) bool {
 	}
 	if a.coverage != b.coverage {
 		return a.coverage > b.coverage
+	}
+	if a.snow != b.snow {
+		return a.snow > b.snow
 	}
 	return a.colours > b.colours
 }
@@ -643,6 +651,7 @@ func (j *heldJudge) judge(plan tapPlan, sources []tapSource) (heldScore, heldThr
 	}
 	var need [5]bool
 	var pips [5]int
+	var snowNeeded int
 	var alone []heldCard
 	for _, h := range j.held {
 		if j.payable(h, out) {
@@ -655,6 +664,7 @@ func (j *heldJudge) judge(plan tapPlan, sources []tapSource) (heldScore, heldThr
 		for k, n := range colorPips(h.cost) {
 			pips[k] += n
 		}
+		snowNeeded += snowPipsOf(h.cost)
 	}
 	sc.together = j.together(alone, out)
 	// #7905: and counted again with the mana the plan floats spent on the
@@ -716,7 +726,34 @@ func (j *heldJudge) judge(plan tapPlan, sources []tapSource) (heldScore, heldThr
 	for k := range makes {
 		sc.demand += min(makes[k], pips[k])
 	}
+	// tap46 (#8149): the untapped snow sources, each counted once, up to the
+	// {S} pips the held cards print. A card that needs two {S} is paid only
+	// by two snow sources, so a plan that keeps one more of them ranks
+	// above one that keeps fewer, where it used to score the same.
+	if snowNeeded >= 2 {
+		seen := map[uuid.UUID]bool{}
+		for _, s := range sources {
+			if !s.Snow || seen[s.CardID] || out[s.CardID] || (s.Taps && j.tapped[s.CardID]) {
+				continue
+			}
+			seen[s.CardID] = true
+			sc.snow++
+		}
+		sc.snow = min(sc.snow, snowNeeded)
+	}
 	return sc, t
+}
+
+// snowPipsOf is how many {S} `cost` prints (CR 107.4h). Each is a
+// ColorRequirement with Snow set.
+func snowPipsOf(cost ParsedCost) int {
+	n := 0
+	for _, r := range cost.Required {
+		if r.Snow {
+			n++
+		}
+	}
+	return n
 }
 
 // colorPips is how many pips of each colour `cost` prints that only that
