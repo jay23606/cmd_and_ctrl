@@ -328,6 +328,15 @@ type Config struct {
 	// the Bait was held through the attack that killed the bot. On in
 	// DefaultConfig; off in BaselineConfig.
 	ShieldsWithExtras bool
+	// ShieldSkipsExile prices a shield spell that declares `survive` and
+	// not `protect` (Flawless Maneuver's indestructible) at nothing for a
+	// creature the stack takes by something other than destroy or damage
+	// (threats.beyondDestroy: an exile, a bounce, −N/−N), as
+	// answerSaveOthers already does (shield_save.go, #8046). Off, the
+	// arena's `heuristic-without:ShieldSkipsExile`, a free Flawless
+	// Maneuver was cast against Utter End and Path to Exile. On in
+	// DefaultConfig; off in BaselineConfig.
+	ShieldSkipsExile bool
 	// FogSavesHalfLife casts such a fog against an attack that isn't lethal
 	// and costs the bot half its life, and keeps its mana for one, also when
 	// the card can't be cast in the bot's own main phase (half_life_fog.go,
@@ -340,6 +349,15 @@ type Config struct {
 	// (holdup.go, #6596). On in DefaultConfig; off in BaselineConfig and
 	// the arena's `heuristic-noholdup`.
 	HoldUpMana bool
+	// ShieldSpendTieBreak charges a shield spell's cast a small tie-break
+	// for what it spends (shield_spend.go, #8047): ShieldManaTieBreak a
+	// mana it pays and ShieldBreadthTieBreak each defensive answer it
+	// declares past the first. Off, the arena's
+	// `heuristic-without:ShieldSpendTieBreak`, equal saves tied and the
+	// first in the move list won: Teferi's Protection, then a hard-cast
+	// Flawless Maneuver, over a free Flawless Maneuver. On in
+	// DefaultConfig; off in BaselineConfig.
+	ShieldSpendTieBreak bool
 	// HoldDrawsForEndStep casts an instant that draws in the end step
 	// before the bot's turn: its main phase holds one that is the
 	// turn's only cast and taps it out, and the other instant-speed
@@ -3304,6 +3322,12 @@ type Config struct {
 	// (enter_exile_each.go, #7986). On in DefaultConfig; off in
 	// BaselineConfig and the arena's `heuristic-without:PriceEnterExileEach`.
 	PriceEnterExileEach bool
+	// PriceEnterDamage prices a permanent whose enters trigger deals
+	// damage to a creature an opponent controls (Purpose.EntersDamagesCreature)
+	// by the best opposing creature that damage kills (enter_damage.go,
+	// #8051: Skysovereign, Consul Flagship). On in DefaultConfig; off in
+	// BaselineConfig and the arena's `heuristic-without:PriceEnterDamage`.
+	PriceEnterDamage bool
 	// PriceEnterReanimation prices a creature whose enters trigger returns
 	// a card from the bot's graveyard to the battlefield
 	// (Purpose.EntersReanimates: Phyrexian Delver, Metamorphosis Fanatic)
@@ -3448,6 +3472,13 @@ type Config struct {
 	// BaselineConfig and the arena's
 	// `heuristic-without:PlanHandDiscardsLast`.
 	PlanHandDiscardsLast bool
+	// PriceMayRummage prices a "you may discard N. If you do, draw M"
+	// (Purpose.DrawsIfDiscards, #8026, data78, may_rummage.go) as the
+	// draws less the discards when the hand left after the cast holds N
+	// cards, and as nothing drawn when it doesn't: Thrilling Discovery.
+	// Off (the baseline and `heuristic-without:PriceMayRummage`) such a
+	// purpose is not priced, as before it was declared.
+	PriceMayRummage bool
 	// DiscardKeepsHeldPick charges a spell's additional-cost discard of
 	// an instant removal card the window holds for an opponent's turn
 	// what its best held cast is worth, not its flat card value
@@ -3573,6 +3604,15 @@ type Config struct {
 	// (flicker_later.go, #7877). Off, the pick is priced as removed for
 	// good. On in DefaultConfig; off in BaselineConfig.
 	PriceDelayedFlickers bool
+	// FlickerSparesEntersPicks prices a declared flicker, at once or
+	// later, of an opponent's nontoken permanent with a "when this
+	// enters" row at no more than taking it out of combat: it comes back
+	// and its enters trigger fires again for its controller
+	// (flicker_enters_pick.go, #8028). Off (the baseline and
+	// `heuristic-without:FlickerSparesEntersPicks`) a delayed flicker's
+	// pick keeps phaseOutShare of its removal price, and Roon's exile of
+	// Avenger of Zendikar is still among the bot's best moves.
+	FlickerSparesEntersPicks bool
 	// PriceForeignPermanentPicks keeps an own_permanents pick of a
 	// permanent the bot does not control from PriceOwnPermanentPicks'
 	// give-up price, and prices a prompt that copies what it names by what
@@ -5282,6 +5322,21 @@ type Config struct {
 	// on two lands beside a held Swords to Plowshares. On in
 	// DefaultConfig; off in BaselineConfig.
 	RampRockBeforeHold bool
+	// WaryOfOpenCounters plays around an opponent's open counter mana
+	// with a key spell, the commander or a costly spell priced high: a
+	// per-opponent estimate from its untapped blue sources, its hand and
+	// the counters it has cast this game, and with the risk high another
+	// cast first or a later turn (counter_wary.go, ADR 0246, #7978). On
+	// in DefaultConfig; off in BaselineConfig and the arena's
+	// `heuristic-without:WaryOfOpenCounters`.
+	WaryOfOpenCounters bool
+	// RockTieColours breaks a tie between mana rocks of one price by the
+	// colours each makes that the hand or commander asks for, scored as
+	// landColorFit scores a land and scaled far below RampPerMana
+	// (rock_tie_colours.go, #8048): Everflowing Chalice kicked once was
+	// cast over an on-colour Talisman because it came first in move
+	// order. On in DefaultConfig; off in BaselineConfig.
+	RockTieColours bool
 	// RockKeepsHoldColours makes RockBeforeAnyHold's check that the
 	// rock keeps the hold read colours: the rock is paid, its mana
 	// added, and every held card payable before must still be payable
@@ -5347,6 +5402,12 @@ type Config struct {
 	// (ramp_first_minor.go, #6655). On in DefaultConfig; off in
 	// BaselineConfig.
 	RampFirstMinor bool
+	// RampFirstRoundOne starts RampFirstEarly's rounds at the bot's own
+	// turn 1, where a rock and a small creature are both on offer only
+	// beside a turn-1 Sol Ring (ramp_first_round_one.go, #8049): Walking
+	// Ballista for X=1 was cast over Mind Stone. On in DefaultConfig;
+	// off in BaselineConfig.
+	RampFirstRoundOne bool
 	// LandfallPayoffFirst casts a permanent with a declared landfall row
 	// before the turn's land drop, when it is on offer above the bar and
 	// its mana does not crowd out the turn's biggest other cast, so the
@@ -6958,6 +7019,13 @@ type Config struct {
 	// `heuristic-without:ManaValueAnimateSparesOwn`) an own pick keeps the
 	// ordinary price.
 	ManaValueAnimateSparesOwn bool
+	// ManaValueAnimateTappedOwn extends it to the bot's own tapped pick
+	// (mv_animate_tapped.go, #8037, data78): a tapped Sol Ring made a 1/1
+	// can't attack this turn or block until it untaps, so the pick only
+	// exposes it to removal and wipes, priced below no pick. Off (the
+	// baseline and `heuristic-without:ManaValueAnimateTappedOwn`) it keeps
+	// the ordinary price.
+	ManaValueAnimateTappedOwn bool
 	// SinkWaitsOnOwnStack extends SinkWaitsForStack to a targeted mana
 	// sink while every item on the stack is the bot's own: nothing there
 	// for it to answer, and priority comes back with the same sink once
@@ -7879,6 +7947,21 @@ type Config struct {
 	// On in DefaultConfig; off in BaselineConfig and
 	// `heuristic-without:StopCastLoops`.
 	StopCastLoops bool
+	// OwnFlickerSaves prices a declared flicker of the bot's own
+	// nontoken permanent that a targeted opposing item on the stack
+	// would remove as the save it is: the permanent comes back as a new
+	// object (CR 400.7), so the item's target is gone (CR 608.2b)
+	// (flicker_picks.go, #8027). Off (the baseline and
+	// `heuristic-without:OwnFlickerSaves`) Ephemerate under Path to
+	// Exile keeps the flat own-permanent price and is never cast.
+	OwnFlickerSaves bool
+	// OwnFlickerRepeatsEnters prices a declared flicker of the bot's own
+	// nontoken permanent with an enters trigger by what that trigger
+	// does again (entersValue of its declared purpose), so Ghostly
+	// Flicker picks Cloudblazer over a Forest (flicker_picks.go, #8029).
+	// Off (the baseline and `heuristic-without:OwnFlickerRepeatsEnters`)
+	// such a pick keeps the flat own-permanent price.
+	OwnFlickerRepeatsEnters bool
 }
 
 // DefaultConfig is the shipped tuning.
@@ -8374,6 +8457,8 @@ func DefaultConfig() Config {
 		PriceTokenDoublers: true,
 		// #7986: and a per-opponent enters exile (enter_exile_each.go).
 		PriceEnterExileEach: true,
+		// #8051: and one that damages an opposing creature.
+		PriceEnterDamage: true,
 		// #7900: an enters trigger's reanimation is priced with its return.
 		PriceEnterReanimation: true,
 		// #6724: Folio of Fancies under the bot's own Scrawling Crawler.
@@ -8415,6 +8500,7 @@ func DefaultConfig() Config {
 		CastBeforeLoot: true,
 		// #7634: the rest of the hand before Windfall.
 		PlanHandDiscardsLast: true,
+		PriceMayRummage:      true,
 		// #7177: a held removal card is no free discard.
 		DiscardKeepsHeldPick: true,
 		// #7182: Seal of Cleansing is not sacrificed at itself.
@@ -8919,9 +9005,13 @@ func DefaultConfig() Config {
 		PriceShieldSaves: true,
 		// #7169: a fog that does something else too.
 		ShieldsWithExtras: true,
+		// #8046: and not against an exile when it only grants indestructible.
+		ShieldSkipsExile: true,
 		// #6770: and against half the bot's life, not only all of it.
 		FogSavesHalfLife: true,
 		HoldUpMana:       true,
+		// #8047: and the cheapest, narrowest of equal shields first.
+		ShieldSpendTieBreak: true,
 		// #6593: a draw instant is cast in the end step before the bot's
 		// turn.
 		HoldDrawsForEndStep: true,
@@ -9242,6 +9332,10 @@ func DefaultConfig() Config {
 		RockBeforeAnyHold: true,
 		// #8009: a rock the bot needs, too.
 		RampRockBeforeHold: true,
+		// #7978: a key spell plays around open counter mana.
+		WaryOfOpenCounters: true,
+		// #8048: and between rocks of one price, the one that makes the colours the hand needs.
+		RockTieColours: true,
 		// data25: and only when the rock keeps the held card's colours.
 		RockKeepsHoldColours: true,
 		// #6612: a buff Aura is worth a share of its host.
@@ -9264,6 +9358,8 @@ func DefaultConfig() Config {
 		RampFirstEarly: true,
 		// #6655: and before a crewless Vehicle or removal at a trinket.
 		RampFirstMinor: true,
+		// #8049: and on turn 1, beside a turn-1 Sol Ring.
+		RampFirstRoundOne: true,
 		// #6765: a landfall payoff before the land drop.
 		LandfallPayoffFirst:      true,
 		LandfallPayoffBeforeRamp: true,
@@ -9654,6 +9750,7 @@ func DefaultConfig() Config {
 		PriceManaValueAnimate: true,
 		// #7583: Karn's +1 spares the bot's own mana value 0 artifact.
 		ManaValueAnimateSparesOwn: true,
+		ManaValueAnimateTappedOwn: true,
 		// #7584: a targeted mana sink waits for the bot's own stack too.
 		SinkWaitsOnOwnStack: true,
 		// judged32: a Ballista put from hand dies as a 0/0 (puts.go).
@@ -9918,12 +10015,19 @@ func DefaultConfig() Config {
 		PriceKickedEach: true,
 		// #7853: under a wipe, an outlet sacrifices itself last.
 		OutletSacrificesLast: true,
+		// #8028: a flicker that hands its pick's enters trigger back is no
+		// removal.
+		FlickerSparesEntersPicks: true,
 		// data70: an exile on the stack takes an indestructible pick.
 		StackExileIgnoresIndestructible: true,
 		// data70: a loop of its own casts stops at castLoopCap.
 		StopCastLoops: true,
 		// #7877: a flicker that returns later is not removal for good.
 		PriceDelayedFlickers: true,
+		// #8027: a flicker of its own creature saves it from removal.
+		OwnFlickerSaves: true,
+		// #8029: and repeats its enters trigger.
+		OwnFlickerRepeatsEnters: true,
 	}
 }
 
@@ -10427,6 +10531,7 @@ func BaselineConfig() Config {
 	c.PriceFirstMainRows = false
 	c.PriceTokenDoublers = false
 	c.PriceEnterExileEach = false
+	c.PriceEnterDamage = false
 	c.PriceEnterReanimation = false
 	c.PriceOwnDrawPunishers = false
 	c.PriceSymmetricDamage = false
@@ -10447,6 +10552,7 @@ func BaselineConfig() Config {
 	c.SweepXFloor = false
 	c.CastBeforeLoot = false
 	c.PlanHandDiscardsLast = false
+	c.PriceMayRummage = false
 	c.DiscardKeepsHeldPick = false
 	c.VoidSelfTargetSacrifice = false
 	c.PricePhaseOut = false
@@ -10726,8 +10832,10 @@ func BaselineConfig() Config {
 	c.KeepAnswers = false
 	c.PriceShieldSaves = false
 	c.ShieldsWithExtras = false
+	c.ShieldSkipsExile = false
 	c.FogSavesHalfLife = false
 	c.HoldUpMana = false
+	c.ShieldSpendTieBreak = false
 	c.HoldDrawsForEndStep = false
 	c.DrawFindsLandDrop = false
 	c.EndStepDrawLadder = false
@@ -10881,6 +10989,8 @@ func BaselineConfig() Config {
 	c.HoldKeepsColours = false
 	c.RockBeforeAnyHold = false
 	c.RampRockBeforeHold = false
+	c.WaryOfOpenCounters = false
+	c.RockTieColours = false
 	c.RockKeepsHoldColours = false
 	c.DiscardBySources = false
 	c.LandBeforeHold = false
@@ -10892,6 +11002,7 @@ func BaselineConfig() Config {
 	c.LandBeforeX = false
 	c.RampFirstEarly = false
 	c.RampFirstMinor = false
+	c.RampFirstRoundOne = false
 	c.LandfallPayoffFirst = false
 	c.LandfallPayoffBeforeRamp = false
 	c.DrawForLandFirst = false
@@ -10953,6 +11064,7 @@ func BaselineConfig() Config {
 	c.CopyPickSeesEnterTrigger = false
 	c.PriceManaValueAnimate = false
 	c.ManaValueAnimateSparesOwn = false
+	c.ManaValueAnimateTappedOwn = false
 	c.SinkWaitsOnOwnStack = false
 	c.PutSeesZeroBody = false
 	c.RemovalBeforeShroud = false
@@ -11099,9 +11211,12 @@ func BaselineConfig() Config {
 	c.IdleRockPaysKicker = false
 	c.PriceKickedEach = false
 	c.OutletSacrificesLast = false
+	c.FlickerSparesEntersPicks = false
 	c.StackExileIgnoresIndestructible = false
 	c.StopCastLoops = false
 	c.PriceDelayedFlickers = false
+	c.OwnFlickerSaves = false
+	c.OwnFlickerRepeatsEnters = false
 	return c
 }
 
@@ -11191,6 +11306,10 @@ type Policy struct {
 	// drainWinLast is the last sacrifice the policy made for a drain win
 	// (Config.DrainWinsNow, drain_win.go).
 	drainWinLast *drainWinMemo
+	// counterSeen is the counters each seat has cast this game, and the
+	// turns a key spell waited on them (Config.WaryOfOpenCounters,
+	// counter_wary.go).
+	counterSeen *counterMemo
 }
 
 // New returns a heuristic policy with the default tuning.
@@ -11232,6 +11351,7 @@ func (p *Policy) Reset() {
 	p.libMarks, p.libGame = nil, ""
 	p.enterSeen, p.enterGame = nil, ""
 	p.doomWitness = nil
+	p.counterSeen = nil
 }
 
 // state is everything one decision needs, computed once. Building it
@@ -11791,6 +11911,7 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 	st := p.newState(in)
 	p.shareHasteRuns(st, in.Seat)
 	p.noteDoomWitness(st)
+	p.noteCounters(st)
 
 	// Windows where the enumerator offers one family of moves and
 	// nothing else. Each is answered on its own terms.
@@ -11908,6 +12029,11 @@ func (p *Policy) decide(ctx context.Context, in aiseat.Input) (aiseat.Decision, 
 		d, plan = d2, nil
 	} else if d2, ok := p.modalToEndStep(st, in.Moves, d, plan); ok {
 		// #7718 (modal_hold.go): and a modal instant fired at players.
+		d, plan = d2, nil
+	}
+	if d2, ok := p.counterWary(st, in.Moves, d); ok {
+		// #7978 (counter_wary.go): a key spell waits out likely counter
+		// mana, behind a bait or for a later turn.
 		d, plan = d2, nil
 	}
 	d, plan = p.atBestPick(st, in.Moves, d, plan)

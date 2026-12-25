@@ -186,6 +186,9 @@ type PurposeView struct {
 	// nonland permanent of each opponent until it leaves (#7986, Grasp of
 	// Fate).
 	EntersExilesEachOpponent bool `json:"enters_exiles_each_opponent,omitempty"`
+	// EntersDamagesCreature: the damage its enters trigger deals one
+	// target creature an opponent controls (#8051, Skysovereign 3).
+	EntersDamagesCreature int `json:"enters_damages_creature,omitempty"`
 	// EntersReturnsToHand: the card types its enters trigger returns from
 	// its controller's graveyard to their hand, comma-separated,
 	// "permanent" or "card" (#6655, Eternal Witness "card").
@@ -289,6 +292,9 @@ type PurposeView struct {
 	// DiscardsHand: its controller always discards their whole hand as
 	// the spell resolves, so discards stays absent (#7634: Windfall).
 	DiscardsHand bool `json:"discards_hand,omitempty"`
+	// DrawsIfDiscards: Draws happen only if its controller discards the
+	// Discards, which it may decline (#8026: Thrilling Discovery).
+	DrawsIfDiscards bool `json:"draws_if_discards,omitempty"`
 	// Lands is the land cards it puts onto the battlefield.
 	Lands int `json:"lands,omitempty"`
 	// LandsUntapped is how many of those lands enter untapped, so their
@@ -970,6 +976,8 @@ func (p *PurposeView) Priced() bool {
 	// And one that exiles a permanent of each opponent (#7986,
 	// enter_exile_each.go).
 	q.EntersExilesEachOpponent = false
+	// And one that damages an opposing creature (#8051, enter_damage.go).
+	q.EntersDamagesCreature = 0
 	// And an enters trigger's return to hand (#6655, idle_return.go).
 	q.EntersReturnsToHand = ""
 	// And one that draws or makes Treasures by the board (#6655,
@@ -993,6 +1001,8 @@ func (p *PurposeView) Priced() bool {
 	q.NeedsLandTypes = ""
 	// Nor does a whole-hand discard, which only orders casts (#7634).
 	q.DiscardsHand = false
+	// Nor does the condition on a rummage's draws (#8026).
+	q.DrawsIfDiscards = false
 	// How a removal removes and when a survive holds qualify Answers
 	// (#6789).
 	q.RemovesByExile, q.SurviveNeedsGift, q.RemovesByBounce = false, false, false
@@ -1701,6 +1711,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		EntersSteals:                p.EntersSteals,
 		EntersStealsUpToX:           p.EntersStealsUpToX,
 		EntersExilesEachOpponent:    p.EntersExilesEachOpponent,
+		EntersDamagesCreature:       p.EntersDamagesCreature,
 		UpkeepDamageEachPlayerGrows: p.UpkeepDamageEachPlayerGrows,
 		PowerCountsCreatures:        p.PowerCountsCreatures,
 		SizeCounts:                  p.SizeCounts,
@@ -1722,6 +1733,7 @@ func viewOfPurpose(p game.Purpose) *PurposeView {
 		RemovesByBounce:             p.RemovesByBounce,
 		Discards:                    p.Discards,
 		DiscardsHand:                p.DiscardsHand,
+		DrawsIfDiscards:             p.DrawsIfDiscards,
 		Lands:                       p.Lands,
 		LandsUntapped:               p.LandsUntapped,
 		RefundsLands:                p.RefundsLands,

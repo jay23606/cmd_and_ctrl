@@ -785,7 +785,7 @@ func (p *Policy) payoffOf(st *state, m legal.Move) (float64, string) {
 		var animV float64
 		if p.cfg.PriceManaValueAnimate && !across && src != nil {
 			if row := rowAt(src, cp.AbilityIndex); row != nil && manaValueAnimateLabel(row.Label) {
-				rowTargets, animV = st.splitManaValueAnimatePicks(rowTargets, p.cfg.ManaValueAnimateSparesOwn)
+				rowTargets, animV = st.splitManaValueAnimatePicks(rowTargets, p.cfg.ManaValueAnimateSparesOwn, p.cfg.ManaValueAnimateTappedOwn)
 			}
 		}
 		// #7694: an activated fight at an opponent's creature is worth
@@ -1503,6 +1503,9 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 	// what it saves from the stack or from combat, and less than passing
 	// when it saves nothing (shield_save.go).
 	if v, why, ok := p.shieldCastValue(st, card, cp); ok {
+		if v > 0 {
+			v -= p.shieldSpend(card, m, cp)
+		}
 		return v, why
 	}
 	// #3961: Burn at the Stake tapping no creature deals no damage.
@@ -1830,6 +1833,8 @@ func (p *Policy) valueOfCast(st *state, m legal.Move) (float64, string) {
 		// #7811 (cast_counter_mana.go): the mana this cast's counters make.
 		if r := p.rampPremiumCast(st, card, cp); r > 0 {
 			v += r
+			// #8048 (rock_tie_colours.go): rocks of one price, by colour.
+			v += st.rockTieColourFit(p.cfg, card)
 			reason = "cast mana source"
 		}
 		switch {

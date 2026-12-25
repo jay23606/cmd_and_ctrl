@@ -3840,6 +3840,21 @@ a sorcery that declares no sweep, the best plus loyalty ability with no mana cos
 minus ability is left to the ranking, and so are a sweep, which would kill
 a +1's tokens, and a permanent spell, which a +1 may want out first. `heuristic-loyaltyaftercast` turns it off.
 
+### A key spell into open counter mana (#7978, S75)
+
+In the bot's own main phase, before it casts its commander or a costly
+spell priced high, it estimates each opponent's chance of holding a
+counter it can cast now (`counter_wary.go`, ADR 0246). The estimate reads
+the seat's hand size, its untapped blue sources, its commanders' colours,
+and the counters it has cast this game (the public log's `counter`
+entries). It is zero for a seat with no cards, no blue open or no blue
+commander (a seat with no blue commander counts once it has countered
+something). A counter the seat has shown weighs most. With the table's
+risk at 40% or more, the bot casts a cheaper spell first as bait,
+or holds the key spell for a later turn when that is worth more after a
+turn's tempo. One spell waits at most two turns a game, and nothing waits
+with the bot at 10 life or less. Off: `heuristic-without:WaryOfOpenCounters`.
+
 ### Which loyalty ability, and when (#7620, S75)
 
 `Config.SpendDoomedLoyalty` (`doomed_loyalty.go`) gives a minus ability
@@ -4038,6 +4053,17 @@ it, one per opponent. Grasp of Fate had declared nothing, so it was a
 +0.90 enchantment and was never cast in 36 offers (judged65).
 `BaselineConfig()` turns it off; `heuristic-without:PriceEnterExileEach`
 seats today's heuristic without it.
+
+`Config.PriceEnterDamage` (`enter_damage.go`, #8051) prices an enters (or
+enters-or-attacks) trigger that deals N damage to one target creature an
+opponent controls (Skysovereign, Consul Flagship 3, Annie Joins Up 5,
+Lava-Field Overlord 4, Nova Hellkite 1). The card declares
+`enters_damages_creature`, and the best opposing creature the damage kills
+(`damageKills`, the card as the source) is priced as a removal spell's pick
+on it; no kill, no price. A trigger whose "target creature" may be the
+bot's own (Flametongue Kavu) declares nothing. Skysovereign had been a flat
++1.90 in all 22 offers (data79). `BaselineConfig()` turns it off;
+`heuristic-without:PriceEnterDamage` seats today's heuristic without it.
 
 `Config.PriceEnterReanimation` (`enter_reanimate.go`, #7900) prices an
 enters trigger that returns a creature card from the bot's own graveyard
